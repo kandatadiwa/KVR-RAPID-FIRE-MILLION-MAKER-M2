@@ -1,0 +1,135 @@
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
+from math import isfinite
+from statistics import fmean
+from typing import Any
+
+
+@dataclass(frozen=True)
+class MarketAssessment:
+    symbol: str
+    eligible: bool
+    reason: str
+    direction: str
+    regime: str
+    score: float
+    close: float
+    atr: float
+    ema9: float
+    ema21: float
+    ema50: float
+    spread: float
+    spread_atr_fraction: float
+    bars: int
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+def ema(values: list[float], period: int) -> float:
+    if not values or period < 1:
+        raise ValueError("EMA requires values and a positive period")
+    alpha = 2.0 / (period + 1.0)
+    result = values[0]
+    for value in values[1:]:
+        result = alpha * value + (1.0 - alpha) * result
+    return result
+
+
+def atr(bars: list[dict[str, Any]], period: int = 14) -> float:
+    if len(bars) < period + 1:
+        raise ValueError(f"ATR requires at least {period + 1} bars")
+    true_ranges: list[float] = []
+    for previous, current in zip(bars[-period-1:-1], bars[-period:]):
+        high, low, previous_close = current["high"], current["low"], previous["close"]
+        true_ranges.append(max(high - low, abs(high - previous_close), abs(low - previous_close)))
+    return fmean(true_ranges)
+
+
+def assess_symbol(
+    symbol: str,
+    info: dict[str, Any] | None,
+    tick: dict[str, Any] | None,
+    bars: list[dict[str, Any]],
+    *,
+    max_spread_atr_fraction: float = 0.15,
+    min_tick_age_seconds: int = 120,
+) -> MarketAssessment:
+    def rejected(reason: str, spread: float = 0.0, atr_value: float = 0.0) -> MarketAssessment:
+        return MarketAssessment(symbol, False, reason, "NEUTRAL", "UNCLASSIFIED", 0.0,
+                                0.0, atr_value, 0.0, 0.0, 0.0, spread,
+                                spread / atr_value if atr_value > 0 else 0.0, len(bars))
+
+    if not info:
+        return rejected("SYMBOL_SPEC_UNAVAILABLE")
+    if not tick:
+        return rejected("TICK_UNAVAILABLE")
+    if info.get("trade_mode") in {"DISABLED", "CLOSE_ONLY", "UNKNOWN"}:
+        return rejected(f"TRADE_MODE_{info.get('trade_mode', 'UNKNOWN')}")
+    if info.get("tick_size", 0) <= 0 or info.get("tick_value", 0) <= 0:
+        return rejected("INVALID_TICK_SPECIFICATION")
+    if info.get("volume_min", 0) <= 0 or info.get("volume_step", 0) <= 0:
+        return rejected("INVALID_VOLUME_SPECIFICATION")
+    tick_time_msc = int(tick.get("time_msc", 0))
+    if tick_time_msc <= 0:
+        return rejected("TICK_TIMESTAMP_UNAVAILABLE")
+    tick_age = datetime.now(timezone.utc).timestamp() - tick_time_msc / 1000.0
+    if tick_age > min_tick_age_seconds or tick_age < -5:
+        return rejected("STALE_OR_INVALID_TICK")
+    bid, ask = float(tick.get("bid", 0)), float(tick.get("ask", 0))
+    if bid <= 0 or ask <= bid:
+        return rejected("INVALID_BID_ASK")
+    if len(bars) < 60:
+        return rejected("INSUFFICIENT_M1_HISTORY", ask - bid)
+    closes = [float(row["close"]) for row in bars]
+    if any(not isfinite(value) or value <= 0 for value in closes):
+        return rejected("INVALID_PRICE_HISTORY", ask - bid)
+    atr_value = atr(bars, 14)
+    spread = ask - bid
+    spread_fraction = spread / atr_value if atr_value > 0 else float("inf")
+    if atr_value <= 0 or not isfinite(atr_value):
+        return rejected("INVALID_ATR", spread, atr_value)
+    if spread_fraction > max_spread_atr_fraction:
+        return rejected("SPREAD_TOO_HIGH_RELATIVE_TO_ATR", spread, atr_value)
+
+    e9, e21, e50 = ema(closes, 9), ema(closes, 21), ema(closes, 50)
+    close = closes[-1]
+    if e9 > e21 > e50 and close > e9:
+        direction = "BUY"
+    elif e9 < e21 < e50 and close < e9:
+        direction = "SELL"
+    else:
+        direction = "NEUTRAL"
+
+    separation = abs(e9 - e50) / atr_value
+    if separation >= 0.8:
+        regime = "TRENDING"
+    elif separation <= 0.25:
+        regime = "RANGING"
+    else:
+        regime = "TRANSITIONAL"
+
+    # Transparent 0-100 ranking: trend alignment, EMA separation, and spread efficiency.
+    trend_points = 45.0 if direction != "NEUTRAL" else 0.0
+    structure_points = min(30.0, separation / 1.2 * 30.0)
+    cost_points = max(0.0, 25.0 * (1.0 - spread_fraction / max_spread_atr_fraction))
+    score = round(min(100.0, trend_points + structure_points + cost_points), 2)
+    direction_allowed = not (
+        (info.get("trade_mode") == "LONG_ONLY" and direction == "SELL")
+        or (info.get("trade_mode") == "SHORT_ONLY" and direction == "BUY")
+    )
+    eligible = direction != "NEUTRAL" and regime == "TRENDING" and direction_allowed
+    if eligible:
+        reason = "ELIGIBLE_TREND_SETUP"
+    elif not direction_allowed:
+        reason = "DIRECTION_NOT_PERMITTED_BY_BROKER"
+    else:
+        reason = "NO_CONFIRMED_TREND_ALIGNMENT"
+    return MarketAssessment(symbol, eligible, reason, direction, regime, score, close,
+                            atr_value, e9, e21, e50, spread, spread_fraction, len(bars))
+
+
+def rank_assessments(items: list[MarketAssessment]) -> list[MarketAssessment]:
+    return sorted(items, key=lambda item: (item.eligible, item.score), reverse=True)
