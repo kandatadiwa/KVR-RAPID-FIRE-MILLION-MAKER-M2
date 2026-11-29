@@ -541,7 +541,11 @@ async def research_predictive_model_all(
         item for item in completed
         if item["report"]["status"] == "RESEARCH_CANDIDATE"
     ]
-    cross_asset = build_cross_asset_intelligence(results)
+    cross_asset = build_cross_asset_intelligence(
+        results,
+        universe_count=len(symbols),
+        virtual_capital=100.0,
+    )
     return {
         "account_mode": "DEMO",
         "execution_mode": "READ_ONLY",
