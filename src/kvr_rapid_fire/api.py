@@ -158,8 +158,10 @@ def get_status() -> dict[str, Any]:
 
 @app.post("/api/scan")
 async def refresh_scan() -> dict[str, Any]:
-    if snapshot()["connection"] != "CONNECTED":
-        raise HTTPException(status_code=503, detail=snapshot()["last_error"] or "MT5 is not connected.")
+    current = snapshot()
+    if current["connection"] != "CONNECTED":
+        detail = current["last_error"] or "MT5 is not connected."
+        raise HTTPException(status_code=503, detail=detail)
     try:
         return await asyncio.to_thread(scan_once)
     except Exception as exc:

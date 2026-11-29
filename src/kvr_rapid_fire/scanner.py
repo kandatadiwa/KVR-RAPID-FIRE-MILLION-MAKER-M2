@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from kvr_rapid_fire.intelligence import MarketAssessment, assess_symbol, rank_assessments
@@ -8,9 +8,14 @@ from kvr_rapid_fire.mt5.adapter import MT5Adapter
 
 
 class MarketScanner:
-    def __init__(self, adapter: MT5Adapter, *, bars: int = 300,
-                 max_spread_atr_fraction: float = 0.15,
-                 min_tick_age_seconds: int = 120) -> None:
+    def __init__(
+        self,
+        adapter: MT5Adapter,
+        *,
+        bars: int = 300,
+        max_spread_atr_fraction: float = 0.15,
+        min_tick_age_seconds: int = 120,
+    ) -> None:
         self.adapter = adapter
         self.bars = bars
         self.max_spread_atr_fraction = max_spread_atr_fraction
@@ -37,7 +42,7 @@ class MarketScanner:
                 errors.append({"symbol": symbol, "error": str(exc)})
         ranked = rank_assessments(assessments)
         return {
-            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "generated_at": datetime.now(UTC).isoformat(),
             "account_mode": "DEMO",
             "execution_mode": "READ_ONLY",
             "entry_timeframe": "M1",

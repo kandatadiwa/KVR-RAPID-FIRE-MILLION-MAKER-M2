@@ -28,30 +28,44 @@ def main() -> None:
     try:
         adapter.connect()
         report = MarketScanner(
-            adapter, bars=settings.m1_bars,
+            adapter,
+            bars=settings.m1_bars,
             max_spread_atr_fraction=settings.max_spread_atr_fraction,
             min_tick_age_seconds=settings.min_tick_age_seconds,
         ).scan()
         table = Table(title="KVR RAPID FIRE — M2 M1 Opportunity Intelligence")
-        for column in ("Rank", "Symbol", "Eligible", "Direction", "Regime", "Score", "Spread/ATR", "Reason"):
+        columns = (
+            "Rank", "Symbol", "Eligible", "Direction",
+            "Regime", "Score", "Spread/ATR", "Reason",
+        )
+        for column in columns:
             table.add_column(column)
         for rank, item in enumerate(report["ranked"], 1):
-            table.add_row(str(rank), item["symbol"], "YES" if item["eligible"] else "NO",
-                          item["direction"], item["regime"], f"{item['score']:.1f}",
-                          f"{item['spread_atr_fraction']:.3f}", item["reason"])
+            table.add_row(
+                str(rank),
+                item["symbol"],
+                "YES" if item["eligible"] else "NO",
+                item["direction"],
+                item["regime"],
+                f"{item['score']:.1f}",
+                f"{item['spread_atr_fraction']:.3f}",
+                item["reason"],
+            )
         console.print(table)
         console.print(
             f"DEMO verified | discovered={report['universe_count']} "
             f"| assessed={report['assessed_count']} | eligible={report['eligible_count']} "
             f"| virtual allocation=${settings.virtual_capital_usd:.2f}"
         )
-        console.print("[yellow]M2 READ-ONLY: no orders can be submitted, modified, or closed.[/yellow]")
+        console.print(
+            "[yellow]M2 READ-ONLY: no orders can be submitted, modified, or closed.[/yellow]"
+        )
         if report["errors"]:
             logger.warning("Symbol scan errors", extra={"errors": report["errors"]})
         logger.info("M2 scan complete", extra={"report": report})
     except Exception:
         logger.exception("M2 scan failed")
         console.print("[bold red]M2 failed. See logs for diagnostics.[/bold red]")
-        raise SystemExit(1)
+        raise SystemExit(1) from None
     finally:
         adapter.shutdown()

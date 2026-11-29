@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from math import isfinite
 from statistics import fmean
 from typing import Any
@@ -42,7 +42,7 @@ def atr(bars: list[dict[str, Any]], period: int = 14) -> float:
     if len(bars) < period + 1:
         raise ValueError(f"ATR requires at least {period + 1} bars")
     true_ranges: list[float] = []
-    for previous, current in zip(bars[-period-1:-1], bars[-period:]):
+    for previous, current in zip(bars[-period - 1:-1], bars[-period:], strict=True):
         high, low, previous_close = current["high"], current["low"], previous["close"]
         true_ranges.append(max(high - low, abs(high - previous_close), abs(low - previous_close)))
     return fmean(true_ranges)
@@ -75,7 +75,7 @@ def assess_symbol(
     tick_time_msc = int(tick.get("time_msc", 0))
     if tick_time_msc <= 0:
         return rejected("TICK_TIMESTAMP_UNAVAILABLE")
-    tick_age = datetime.now(timezone.utc).timestamp() - tick_time_msc / 1000.0
+    tick_age = datetime.now(UTC).timestamp() - tick_time_msc / 1000.0
     if tick_age > min_tick_age_seconds or tick_age < -5:
         return rejected("STALE_OR_INVALID_TICK")
     bid, ask = float(tick.get("bid", 0)), float(tick.get("ask", 0))
