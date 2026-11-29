@@ -5,7 +5,7 @@ import logging
 import threading
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
 
@@ -248,7 +248,7 @@ async def research_backtest(
 
 @app.post("/api/research/backtest-all")
 async def research_backtest_all(
-    costs_by_symbol: dict[str, dict[str, float]] = Body(...),
+    costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
     fast_period: int = Query(default=9, ge=2, le=200),
     medium_period: int = Query(default=21, ge=2, le=300),
     slow_period: int = Query(default=50, ge=2, le=500),
