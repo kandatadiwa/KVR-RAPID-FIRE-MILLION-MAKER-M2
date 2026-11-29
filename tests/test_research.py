@@ -1,9 +1,11 @@
 import pytest
 
 from kvr_rapid_fire.research import (
+    apply_transaction_costs,
     audit_ohlc_history,
     build_forward_return_records,
     chronological_partition,
+    evaluate_cost_adjusted_out_of_sample,
     evaluate_out_of_sample,
     summarize_forward_returns,
 )
@@ -198,3 +200,55 @@ def test_partition_accepts_labels_that_end_before_next_partition():
     parts = chronological_partition(records, embargo_bars=1)
     assert parts["train"][-1]["label_end_time"] < parts["validation"][0]["time"]
     assert parts["validation"][-1]["label_end_time"] < parts["test"][0]["time"]
+
+
+
+def test_transaction_costs_subtract_spread_commission_and_two_sided_slippage():
+    adjusted = apply_transaction_costs(
+        [{"time": 1, "forward_return": 0.01}],
+        spread_bps_round_trip=2.0,
+        commission_bps_round_trip=1.0,
+        slippage_bps_per_side=0.5,
+    )
+    assert adjusted[0]["gross_forward_return"] == pytest.approx(0.01)
+    assert adjusted[0]["estimated_cost_return"] == pytest.approx(0.0004)
+    assert adjusted[0]["net_forward_return"] == pytest.approx(0.0096)
+    assert adjusted[0]["cost_assumptions_bps"]["total_round_trip_bps"] == 4.0
+
+
+@pytest.mark.parametrize("value", [-0.1, float("nan"), float("inf")])
+def test_transaction_costs_reject_negative_or_non_finite_assumptions(value):
+    with pytest.raises(ValueError, match="finite non-negative"):
+        apply_transaction_costs(
+            [{"forward_return": 0.01}],
+            spread_bps_round_trip=value,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+        )
+
+
+def test_transaction_costs_reject_non_finite_returns():
+    with pytest.raises(ValueError, match="finite"):
+        apply_transaction_costs(
+            [{"forward_return": float("nan")}],
+            spread_bps_round_trip=1,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+        )
+
+
+def test_cost_adjusted_evaluation_uses_only_test_partition():
+    report = evaluate_cost_adjusted_out_of_sample(
+        make_records(100),
+        spread_bps_round_trip=2,
+        commission_bps_round_trip=1,
+        slippage_bps_per_side=0.5,
+        embargo_bars=2,
+    )
+    assert report["method"] == "COST_ADJUSTED_CHRONOLOGICAL_OUT_OF_SAMPLE"
+    assert report["test_count"] == report["net_test_metrics"]["sample_count"]
+    assert report["gross_test_metrics"]["mean_forward_return"] > (
+        report["net_test_metrics"]["mean_forward_return"]
+    )
+    assert report["cost_assumptions_bps"]["total_round_trip_bps"] == 4
+    assert "broker fills" in report["interpretation"]
