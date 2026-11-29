@@ -25,6 +25,24 @@ Double-click `KVR_START.bat`. It starts the local FastAPI service and opens the 
 
 The dashboard refreshes status every three seconds. The backend scans the full visible Market Watch universe every 20 seconds. Use **Refresh scan** for an immediate scan. Export results with **Export CSV**.
 
+
+## Historical M1 research backtest
+
+After the dashboard reports **CONNECTED · DEMO ONLY**:
+
+1. In **Historical M1 Research Backtest**, choose a symbol from the visible Market Watch universe.
+2. Enter round-trip spread and commission assumptions in basis points.
+3. Enter slippage per side in basis points. The model charges this once on entry and once on exit.
+4. Select **Run historical backtest**.
+5. Review gross mean return, estimated net mean return, net win rate, and the trade journal.
+6. Select **Export journal CSV** to save all returned trades.
+
+The default research configuration is EMA 9/21/50, a five-bar holding period, and up to 5,000 closed M1 bars. The final 30% of the available history is the test window; earlier bars are used only to warm the indicators. A signal is formed at a completed candle close, entry is at the next candle open, and exit is at the close after the holding period. Trades are non-overlapping.
+
+The dashboard sends the supplied cost assumptions to `POST /api/research/backtest/{symbol}`. The endpoint rechecks DEMO mode and visible Market Watch membership before requesting history. It cannot place, modify, or close orders.
+
+**Important:** This is simplified OHLC research, not a broker fill simulator. Costs are assumptions, not verified Deriv charges. Stops, take-profits, variable spreads, financing/swaps, market impact, latency, leverage, and position sizing are not modelled. Historical metrics are not a promise of future performance.
+
 ## Troubleshooting
 
 - If the dashboard says MT5 is not connected, make sure the desktop MT5 terminal is open and logged into a DEMO account.
