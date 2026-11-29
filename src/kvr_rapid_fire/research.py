@@ -1288,3 +1288,301 @@ def evaluate_predictive_model(
             "status is not proof of durable edge and never authorizes execution."
         ),
     }
+
+
+def evaluate_predictive_walk_forward(
+    records: list[dict[str, Any]],
+    *,
+    spread_bps_round_trip: float,
+    commission_bps_round_trip: float,
+    slippage_bps_per_side: float,
+    initial_train_fraction: float = 0.45,
+    validation_fraction: float = 0.10,
+    test_fraction: float = 0.10,
+    step_fraction: float = 0.10,
+    embargo_bars: int = 5,
+    min_validation_trades: int = 10,
+    min_test_trades: int = 10,
+    model_epochs: int = 60,
+) -> dict[str, Any]:
+    """Evaluate a retrained logistic model on successive, non-overlapping test folds.
+
+    Each fold fits scaling and model weights on its expanding training window,
+    chooses its confidence threshold on the immediately following validation
+    window, then evaluates once on a later test window. Test folds do not overlap.
+    Trades whose label endpoint would cross into the next test fold are removed
+    from the earlier fold so pooled test trades cannot overlap across folds.
+    """
+    if len(records) < 50:
+        raise ValueError("at least 50 predictive records are required")
+    fractions = {
+        "initial_train_fraction": initial_train_fraction,
+        "validation_fraction": validation_fraction,
+        "test_fraction": test_fraction,
+        "step_fraction": step_fraction,
+    }
+    for name, value in fractions.items():
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or not isfinite(value):
+            raise ValueError(f"{name} must be finite")
+        if not 0.0 < value < 1.0:
+            raise ValueError(f"{name} must be between 0 and 1")
+    if initial_train_fraction + validation_fraction + test_fraction >= 1.0:
+        raise ValueError("initial train, validation, and test fractions must leave later folds")
+    if step_fraction < test_fraction:
+        raise ValueError("step_fraction must be at least test_fraction to prevent test overlap")
+    if embargo_bars < 0 or min_validation_trades < 1 or min_test_trades < 1:
+        raise ValueError("embargo must be non-negative and minimum trade counts positive")
+    if not isinstance(model_epochs, int) or isinstance(model_epochs, bool) or model_epochs < 1:
+        raise ValueError("model_epochs must be a positive integer")
+
+    cost_inputs = {
+        "spread_bps_round_trip": spread_bps_round_trip,
+        "commission_bps_round_trip": commission_bps_round_trip,
+        "slippage_bps_per_side": slippage_bps_per_side,
+    }
+    for name, value in cost_inputs.items():
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not isfinite(value)
+            or value < 0
+        ):
+            raise ValueError(f"{name} must be finite and non-negative")
+    cost_return = (
+        spread_bps_round_trip
+        + commission_bps_round_trip
+        + 2.0 * slippage_bps_per_side
+    ) / 10_000.0
+
+    normalized: list[dict[str, Any]] = []
+    previous_time = 0
+    for record in records:
+        try:
+            timestamp = int(record["time"])
+            label_end_time = int(record["label_end_time"])
+            forward_return = float(record["forward_return"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                "every predictive record needs time, label_end_time, and forward_return"
+            ) from exc
+        if (
+            timestamp <= previous_time
+            or label_end_time <= timestamp
+            or not isfinite(forward_return)
+        ):
+            raise ValueError("predictive records must have ordered times and finite labels")
+        normalized.append({
+            **record,
+            "time": timestamp,
+            "label_end_time": label_end_time,
+            "forward_return": forward_return,
+        })
+        previous_time = timestamp
+
+    count = len(normalized)
+    initial_train = int(count * initial_train_fraction)
+    validation_size = max(1, int(count * validation_fraction))
+    test_size = max(1, int(count * test_fraction))
+    step_size = max(1, int(count * step_fraction))
+    fold_specs: list[dict[str, Any]] = []
+    train_end = initial_train
+    while True:
+        validation_start = train_end + embargo_bars
+        validation_end = validation_start + validation_size
+        test_start = validation_end + embargo_bars
+        test_end = test_start + test_size
+        if test_end > count:
+            break
+        train = normalized[:train_end]
+        validation = normalized[validation_start:validation_end]
+        test = normalized[test_start:test_end]
+        if not train or not validation or not test:
+            break
+        if any(row["label_end_time"] >= validation[0]["time"] for row in train):
+            raise ValueError("training labels overlap validation; increase embargo_bars")
+        if any(row["label_end_time"] >= test[0]["time"] for row in validation):
+            raise ValueError("validation labels overlap test; increase embargo_bars")
+        fold_specs.append({
+            "train": train,
+            "validation": validation,
+            "test": test,
+            "test_start_index": test_start,
+            "test_end_index": test_end,
+        })
+        train_end += step_size
+
+    if not fold_specs:
+        raise ValueError("not enough records to create predictive walk-forward folds")
+
+    thresholds = (0.52, 0.55, 0.58, 0.60, 0.62, 0.65, 0.70)
+    folds: list[dict[str, Any]] = []
+    pooled_test_trades: list[dict[str, Any]] = []
+    evaluated_fold_count = 0
+
+    for index, spec in enumerate(fold_specs):
+        train = spec["train"]
+        validation = spec["validation"]
+        test = spec["test"]
+        model = _fit_logistic_regression(train, epochs=model_epochs)
+        validation_probabilities = [
+            _predict_logistic_probability(row, model) for row in validation
+        ]
+        validation_candidates: list[dict[str, Any]] = []
+        for threshold in thresholds:
+            validation_trades = _non_overlapping_model_trades(
+                validation,
+                validation_probabilities,
+                confidence_threshold=threshold,
+                cost_return=cost_return,
+            )
+            if len(validation_trades) < min_validation_trades:
+                continue
+            metrics = summarize_forward_returns([
+                {"forward_return": trade["net_forward_return"]}
+                for trade in validation_trades
+            ])
+            validation_candidates.append({
+                "confidence_threshold": threshold,
+                "trade_count": len(validation_trades),
+                "net_mean_return": metrics["mean_forward_return"],
+                "net_compounded_return": metrics["compounded_return"],
+                "net_win_rate": metrics["win_rate"],
+            })
+
+        selected = max(
+            validation_candidates,
+            key=lambda item: (
+                float(item["net_mean_return"]),
+                int(item["trade_count"]),
+            ),
+            default=None,
+        )
+        next_test_start_time = (
+            int(fold_specs[index + 1]["test"][0]["time"])
+            if index + 1 < len(fold_specs) else None
+        )
+        test_records = [
+            row for row in test
+            if next_test_start_time is None
+            or int(row["label_end_time"]) < next_test_start_time
+        ]
+        fold_result: dict[str, Any] = {
+            "fold": index + 1,
+            "train_count": len(train),
+            "validation_count": len(validation),
+            "test_count": len(test_records),
+            "train_end_time": train[-1]["time"],
+            "validation_start_time": validation[0]["time"],
+            "validation_end_time": validation[-1]["time"],
+            "test_start_time": test_records[0]["time"] if test_records else test[0]["time"],
+            "test_end_time": test_records[-1]["time"] if test_records else None,
+            "next_test_start_time": next_test_start_time,
+            "validation_threshold_candidate_count": len(validation_candidates),
+            "selected_confidence_threshold": (
+                float(selected["confidence_threshold"]) if selected is not None else None
+            ),
+            "validation_selected_net_mean_return": (
+                float(selected["net_mean_return"]) if selected is not None else None
+            ),
+            "test_trade_count": 0,
+            "test_gross_metrics": None,
+            "test_net_metrics": None,
+            "test_classification": None,
+            "status": "INSUFFICIENT_VALIDATION_TRADES",
+        }
+
+        if selected is not None and test_records:
+            test_probabilities = [
+                _predict_logistic_probability(row, model) for row in test_records
+            ]
+            baseline_accuracy = max(
+                float(model["training_positive_fraction"]),
+                1.0 - float(model["training_positive_fraction"]),
+            )
+            fold_result["test_classification"] = _classification_metrics(
+                test_records, test_probabilities, baseline_accuracy
+            )
+            test_trades = _non_overlapping_model_trades(
+                test_records,
+                test_probabilities,
+                confidence_threshold=float(selected["confidence_threshold"]),
+                cost_return=cost_return,
+            )
+            fold_result["test_trade_count"] = len(test_trades)
+            if test_trades:
+                gross_metrics = summarize_forward_returns([
+                    {"forward_return": trade["gross_forward_return"]}
+                    for trade in test_trades
+                ])
+                net_metrics = summarize_forward_returns([
+                    {"forward_return": trade["net_forward_return"]}
+                    for trade in test_trades
+                ])
+                fold_result["test_gross_metrics"] = gross_metrics
+                fold_result["test_net_metrics"] = net_metrics
+                pooled_test_trades.extend(test_trades)
+                evaluated_fold_count += 1
+                fold_result["status"] = (
+                    "EVALUATED"
+                    if len(test_trades) >= min_test_trades
+                    else "INSUFFICIENT_TEST_TRADES"
+                )
+            else:
+                fold_result["status"] = "NO_TEST_TRADES"
+        folds.append(fold_result)
+
+    pooled_test_trades.sort(key=lambda trade: int(trade["time"]))
+    pooled_net_metrics = (
+        summarize_forward_returns([
+            {"forward_return": trade["net_forward_return"]}
+            for trade in pooled_test_trades
+        ])
+        if pooled_test_trades else None
+    )
+    qualified_folds = [
+        fold for fold in folds
+        if fold["status"] in {"EVALUATED", "INSUFFICIENT_TEST_TRADES"}
+        and fold["test_net_metrics"] is not None
+        and fold["test_trade_count"] >= min_test_trades
+    ]
+    positive_qualified_folds = sum(
+        float(fold["test_net_metrics"]["mean_forward_return"]) > 0
+        for fold in qualified_folds
+    )
+    return {
+        "method": "EXPANDING_TRAIN_VALIDATION_TEST_PREDICTIVE_WALK_FORWARD",
+        "status": "COMPLETED" if folds else "INSUFFICIENT_HISTORY",
+        "fold_count": len(folds),
+        "evaluated_fold_count": evaluated_fold_count,
+        "qualified_fold_count": len(qualified_folds),
+        "positive_net_fold_count": positive_qualified_folds,
+        "positive_net_fold_fraction": (
+            positive_qualified_folds / len(qualified_folds)
+            if qualified_folds else None
+        ),
+        "total_test_trades": len(pooled_test_trades),
+        "pooled_net_test_metrics": pooled_net_metrics,
+        "embargo_bars": embargo_bars,
+        "minimum_validation_trades": min_validation_trades,
+        "minimum_test_trades_per_fold": min_test_trades,
+        "model_epochs": model_epochs,
+        "test_folds_non_overlapping": True,
+        "cost_assumptions_bps": {
+            **cost_inputs,
+            "total_round_trip_bps": (
+                spread_bps_round_trip
+                + commission_bps_round_trip
+                + 2.0 * slippage_bps_per_side
+            ),
+        },
+        "folds": folds,
+        "interpretation": (
+            "Each fold refits feature scaling and logistic weights on an expanding "
+            "training window, selects its confidence threshold on a later validation "
+            "window, and evaluates on a subsequent non-overlapping test window. "
+            "Trade labels that would cross into the next test fold are excluded. "
+            "Pooled metrics combine only held-out, non-overlapping, cost-adjusted "
+            "trades. This is research evidence, not proof of a durable edge or "
+            "authorization for live execution."
+        ),
+    }

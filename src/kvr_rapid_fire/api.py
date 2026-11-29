@@ -19,6 +19,7 @@ from kvr_rapid_fire.research import (
     build_causal_feature_dataset,
     evaluate_ema_parameter_stability,
     evaluate_predictive_model,
+    evaluate_predictive_walk_forward,
     evaluate_walk_forward,
     run_ema_backtest,
     summarize_directional_trade_metrics,
@@ -572,6 +573,132 @@ async def research_predictive_model_all(
             "untouched until final evaluation. Per-symbol cost assumptions are mandatory. "
             "A candidate label is a research gate, not proof of durable edge and never "
             "authorizes order execution. This endpoint is DEMO-only and READ-ONLY."
+        ),
+    }
+
+
+@app.post("/api/research/model-walk-forward-all")
+async def research_predictive_walk_forward_all(
+    costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
+    bars_count: int = Query(default=50000, ge=500, le=100000),
+    horizon_bars: int = Query(default=5, ge=1, le=500),
+    embargo_bars: int = Query(default=5, ge=0, le=1000),
+    min_validation_trades: int = Query(default=10, ge=1, le=1000),
+    min_test_trades: int = Query(default=10, ge=1, le=1000),
+    model_epochs: int = Query(default=60, ge=10, le=200),
+) -> dict[str, Any]:
+    """Run expanding-window predictive walk-forward tests across visible DEMO symbols."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    if embargo_bars < horizon_bars:
+        raise HTTPException(
+            status_code=422,
+            detail="embargo_bars must be at least horizon_bars to prevent label overlap.",
+        )
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: predictive walk-forward research requires a DEMO account.",
+        )
+
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    required_costs = (
+        "spread_bps_round_trip",
+        "commission_bps_round_trip",
+        "slippage_bps_per_side",
+    )
+    results: list[dict[str, Any]] = []
+    for symbol in symbols:
+        assumptions = costs_by_symbol.get(symbol)
+        if assumptions is None:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": "No instrument-specific transaction-cost assumptions supplied.",
+            })
+            continue
+        missing = [key for key in required_costs if key not in assumptions]
+        if missing:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": f"Missing cost assumptions: {', '.join(missing)}",
+            })
+            continue
+        try:
+            history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+            quality = audit_ohlc_history(history)
+            records = await asyncio.to_thread(
+                build_causal_feature_dataset,
+                history,
+                horizon_bars=horizon_bars,
+                min_history_bars=50,
+            )
+            report = await asyncio.to_thread(
+                evaluate_predictive_walk_forward,
+                records,
+                spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                embargo_bars=embargo_bars,
+                min_validation_trades=min_validation_trades,
+                min_test_trades=min_test_trades,
+                model_epochs=model_epochs,
+            )
+            results.append({
+                "symbol": symbol,
+                "status": "COMPLETED",
+                "history": {
+                    "requested_bars": bars_count,
+                    "received_bars": len(history),
+                    "feature_rows": len(records),
+                    "first_bar_time": int(history[0]["time"]) if history else None,
+                    "last_bar_time": int(history[-1]["time"]) if history else None,
+                    "request_fulfilled": len(history) >= bars_count,
+                    "quality": quality,
+                },
+                "cost_assumptions_bps": assumptions,
+                "report": report,
+            })
+        except Exception as exc:
+            logger.exception("Predictive walk-forward research failed for %s", symbol)
+            results.append({
+                "symbol": symbol,
+                "status": "FAILED",
+                "error": str(exc),
+            })
+
+    completed = [item for item in results if item["status"] == "COMPLETED"]
+    return {
+        "account_mode": "DEMO",
+        "execution_mode": "READ_ONLY",
+        "generated_at": datetime.now(UTC).isoformat(),
+        "universe_count": len(symbols),
+        "completed_count": len(completed),
+        "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
+        "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "parameters": {
+            "bars_count": bars_count,
+            "horizon_bars": horizon_bars,
+            "embargo_bars": embargo_bars,
+            "minimum_validation_trades": min_validation_trades,
+            "minimum_test_trades_per_fold": min_test_trades,
+            "model_epochs": model_epochs,
+            "initial_train_fraction": 0.45,
+            "validation_fraction": 0.10,
+            "test_fraction": 0.10,
+            "step_fraction": 0.10,
+            "model": "STANDARDIZED_LOGISTIC_REGRESSION",
+        },
+        "results": results,
+        "interpretation": (
+            "Each visible DEMO Market Watch instrument is evaluated with an expanding "
+            "training window, a validation-only threshold choice, and successive "
+            "non-overlapping held-out test folds. Scaling and model weights are refit "
+            "inside each fold. Per-symbol costs are mandatory. This endpoint is "
+            "DEMO-only and READ-ONLY; no execution is available or authorized."
         ),
     }
 

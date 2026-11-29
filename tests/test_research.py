@@ -12,6 +12,7 @@ from kvr_rapid_fire.research import (
     evaluate_ema_parameter_stability,
     evaluate_out_of_sample,
     evaluate_predictive_model,
+    evaluate_predictive_walk_forward,
     run_ema_backtest,
     summarize_directional_trade_metrics,
     summarize_forward_returns,
@@ -618,4 +619,118 @@ def test_predictive_model_rejects_bad_labels_features_and_overlapping_embargo():
             commission_bps_round_trip=0,
             slippage_bps_per_side=0,
             embargo_bars=5,
+        )
+
+
+def test_predictive_walk_forward_uses_expanding_training_and_disjoint_test_folds():
+    report = evaluate_predictive_walk_forward(
+        make_model_records(1000),
+        spread_bps_round_trip=1.0,
+        commission_bps_round_trip=0.5,
+        slippage_bps_per_side=0.5,
+        initial_train_fraction=0.40,
+        validation_fraction=0.10,
+        test_fraction=0.10,
+        step_fraction=0.10,
+        embargo_bars=5,
+        min_validation_trades=5,
+        min_test_trades=5,
+        model_epochs=30,
+    )
+    assert report["status"] == "COMPLETED"
+    assert report["fold_count"] >= 3
+    assert report["test_folds_non_overlapping"] is True
+    assert report["pooled_net_test_metrics"] is not None
+    assert report["total_test_trades"] >= 15
+    for previous, current in zip(report["folds"], report["folds"][1:], strict=False):
+        assert previous["train_count"] < current["train_count"]
+        assert previous["test_end_time"] < current["test_start_time"]
+        assert previous["next_test_start_time"] == current["test_start_time"]
+        assert previous["selected_confidence_threshold"] is not None
+
+
+def test_walk_forward_threshold_is_not_selected_using_its_test_labels():
+    records = make_model_records(1000)
+    original = evaluate_predictive_walk_forward(
+        records,
+        spread_bps_round_trip=0,
+        commission_bps_round_trip=0,
+        slippage_bps_per_side=0,
+        initial_train_fraction=0.40,
+        validation_fraction=0.10,
+        test_fraction=0.10,
+        step_fraction=0.10,
+        embargo_bars=5,
+        min_validation_trades=5,
+        min_test_trades=5,
+        model_epochs=30,
+    )
+    first_fold = original["folds"][0]
+    changed = [
+        {**row, "features": dict(row["features"])}
+        for row in records
+    ]
+    for row in changed:
+        if first_fold["test_start_time"] <= row["time"] <= first_fold["test_end_time"]:
+            row["forward_return"] = -float(row["forward_return"])
+    altered = evaluate_predictive_walk_forward(
+        changed,
+        spread_bps_round_trip=0,
+        commission_bps_round_trip=0,
+        slippage_bps_per_side=0,
+        initial_train_fraction=0.40,
+        validation_fraction=0.10,
+        test_fraction=0.10,
+        step_fraction=0.10,
+        embargo_bars=5,
+        min_validation_trades=5,
+        min_test_trades=5,
+        model_epochs=30,
+    )
+    assert altered["folds"][0]["selected_confidence_threshold"] == (
+        first_fold["selected_confidence_threshold"]
+    )
+    assert altered["folds"][0]["validation_selected_net_mean_return"] == (
+        first_fold["validation_selected_net_mean_return"]
+    )
+
+
+def test_predictive_walk_forward_rejects_label_leakage_and_overlapping_test_steps():
+    records = make_model_records(1000)
+    with pytest.raises(ValueError, match="training labels overlap validation"):
+        evaluate_predictive_walk_forward(
+            records,
+            spread_bps_round_trip=0,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+            embargo_bars=1,
+            min_validation_trades=5,
+            min_test_trades=5,
+        )
+    with pytest.raises(ValueError, match="step_fraction must be at least test_fraction"):
+        evaluate_predictive_walk_forward(
+            records,
+            spread_bps_round_trip=0,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+            step_fraction=0.05,
+            test_fraction=0.10,
+            embargo_bars=5,
+        )
+
+
+def test_predictive_walk_forward_rejects_insufficient_history_and_bad_costs():
+    with pytest.raises(ValueError, match="at least 50 predictive records"):
+        evaluate_predictive_walk_forward(
+            make_model_records(40),
+            spread_bps_round_trip=0,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+        )
+    with pytest.raises(ValueError, match="finite and non-negative"):
+        evaluate_predictive_walk_forward(
+            make_model_records(1000),
+            spread_bps_round_trip=-1,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
         )
