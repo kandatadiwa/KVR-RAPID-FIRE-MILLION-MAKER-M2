@@ -28,6 +28,7 @@ class MarketAssessment:
     entry_price: float = 0.0
     stop_loss: float = 0.0
     take_profit: float = 0.0
+    trigger_price: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -163,6 +164,7 @@ def assess_symbol(
     entry_price = ask if direction == "BUY" else bid
     stop_loss = 0.0
     take_profit = 0.0
+    trigger_price = 0.0
     if eligible and len(bars) >= 60 and signal_time > 0:
         previous = bars[-2]
         current = bars[-1]
@@ -179,6 +181,7 @@ def assess_symbol(
             structural_stop = min(float(row["low"]) for row in recent) - 0.1 * atr_value
             if pullback and breakout and 0 < structural_stop < entry_price:
                 stop_loss = structural_stop
+                trigger_price = float(previous['high'])
                 take_profit = entry_price + 2.0 * (entry_price - stop_loss)
                 setup = True
         elif direction == "SELL":
@@ -190,6 +193,7 @@ def assess_symbol(
             structural_stop = max(float(row["high"]) for row in recent) + 0.1 * atr_value
             if pullback and breakout and entry_price < structural_stop:
                 stop_loss = structural_stop
+                trigger_price = float(previous['low'])
                 take_profit = entry_price - 2.0 * (stop_loss - entry_price)
                 setup = take_profit > 0
     if setup:
@@ -204,7 +208,7 @@ def assess_symbol(
         symbol, eligible, reason, direction, regime, score, close,
         atr_value, e9, e21, e50, spread, spread_fraction, len(bars),
         setup, signal_time, entry_price if setup else 0.0,
-        stop_loss, take_profit,
+        stop_loss, take_profit, trigger_price,
     )
 
 
