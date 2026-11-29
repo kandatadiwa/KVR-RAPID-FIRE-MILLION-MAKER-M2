@@ -5,6 +5,70 @@ from statistics import fmean
 from typing import Any
 
 
+def build_forward_return_records(
+    bars: list[dict[str, Any]],
+    signals: dict[int, str],
+    *,
+    horizon_bars: int,
+) -> list[dict[str, Any]]:
+    """Build directional labels from completed M1 OHLC bars.
+
+    Signals are keyed by the bar's timestamp and must be BUY, SELL, or NEUTRAL.
+    A label uses the close exactly horizon_bars later. BUY returns are
+    future_close / entry_close - 1; SELL returns are entry_close / future_close - 1.
+    Neutral or absent signals and observations without a complete future horizon
+    are omitted. These are future-dependent research labels, never live features.
+    Returns exclude spread, commission, slippage, financing, and position sizing.
+    """
+    if not isinstance(horizon_bars, int) or isinstance(horizon_bars, bool) or horizon_bars <= 0:
+        raise ValueError("horizon_bars must be a positive integer")
+
+    normalized: list[tuple[int, float]] = []
+    previous_time: int | None = None
+    for bar in bars:
+        try:
+            timestamp = int(bar["time"])
+            close = float(bar["close"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                "every bar must contain an integer-like time and numeric close"
+            ) from exc
+        if timestamp <= 0 or (previous_time is not None and timestamp <= previous_time):
+            raise ValueError("bars must have strictly increasing positive timestamps")
+        if not isfinite(close) or close <= 0:
+            raise ValueError("bar closes must be finite and positive")
+        normalized.append((timestamp, close))
+        previous_time = timestamp
+
+    allowed_signals = {"BUY", "SELL", "NEUTRAL"}
+    for timestamp, signal in signals.items():
+        if signal not in allowed_signals:
+            raise ValueError(f"unsupported signal at {timestamp}: {signal!r}")
+
+    records: list[dict[str, Any]] = []
+    for index, (timestamp, entry_close) in enumerate(normalized):
+        signal = signals.get(timestamp, "NEUTRAL")
+        if signal == "NEUTRAL":
+            continue
+        future_index = index + horizon_bars
+        if future_index >= len(normalized):
+            continue
+        label_end_time, future_close = normalized[future_index]
+        forward_return = (
+            future_close / entry_close - 1.0
+            if signal == "BUY"
+            else entry_close / future_close - 1.0
+        )
+        records.append({
+            "time": timestamp,
+            "signal": signal,
+            "forward_return": forward_return,
+            "label_end_time": label_end_time,
+            "horizon_bars": horizon_bars,
+        })
+    return records
+
+
 def chronological_partition(
     records: list[dict[str, Any]],
     *,
@@ -57,6 +121,26 @@ def chronological_partition(
     test = normalized[test_start:]
     if not train or not validation or not test:
         raise ValueError("not enough records after applying split fractions and embargo")
+
+    # When labels expose their actual future endpoint, enforce a true time boundary.
+    # An embargo measured in sparse signal records alone cannot guarantee this.
+    if "label_end_time" in normalized[0]:
+        for record in normalized:
+            try:
+                label_end_time = int(record["label_end_time"])
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("label_end_time must be an integer-like timestamp") from exc
+            if label_end_time < int(record["time"]):
+                raise ValueError("label_end_time cannot precede its observation time")
+            record["label_end_time"] = label_end_time
+        if any(record["label_end_time"] >= validation[0]["time"] for record in train):
+            raise ValueError(
+                "training labels overlap the validation time boundary; increase embargo"
+            )
+        if any(record["label_end_time"] >= test[0]["time"] for record in validation):
+            raise ValueError(
+                "validation labels overlap the test time boundary; increase embargo"
+            )
     return {"train": train, "validation": validation, "test": test}
 
 
