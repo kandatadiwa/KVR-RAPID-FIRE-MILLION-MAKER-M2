@@ -80,3 +80,13 @@ baseline metrics, five-configuration EMA stability results, and walk-forward
 folds where the trade sample permits. A missing assumption is a skipped symbol;
 a history or research failure is isolated to that symbol. No costs are inferred
 or copied from another asset. This feature is DEMO-only and READ-ONLY.
+
+
+### M1 history depth
+
+The empirical validation panel requests 50,000 closed M1 bars per symbol by
+default (up to 100,000 via the API). Results show how many bars MT5 actually
+returned and the elapsed history span. If fewer bars are returned, the report
+warns that terminal history is shorter than requested. In MT5, check **Tools →
+Options → Charts → Max bars in chart** and set it to at least 100,000; the broker
+must also provide the historical candles.
