@@ -61,6 +61,7 @@ class MT5Adapter:
         info = self._mt5.symbol_info(symbol)
         if info is None:
             return None
+        trade_mode_disabled = getattr(self._mt5, "SYMBOL_TRADE_MODE_DISABLED", -999)
         return {
             "name": str(info.name),
             "visible": bool(info.visible),
@@ -70,7 +71,7 @@ class MT5Adapter:
             "currency_base": str(getattr(info, "currency_base", "")),
             "currency_profit": str(getattr(info, "currency_profit", "")),
             "currency_margin": str(getattr(info, "currency_margin", "")),
-            "trade_allowed": int(info.trade_mode) != int(getattr(self._mt5, "SYMBOL_TRADE_MODE_DISABLED", -999)),
+            "trade_allowed": int(info.trade_mode) != int(trade_mode_disabled),
             "digits": int(info.digits),
             "point": float(info.point),
             "tick_size": float(info.trade_tick_size),
