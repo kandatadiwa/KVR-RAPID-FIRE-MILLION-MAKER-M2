@@ -50,16 +50,23 @@ class DemoExecutionEngine:
                 return {
                     "mode": "DEMO_AUTO",
                     "submitted": 0,
-                    "blocked": [{"symbol": position["symbol"],
-                                 "reason": "OPEN_POSITION_HAS_NO_VERIFIABLE_STOP"}],
+                    "blocked": [{
+                        "symbol": position["symbol"],
+                        "reason": "OPEN_POSITION_HAS_NO_VERIFIABLE_STOP",
+                    }],
                     "open_positions": len(positions),
                     "open_risk": None,
                 }
             open_risks.append(risk)
+
         total_open_risk = sum(open_risks)
         report: dict[str, Any] = {
-            "mode": "DEMO_AUTO", "submitted": 0, "blocked": [], "orders": [],
-            "open_positions": len(positions), "open_risk": round(total_open_risk, 2),
+            "mode": "DEMO_AUTO",
+            "submitted": 0,
+            "blocked": [],
+            "orders": [],
+            "open_positions": len(positions),
+            "open_risk": round(total_open_risk, 2),
         }
         occupied = {item["symbol"] for item in positions}
         for candidate in candidates:
@@ -78,84 +85,100 @@ class DemoExecutionEngine:
             if len(positions) + report["submitted"] >= self.max_positions:
                 report["blocked"].append({"symbol": symbol, "reason": "MAX_POSITIONS_REACHED"})
                 continue
-            direction = str(candidate["direction"])
-            stop = float(candidate["stop_loss"])
-            live_tick = self.adapter.tick(symbol)
-            if not live_tick:
-                report["blocked"].append({"symbol": symbol, "reason": "LIVE_TICK_UNAVAILABLE"})
-                continue
-            tick_time_msc = int(live_tick.get("time_msc", 0))
-            tick_age = time.time() - tick_time_msc / 1000.0 if tick_time_msc else float("inf")
-            if tick_age > 120 or tick_age < -5:
-                report["blocked"].append({"symbol": symbol, "reason": "STALE_LIVE_TICK"})
-                continue
-            entry = float(live_tick["ask"] if direction == "BUY" else live_tick["bid"])
-            trigger = float(candidate.get("trigger_price") or 0.0)
-            if (direction == "BUY" and entry <= trigger) or (
-                direction == "SELL" and entry >= trigger
-            ):
-                report["blocked"].append({"symbol": symbol, "reason": "BREAKOUT_NO_LONGER_ACTIVE"})
-                continue
-            risk_distance = entry - stop if direction == "BUY" else stop - entry
-            if risk_distance <= 0:
-                report["blocked"].append({
-                    "symbol": symbol, "reason": "PRICE_ALREADY_INVALIDATED_STOP"
-                })
-                continue
-            target = (
-                entry + 2.0 * risk_distance
-                if direction == "BUY"
-                else entry - 2.0 * risk_distance
-            )
-            if direction not in {"BUY", "SELL"} or (
-                direction == "BUY" and not (0 < stop < entry < target)
-            ) or (direction == "SELL" and not (0 < target < entry < stop)):
-                report["blocked"].append({"symbol": symbol, "reason": "INVALID_ORDER_GEOMETRY"})
-                continue
-            info = self.adapter.symbol_info(symbol)
-            if not info or not info.get("visible") or not info.get("trade_allowed"):
-                report["blocked"].append({"symbol": symbol, "reason": "SYMBOL_NOT_TRADABLE"})
-                continue
-            volume = float(info["volume_min"])
-            step = float(info["volume_step"])
-            maximum = float(info["volume_max"])
-            chosen: float | None = None
-            while volume <= maximum + step * 1e-8:
-                loss = self.adapter.calculate_profit(direction, symbol, volume, entry, stop)
-                if loss is None:
-                    break
-                risk = max(0.0, -float(loss))
-                if risk > self.risk_per_trade:
-                    break
-                chosen = volume
-                volume = round(volume + step, 8)
-            if chosen is None:
-                report["blocked"].append({
-                    "symbol": symbol, "reason": "BROKER_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK",
-                })
-                continue
-            estimated = self.adapter.calculate_profit(direction, symbol, chosen, entry, stop)
-            new_risk = max(0.0, -float(estimated))
-            if total_open_risk + new_risk > self.max_total_open_risk:
-                report["blocked"].append({"symbol": symbol, "reason": "ACCOUNT_RISK_CAP_REACHED"})
-                continue
-            result = self.adapter.submit_market_order(
-                symbol=symbol, direction=direction, volume=chosen,
-                stop_loss=stop, take_profit=target, magic=self.magic,
-            )
-            self._last_signal_bar[symbol] = signal_time
-            if result.get("success"):
+
+            try:
+                direction = str(candidate["direction"])
+                if direction not in {"BUY", "SELL"}:
+                    raise ValueError("INVALID_DIRECTION")
+                stop = float(candidate["stop_loss"])
+                trigger = float(candidate.get("trigger_price") or 0.0)
+                live_tick = self.adapter.tick(symbol)
+                if not live_tick:
+                    raise ValueError("LIVE_TICK_UNAVAILABLE")
+                tick_time_msc = int(live_tick.get("time_msc", 0))
+                tick_age = (
+                    time.time() - tick_time_msc / 1000.0
+                    if tick_time_msc
+                    else float("inf")
+                )
+                if tick_age > 120 or tick_age < -5:
+                    raise ValueError("STALE_LIVE_TICK")
+                entry = float(live_tick["ask"] if direction == "BUY" else live_tick["bid"])
+                if (direction == "BUY" and entry <= trigger) or (
+                    direction == "SELL" and entry >= trigger
+                ):
+                    raise ValueError("BREAKOUT_NO_LONGER_ACTIVE")
+                risk_distance = entry - stop if direction == "BUY" else stop - entry
+                if risk_distance <= 0:
+                    raise ValueError("PRICE_ALREADY_INVALIDATED_STOP")
+                target = (
+                    entry + 2.0 * risk_distance
+                    if direction == "BUY"
+                    else entry - 2.0 * risk_distance
+                )
+                if (
+                    direction == "BUY" and not (0 < stop < entry < target)
+                ) or (
+                    direction == "SELL" and not (0 < target < entry < stop)
+                ):
+                    raise ValueError("INVALID_ORDER_GEOMETRY")
+
+                info = self.adapter.symbol_info(symbol)
+                if not info or not info.get("visible") or not info.get("trade_allowed"):
+                    raise ValueError("SYMBOL_NOT_TRADABLE")
+                volume = float(info["volume_min"])
+                step = float(info["volume_step"])
+                maximum = float(info["volume_max"])
+                if step <= 0 or volume <= 0 or maximum < volume:
+                    raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
+
+                chosen: float | None = None
+                while volume <= maximum + step * 1e-8:
+                    loss = self.adapter.calculate_profit(
+                        direction, symbol, volume, entry, stop
+                    )
+                    if loss is None:
+                        raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
+                    risk = max(0.0, -float(loss))
+                    if risk > self.risk_per_trade:
+                        break
+                    chosen = volume
+                    volume = round(volume + step, 8)
+                if chosen is None:
+                    raise ValueError("BROKER_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK")
+
+                estimated = self.adapter.calculate_profit(
+                    direction, symbol, chosen, entry, stop
+                )
+                if estimated is None:
+                    raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
+                new_risk = max(0.0, -float(estimated))
+                if total_open_risk + new_risk > self.max_total_open_risk:
+                    raise ValueError("ACCOUNT_RISK_CAP_REACHED")
+
+                result = self.adapter.submit_market_order(
+                    symbol=symbol,
+                    direction=direction,
+                    volume=chosen,
+                    stop_loss=stop,
+                    take_profit=target,
+                    magic=self.magic,
+                )
+                self._last_signal_bar[symbol] = signal_time
+                if not result.get("success"):
+                    raise ValueError(result.get("error", "ORDER_REJECTED"))
                 report["submitted"] += 1
                 occupied.add(symbol)
                 total_open_risk += new_risk
                 report["orders"].append({
-                    "symbol": symbol, "direction": direction, "volume": chosen,
+                    "symbol": symbol,
+                    "direction": direction,
+                    "volume": chosen,
                     "estimated_stop_risk": round(new_risk, 2),
                     "ticket": result.get("ticket"),
                 })
-            else:
-                report["blocked"].append({
-                    "symbol": symbol, "reason": result.get("error", "ORDER_REJECTED"),
-                })
+            except Exception as exc:
+                report["blocked"].append({"symbol": symbol, "reason": str(exc)})
+
         report["open_risk_after_cycle"] = round(total_open_risk, 2)
         return report
