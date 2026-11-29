@@ -396,3 +396,102 @@ def test_predictive_model_endpoint_rejects_real_accounts_unknown_symbols_and_bad
             json=costs,
         )
         assert overlap.status_code == 422
+
+
+def test_predictive_model_all_runs_each_configured_symbol_and_skips_missing_costs(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/model-all",
+            params={
+                "bars_count": 500,
+                "horizon_bars": 5,
+                "embargo_bars": 5,
+                "min_validation_trades": 1,
+                "min_test_trades": 1,
+            },
+            json={
+                "XAUUSD": {
+                    "spread_bps_round_trip": 2,
+                    "commission_bps_round_trip": 0.5,
+                    "slippage_bps_per_side": 1,
+                }
+            },
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["account_mode"] == "DEMO"
+    assert body["execution_mode"] == "READ_ONLY"
+    assert body["universe_count"] == 2
+    assert body["completed_count"] == 1
+    assert body["skipped_count"] == 1
+    by_symbol = {item["symbol"]: item for item in body["results"]}
+    assert by_symbol["XAUUSD"]["status"] == "COMPLETED"
+    assert by_symbol["XAUUSD"]["report"]["model"] == "STANDARDIZED_LOGISTIC_REGRESSION"
+    assert by_symbol["EURUSD"]["status"] == "SKIPPED"
+    assert "instrument-specific" in by_symbol["EURUSD"]["error"]
+    assert all(
+        item.get("report", {}).get("promotion_gate", {}).get("execution_authorized") is False
+        for item in body["results"]
+        if item["status"] == "COMPLETED"
+    )
+
+
+def test_predictive_model_all_isolates_symbol_history_failures(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    original_rates = fake.m1_rates
+
+    def rates(symbol, count=300):
+        if symbol == "EURUSD":
+            raise RuntimeError("EURUSD history unavailable")
+        return original_rates(symbol, count)
+
+    fake.m1_rates = rates
+    costs = {
+        symbol: {
+            "spread_bps_round_trip": 2,
+            "commission_bps_round_trip": 0,
+            "slippage_bps_per_side": 1,
+        }
+        for symbol in ("XAUUSD", "EURUSD")
+    }
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/model-all",
+            params={
+                "bars_count": 500,
+                "horizon_bars": 5,
+                "embargo_bars": 5,
+                "min_validation_trades": 1,
+                "min_test_trades": 1,
+            },
+            json=costs,
+        )
+    assert response.status_code == 200
+    by_symbol = {item["symbol"]: item for item in response.json()["results"]}
+    assert by_symbol["XAUUSD"]["status"] == "COMPLETED"
+    assert by_symbol["EURUSD"]["status"] == "FAILED"
+    assert "history unavailable" in by_symbol["EURUSD"]["error"]
+
+
+def test_predictive_model_all_rejects_real_accounts_and_short_embargo(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter("REAL"))
+        api.update_state(connection="CONNECTED")
+        blocked = client.post("/api/research/model-all", json={})
+        assert blocked.status_code == 403
+
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter())
+        overlap = client.post(
+            "/api/research/model-all",
+            params={"horizon_bars": 10, "embargo_bars": 5},
+            json={},
+        )
+        assert overlap.status_code == 422
