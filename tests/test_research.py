@@ -642,6 +642,17 @@ def test_predictive_walk_forward_uses_expanding_training_and_disjoint_test_folds
     assert report["test_folds_non_overlapping"] is True
     assert report["pooled_net_test_metrics"] is not None
     assert report["total_test_trades"] >= 15
+    scenarios = report["cost_stress"]
+    assert [row["cost_multiplier"] for row in scenarios] == [1.0, 1.5, 2.0, 3.0]
+    assert scenarios[0]["pooled_net_test_metrics"]["mean_forward_return"] == pytest.approx(
+        report["pooled_net_test_metrics"]["mean_forward_return"]
+    )
+    assert all(
+        scenarios[index]["pooled_net_test_metrics"]["mean_forward_return"]
+        > scenarios[index + 1]["pooled_net_test_metrics"]["mean_forward_return"]
+        for index in range(len(scenarios) - 1)
+    )
+    assert len({row["total_test_trades"] for row in scenarios}) == 1
     for previous, current in zip(report["folds"], report["folds"][1:], strict=False):
         assert previous["train_count"] < current["train_count"]
         assert previous["test_end_time"] < current["test_start_time"]
