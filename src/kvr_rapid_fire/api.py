@@ -10,7 +10,10 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 
 from kvr_rapid_fire.config import get_settings
-from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
+from kvr_rapid_fire.cross_asset import (
+    build_cross_asset_intelligence,
+    build_walk_forward_portfolio_intelligence,
+)
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
@@ -586,6 +589,7 @@ async def research_predictive_walk_forward_all(
     min_validation_trades: int = Query(default=10, ge=1, le=1000),
     min_test_trades: int = Query(default=10, ge=1, le=1000),
     model_epochs: int = Query(default=60, ge=10, le=200),
+    virtual_capital: float = Query(default=100.0, gt=0, le=1000000),
 ) -> dict[str, Any]:
     """Run expanding-window predictive walk-forward tests across visible DEMO symbols."""
     current = snapshot()
@@ -671,6 +675,11 @@ async def research_predictive_walk_forward_all(
             })
 
     completed = [item for item in results if item["status"] == "COMPLETED"]
+    portfolio_intelligence = build_walk_forward_portfolio_intelligence(
+        results,
+        universe_count=len(symbols),
+        virtual_capital=virtual_capital,
+    )
     return {
         "account_mode": "DEMO",
         "execution_mode": "READ_ONLY",
@@ -693,6 +702,7 @@ async def research_predictive_walk_forward_all(
             "model": "STANDARDIZED_LOGISTIC_REGRESSION",
         },
         "results": results,
+        "portfolio_intelligence": portfolio_intelligence,
         "interpretation": (
             "Each visible DEMO Market Watch instrument is evaluated with an expanding "
             "training window, a validation-only threshold choice, and successive "
