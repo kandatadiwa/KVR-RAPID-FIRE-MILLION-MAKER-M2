@@ -1,11 +1,11 @@
 # KVR RAPID FIRE — MILLION MAKER (M2 Market Intelligence)
 
-Python 3.13 + MetaTrader 5 read-only market intelligence, with a React/TypeScript dashboard shell.
+Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execution, with a React/TypeScript dashboard shell.
 
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
-- `TRADING_ENABLED=false` is mandatory.
-- No order submission, modification, or closure functions exist in the adapter.
+- Execution is disabled by default; automatic orders require both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
+- Orders are DEMO-only and risk-capped. Automated position modification and closure are not implemented.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## M2 scope
@@ -147,3 +147,13 @@ required symbol history. The broker's available history and terminal settings
 still determine how many bars are actually returned. A 50,000-bar M1 sample is
 a starting research window, not a substitute for multi-month or multi-regime
 validation.
+
+## DEMO-only automatic execution (opt-in)
+
+The scanner evaluates every visible Market Watch instrument on each scan cycle. A trade candidate requires EMA 9/21/50 trend alignment, a prior closed-candle pullback to EMA9/EMA21, and a subsequent completed M1 candle breaking the prior candle extreme in the trend direction. Entry uses the current ask/bid; the structural stop is beyond the recent five-bar swing with an ATR buffer; the initial target is 2R. This is a heuristic setup definition and is not yet proven profitable by the historical research suite.
+
+Execution is disabled by default. To enable the DEMO-only order path locally, set ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, and EXECUTION_ARMED=true in .env, then restart the application.
+
+Initial fixed-dollar guardrails (in the MT5 account currency) are RISK_PER_TRADE=1.00, MAX_TOTAL_OPEN_RISK=3.00, and MAX_OPEN_POSITIONS=3. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. It prevents a second position on an already occupied symbol, checks the broker order_check result, and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
+
+This is experimental DEMO execution, not a validated profitable strategy. It does not modify or close positions, and it never executes on REAL, CONTEST, or unknown account modes. Verify broker symbol specifications, contract sizing, and DEMO behaviour before arming.

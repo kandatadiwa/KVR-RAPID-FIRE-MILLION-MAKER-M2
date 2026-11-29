@@ -5,7 +5,7 @@
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
 - M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
 - All visible Market Watch instruments are discovered dynamically.
-- Read-only: no order submission, modification, or position-closing functionality exists.
+- Execution is disabled by default. Optional DEMO-only market orders require TRADING_ENABLED=true and EXECUTION_ARMED=true. REAL, CONTEST, and unknown account modes are always rejected. Automated position modification and closing are not implemented.
 - The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
 
 ## One-time installation
@@ -58,7 +58,7 @@ Close both command windows opened by `KVR_START.bat`. This stops the API polling
 
 ## Important
 
-M2 is a market-intelligence and research build, not an automated trading bot. Scores are heuristic research rankings, not validated probabilities or guarantees of profitability. Live MT5 validation and strategy research remain necessary.
+M2 combines market intelligence, historical research, and an optional DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep execution disabled while validating the strategy on broker DEMO data.
 
 
 ## Full Market Watch research batch
@@ -90,3 +90,11 @@ returned and the elapsed history span. If fewer bars are returned, the report
 warns that terminal history is shorter than requested. In MT5, check **Tools →
 Options → Charts → Max bars in chart** and set it to at least 100,000; the broker
 must also provide the historical candles.
+
+## Optional DEMO automatic execution
+
+The system continues to scan the entire visible Market Watch universe. When explicitly armed in local .env, each completed scan cycle can submit orders for every instrument with a confirmed M1 trend-pullback-breakout setup. The setup requires EMA 9/21/50 alignment, a previous closed candle pulling back to EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
+
+Execution is off unless all three are set and the application is restarted: ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, EXECUTION_ARMED=true.
+
+Fixed-dollar account-currency limits default to $1 maximum stop risk per entry, $3 total open stop risk, and three concurrent positions. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission. This is experimental DEMO automation, not evidence of a profitable edge; verify risk amounts and broker contract calculations in your DEMO terminal before arming.
