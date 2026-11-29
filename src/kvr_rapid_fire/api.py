@@ -12,7 +12,13 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
-from kvr_rapid_fire.research import run_ema_backtest
+from kvr_rapid_fire.research import (
+    audit_ohlc_history,
+    evaluate_ema_parameter_stability,
+    evaluate_walk_forward,
+    run_ema_backtest,
+    summarize_directional_trade_metrics,
+)
 from kvr_rapid_fire.safety import assert_read_only_demo
 from kvr_rapid_fire.scanner import MarketScanner
 
@@ -342,5 +348,168 @@ async def research_backtest_all(
             "assumptions are skipped; an instrument-level data or backtest failure "
             "does not stop the remaining universe. Results are simplified OHLC "
             "research, not broker fill simulation or evidence of future profitability."
+        ),
+    }
+
+
+@app.post("/api/research/validate-all")
+async def research_validate_all(
+    costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
+    bars_count: int = Query(default=5000, ge=500, le=5000),
+    holding_bars: int = Query(default=5, ge=1, le=500),
+    test_start_fraction: float = Query(default=0.70, gt=0, lt=1),
+) -> dict[str, Any]:
+    """Run a per-instrument empirical validation suite on the visible DEMO universe."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: empirical validation requires a DEMO account.",
+        )
+
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    parameter_sets = [
+        {"fast_period": 5, "medium_period": 13, "slow_period": 34},
+        {"fast_period": 8, "medium_period": 21, "slow_period": 55},
+        {"fast_period": 9, "medium_period": 21, "slow_period": 50},
+        {"fast_period": 10, "medium_period": 30, "slow_period": 60},
+        {"fast_period": 12, "medium_period": 26, "slow_period": 55},
+    ]
+    results: list[dict[str, Any]] = []
+    for symbol in symbols:
+        quality: dict[str, Any] | None = None
+        assumptions = costs_by_symbol.get(symbol)
+        if assumptions is None:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": "No instrument-specific transaction-cost assumptions supplied.",
+            })
+            continue
+        required = (
+            "spread_bps_round_trip",
+            "commission_bps_round_trip",
+            "slippage_bps_per_side",
+        )
+        missing = [key for key in required if key not in assumptions]
+        if missing:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": f"Missing cost assumptions: {', '.join(missing)}",
+            })
+            continue
+        try:
+            history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+            quality = audit_ohlc_history(history)
+            baseline = await asyncio.to_thread(
+                run_ema_backtest,
+                history,
+                fast_period=9,
+                medium_period=21,
+                slow_period=50,
+                holding_bars=holding_bars,
+                spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                test_start_fraction=test_start_fraction,
+            )
+            baseline["directional_metrics"] = summarize_directional_trade_metrics(
+                baseline["trades"]
+            )
+
+            validation: dict[str, Any] = {
+                "parameter_stability": None,
+                "walk_forward_gross": None,
+                "walk_forward_net": None,
+                "warnings": [],
+            }
+            try:
+                validation["parameter_stability"] = await asyncio.to_thread(
+                    evaluate_ema_parameter_stability,
+                    history,
+                    parameter_sets,
+                    horizon_bars=holding_bars,
+                    spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                    commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                    slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                    min_test_samples=10,
+                )
+            except ValueError as exc:
+                validation["warnings"].append(
+                    f"EMA parameter stability unavailable: {exc}"
+                )
+
+            trades = baseline["trades"]
+            if len(trades) >= 10:
+                gross_records = [
+                    {"time": trade["signal_time"], "forward_return": trade["gross_forward_return"]}
+                    for trade in trades
+                ]
+                net_records = [
+                    {"time": trade["signal_time"], "forward_return": trade["net_forward_return"]}
+                    for trade in trades
+                ]
+                try:
+                    validation["walk_forward_gross"] = evaluate_walk_forward(
+                        gross_records, embargo_bars=0
+                    )
+                    validation["walk_forward_net"] = evaluate_walk_forward(
+                        net_records, embargo_bars=0
+                    )
+                except ValueError as exc:
+                    validation["warnings"].append(
+                        f"Walk-forward evaluation unavailable: {exc}"
+                    )
+            else:
+                validation["warnings"].append(
+                    "Walk-forward evaluation requires at least 10 baseline trades."
+                )
+
+            results.append({
+                "symbol": symbol,
+                "status": "COMPLETED",
+                "history_quality": quality,
+                "baseline": baseline,
+                "validation": validation,
+            })
+        except Exception as exc:
+            logger.exception("Empirical validation failed for %s", symbol)
+            results.append({
+                "symbol": symbol,
+                "status": "FAILED",
+                "error": str(exc),
+                "history_quality": quality,
+            })
+
+    completed = [item for item in results if item["status"] == "COMPLETED"]
+    return {
+        "account_mode": "DEMO",
+        "execution_mode": "READ_ONLY",
+        "generated_at": datetime.now(UTC).isoformat(),
+        "universe_count": len(symbols),
+        "completed_count": len(completed),
+        "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
+        "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "parameters": {
+            "bars_count": bars_count,
+            "holding_bars": holding_bars,
+            "baseline_ema": {"fast_period": 9, "medium_period": 21, "slow_period": 50},
+            "stability_parameter_sets": parameter_sets,
+            "test_start_fraction": test_start_fraction,
+        },
+        "results": results,
+        "interpretation": (
+            "Every visible Market Watch symbol is processed independently. The baseline "
+            "uses next-bar-open, fixed-horizon, non-overlapping trades; BUY and SELL "
+            "metrics are separated and both gross and estimated net outcomes are shown. "
+            "EMA stability uses a shared chronological test window; walk-forward folds "
+            "are reported only when the baseline trade sample is sufficient. Data gaps "
+            "are observations, not automatically classified as missing candles. Cost "
+            "assumptions are estimates, not verified broker fills. This research does "
+            "not establish future profitability and cannot place or manage orders."
         ),
     }

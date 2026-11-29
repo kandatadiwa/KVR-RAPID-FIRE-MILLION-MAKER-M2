@@ -69,3 +69,14 @@ round-trip commission, and per-side slippage assumptions. The inputs are
 intentionally blank until you provide them; symbols without all three values are
 reported as skipped. One symbol's history failure does not interrupt the other
 backtests. Review the consolidated gross/net metrics and per-symbol status table.
+
+
+## Full Market Watch empirical validation
+
+Use the **Full Market Watch empirical validation** panel to enter explicit
+spread, commission, and slippage assumptions for every instrument you want to
+include. Run the suite to receive per-symbol history audits, BUY/SELL-separated
+baseline metrics, five-configuration EMA stability results, and walk-forward
+folds where the trade sample permits. A missing assumption is a skipped symbol;
+a history or research failure is isolated to that symbol. No costs are inferred
+or copied from another asset. This feature is DEMO-only and READ-ONLY.

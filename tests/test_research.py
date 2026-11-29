@@ -11,6 +11,7 @@ from kvr_rapid_fire.research import (
     evaluate_ema_parameter_stability,
     evaluate_out_of_sample,
     run_ema_backtest,
+    summarize_directional_trade_metrics,
     summarize_forward_returns,
 )
 
@@ -405,3 +406,20 @@ def test_ema_backtest_rejects_insufficient_test_history():
             slippage_bps_per_side=0,
             test_start_fraction=0.8,
         )
+
+
+
+def test_directional_trade_metrics_separate_buy_and_sell_gross_and_net():
+    trades = [
+        {"direction": "BUY", "gross_forward_return": 0.02, "net_forward_return": 0.018},
+        {"direction": "BUY", "gross_forward_return": -0.01, "net_forward_return": -0.012},
+        {"direction": "SELL", "gross_forward_return": 0.015, "net_forward_return": 0.013},
+    ]
+    report = summarize_directional_trade_metrics(trades)
+    assert report["BUY"]["trade_count"] == 2
+    assert report["SELL"]["trade_count"] == 1
+    assert report["BUY"]["gross_metrics"]["sample_count"] == 2
+    assert report["BUY"]["net_metrics"]["mean_forward_return"] < (
+        report["BUY"]["gross_metrics"]["mean_forward_return"]
+    )
+    assert report["SELL"]["net_metrics"]["sample_count"] == 1

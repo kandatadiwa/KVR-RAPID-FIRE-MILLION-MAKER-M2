@@ -476,6 +476,29 @@ def evaluate_ema_parameter_stability(
     }
 
 
+def summarize_directional_trade_metrics(
+    trades: list[dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    """Summarize gross and net trade outcomes separately for BUY and SELL."""
+    results: dict[str, dict[str, Any]] = {}
+    for direction in ("BUY", "SELL"):
+        selected = [trade for trade in trades if trade.get("direction") == direction]
+        gross = [
+            {"forward_return": float(trade["gross_forward_return"])}
+            for trade in selected
+        ]
+        net = [
+            {"forward_return": float(trade["net_forward_return"])}
+            for trade in selected
+        ]
+        results[direction] = {
+            "trade_count": len(selected),
+            "gross_metrics": summarize_forward_returns(gross) if gross else None,
+            "net_metrics": summarize_forward_returns(net) if net else None,
+        }
+    return results
+
+
 def run_ema_backtest(
     bars: list[dict[str, Any]],
     *,
