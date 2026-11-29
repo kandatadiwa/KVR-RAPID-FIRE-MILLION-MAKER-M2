@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from kvr_rapid_fire.intelligence import assess_symbol, atr, ema, rank_assessments
 
@@ -18,7 +18,7 @@ def make_bars(count=240, trend=0.08):
 INFO = {"trade_mode": "FULL", "tick_size": 0.01, "tick_value": 1.0,
         "volume_min": 0.01, "volume_step": 0.01}
 TICK = {"bid": 119.0, "ask": 119.01,
-        "time_msc": int(datetime.now(timezone.utc).timestamp() * 1000)}
+        "time_msc": int(datetime.now(UTC).timestamp() * 1000)}
 
 
 def test_ema_calculation():
