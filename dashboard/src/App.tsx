@@ -47,7 +47,7 @@ export default function App() {
   const [backtest, setBacktest] = useState<BacktestReport | null>(null);
   const [spreadBps, setSpreadBps] = useState("2");
   const [commissionBps, setCommissionBps] = useState("0");
-  const [slippageBps, setSlippageBps] = useState("1");
+  const [slippageBps, setSlippageBps] = useState("1");\n  const [multiCosts, setMultiCosts] = useState<Record<string, CostInputs>>({});\n  const [multiLoading, setMultiLoading] = useState(false);\n  const [multiMessage, setMultiMessage] = useState("");\n  const [multiReport, setMultiReport] = useState<MultiAssetReport | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -106,6 +106,48 @@ export default function App() {
     } finally {
       setBacktestLoading(false);
     }
+  };
+
+  const updateMultiCost = (symbol: string, field: keyof CostInputs, value: string) => {
+    setMultiCosts(current => ({
+      ...current,
+      [symbol]: { spread: "", commission: "", slippage: "", ...current[symbol], [field]: value }
+    }));
+  };
+
+  const runAllBacktests = async () => {
+    const costsBySymbol: Record<string, { spread_bps_round_trip: number; commission_bps_round_trip: number; slippage_bps_per_side: number }> = {};
+    for (const row of data.ranked) {
+      const values = multiCosts[row.symbol];
+      if (!values || values.spread.trim() === "" || values.commission.trim() === "" || values.slippage.trim() === "") continue;
+      const spread = Number(values.spread), commission = Number(values.commission), slippage = Number(values.slippage);
+      if (![spread, commission, slippage].every(value => Number.isFinite(value) && value >= 0)) {
+        setMultiMessage(`Invalid non-negative cost assumptions for ${row.symbol}.`);
+        return;
+      }
+      costsBySymbol[row.symbol] = {
+        spread_bps_round_trip: spread,
+        commission_bps_round_trip: commission,
+        slippage_bps_per_side: slippage
+      };
+    }
+    if (!Object.keys(costsBySymbol).length) {
+      setMultiMessage("Enter explicit spread, commission, and slippage assumptions for at least one instrument.");
+      return;
+    }
+    setMultiLoading(true); setMultiMessage("Running independent backtests across the visible Market Watch universe…"); setMultiReport(null);
+    try {
+      const params = new URLSearchParams({ fast_period: "9", medium_period: "21", slow_period: "50", holding_bars: "5", bars_count: "5000", test_start_fraction: "0.70" });
+      const response = await fetch(`/api/research/backtest-all?${params.toString()}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(costsBySymbol)
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Multi-asset research failed (${response.status})`);
+      setMultiReport(body as MultiAssetReport);
+      setMultiMessage(`Completed ${body.completed_count} of ${body.universe_count} instruments; ${body.skipped_count} skipped, ${body.failed_count} failed.`);
+    } catch (error) {
+      setMultiMessage(error instanceof Error ? error.message : "Multi-asset research failed");
+    } finally { setMultiLoading(false); }
   };
 
   const exportBacktestCsv = () => {
@@ -201,6 +243,36 @@ export default function App() {
         </button>
       </div>
       <p className="muted">Default model: EMA 9/21/50, five-bar holding period, 5,000-bar request (terminal history may return fewer). Only the final 30% is evaluated; earlier candles warm the indicators.</p>
+      <div className="multi-research">
+        <h3>Full Market Watch research</h3>
+        <p className="muted">Set costs independently for each instrument. Instruments without all three assumptions are skipped; no Gold assumptions are copied to other markets.</p>
+        <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Spread RT (bps)</th><th>Commission RT (bps)</th><th>Slippage / side (bps)</th></tr></thead>
+          <tbody>{data.ranked.map(row => {
+            const values = multiCosts[row.symbol] ?? { spread: "", commission: "", slippage: "" };
+            return <tr key={row.symbol}><td className="symbol">{row.symbol}</td>
+              <td><input aria-label={`${row.symbol} spread round trip bps`} type="number" min="0" step="0.1" value={values.spread} onChange={e => updateMultiCost(row.symbol, "spread", e.target.value)} /></td>
+              <td><input aria-label={`${row.symbol} commission round trip bps`} type="number" min="0" step="0.1" value={values.commission} onChange={e => updateMultiCost(row.symbol, "commission", e.target.value)} /></td>
+              <td><input aria-label={`${row.symbol} slippage per side bps`} type="number" min="0" step="0.1" value={values.slippage} onChange={e => updateMultiCost(row.symbol, "slippage", e.target.value)} /></td>
+            </tr>;
+          })}</tbody></table></div>
+        <button onClick={() => void runAllBacktests()} disabled={!connected || !data.ranked.length || multiLoading}>
+          {multiLoading ? "Researching all instruments…" : "Run full Market Watch research"}
+        </button>
+        {multiMessage && <div className="notice">{multiMessage}</div>}
+        {multiReport && <><div className="research-metrics">
+          <Metric label="Universe" value={String(multiReport.universe_count)} sub="Visible Market Watch instruments" />
+          <Metric label="Completed" value={String(multiReport.completed_count)} sub="Backtests completed" />
+          <Metric label="Skipped" value={String(multiReport.skipped_count)} sub="Missing explicit costs or assumptions" />
+          <Metric label="Failed" value={String(multiReport.failed_count)} sub="Instrument-level errors" />
+        </div>
+        <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Status</th><th>Trades</th><th>Gross mean</th><th>Net mean</th><th>Net win rate</th><th>Details</th></tr></thead>
+          <tbody>{multiReport.results.map(item => <tr key={item.symbol}><td className="symbol">{item.symbol}</td><td>{item.status}</td>
+            <td>{item.trade_count ?? "—"}</td><td>{item.gross_metrics ? formatPercent(item.gross_metrics.mean_forward_return) : "—"}</td>
+            <td>{item.net_metrics ? formatPercent(item.net_metrics.mean_forward_return) : "—"}</td>
+            <td>{item.net_metrics ? formatPercent(item.net_metrics.win_rate) : "—"}</td><td className="reason">{item.error ?? "—"}</td></tr>)}</tbody></table></div>
+        <p className="research-disclaimer">{multiReport.interpretation}</p></>}
+      </div>
+
       {backtestMessage && <div className="notice">{backtestMessage}</div>}
       {backtest && <div className="research-results">
         <div className="research-metrics">
