@@ -205,3 +205,25 @@ financing, variable spreads, fills, or slippage beyond the explicit cost
 assumptions. It does not authorize execution or recommend live portfolio
 weights. Correlation is calculated using the model's actual trade timestamp
 field and only within the shared held-out test window.
+
+
+## Predictive walk-forward validation
+
+Use **Run predictive walk-forward across Market Watch** to evaluate the logistic
+baseline over successive chronological periods for every visible DEMO instrument
+with explicit cost assumptions. The default suite requests 50,000 closed M1 bars,
+uses a 45% initial training window, 10% validation windows, 10% test windows, and
+10% expanding-window steps.
+
+Every fold refits feature scaling and model weights using only its expanding
+training history. Its confidence threshold is selected using that fold's
+validation trades only. The selected threshold is then evaluated on the next
+held-out test window. Test windows do not overlap; trades whose label endpoint
+would cross into the next test fold are excluded from the earlier fold.
+
+The dashboard reports fold counts, the fraction of qualified folds with positive
+net mean returns, pooled cost-adjusted held-out metrics, and per-fold diagnostics.
+A positive result across several folds is stronger evidence than a single test
+window, but it is still historical research, not proof of future profitability.
+The endpoint is DEMO-only and READ-ONLY:
+`POST /api/research/model-walk-forward-all`.
