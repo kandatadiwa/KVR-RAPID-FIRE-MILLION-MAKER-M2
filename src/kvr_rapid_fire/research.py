@@ -115,3 +115,80 @@ def evaluate_out_of_sample(
             "slippage, financing, or position sizing."
         ),
     }
+
+
+def audit_ohlc_history(
+    bars: list[dict[str, Any]],
+    *,
+    expected_interval_seconds: int = 60,
+    gap_threshold_seconds: int = 90,
+) -> dict[str, Any]:
+    """Describe historical OHLC integrity without assuming a market calendar.
+
+    Time gaps are reported as observations, not automatically classified as
+    missing candles: weekends, sessions, holidays, and broker pauses may explain them.
+    """
+    if expected_interval_seconds <= 0 or gap_threshold_seconds <= 0:
+        raise ValueError("interval and gap thresholds must be positive")
+
+    timestamps: list[int] = []
+    invalid_ohlc = 0
+    duplicate_timestamps = 0
+    out_of_order_timestamps = 0
+    previous_time: int | None = None
+    gaps: list[dict[str, int]] = []
+
+    for bar in bars:
+        try:
+            timestamp = int(bar["time"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            out_of_order_timestamps += 1
+            continue
+
+        try:
+            values = {key: float(bar[key]) for key in ("open", "high", "low", "close")}
+        except (KeyError, TypeError, ValueError):
+            invalid_ohlc += 1
+            values = {}
+        if values and (
+            any(not isfinite(value) or value <= 0 for value in values.values())
+            or values["high"] < values["low"]
+            or values["high"] < max(values["open"], values["close"])
+            or values["low"] > min(values["open"], values["close"])
+        ):
+            invalid_ohlc += 1
+
+        if timestamp <= 0:
+            out_of_order_timestamps += 1
+            continue
+        if previous_time is not None:
+            delta = timestamp - previous_time
+            if delta == 0:
+                duplicate_timestamps += 1
+            elif delta < 0:
+                out_of_order_timestamps += 1
+            elif delta > gap_threshold_seconds:
+                gaps.append({
+                    "from_time": previous_time,
+                    "to_time": timestamp,
+                    "elapsed_seconds": delta,
+                    "intervals_elapsed": max(1, round(delta / expected_interval_seconds)),
+                })
+        timestamps.append(timestamp)
+        previous_time = timestamp
+
+    return {
+        "bar_count": len(bars),
+        "timestamped_bar_count": len(timestamps),
+        "invalid_ohlc_count": invalid_ohlc,
+        "duplicate_timestamp_count": duplicate_timestamps,
+        "out_of_order_timestamp_count": out_of_order_timestamps,
+        "gap_count": len(gaps),
+        "max_gap_seconds": max((gap["elapsed_seconds"] for gap in gaps), default=0),
+        "gaps": gaps,
+        "calendar_adjustment_applied": False,
+        "interpretation": (
+            "Gaps are elapsed-time observations only. Market sessions, weekends, "
+            "holidays, and broker outages are not inferred."
+        ),
+    }
