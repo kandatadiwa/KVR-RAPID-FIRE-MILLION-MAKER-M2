@@ -136,7 +136,7 @@ async def lifespan(_: FastAPI):
                 adapter,
                 risk_per_trade=settings.risk_per_trade,
                 max_total_open_risk=settings.max_total_open_risk,
-                max_positions=settings.max_open_positions,
+                max_positions_per_asset=settings.max_positions_per_asset,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
             )
         update_state(
@@ -214,7 +214,7 @@ def safety() -> dict[str, Any]:
         "position_closing_available": False,
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
-        "max_open_positions": settings.max_open_positions,
+        "max_positions_per_asset": settings.max_positions_per_asset,
         "entry_timeframe": "M1",
         "virtual_capital_usd": settings.virtual_capital_usd,
     }

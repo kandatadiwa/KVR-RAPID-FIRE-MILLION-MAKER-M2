@@ -39,7 +39,7 @@ def main() -> None:
                 adapter,
                 risk_per_trade=settings.risk_per_trade,
                 max_total_open_risk=settings.max_total_open_risk,
-                max_positions=settings.max_open_positions,
+                max_positions_per_asset=settings.max_positions_per_asset,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
             ).process(report["ranked"])
             console.print(
