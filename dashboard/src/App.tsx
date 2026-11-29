@@ -92,7 +92,7 @@ type PortfolioTestReport = {
   profit_factor?: number | null;
   max_simultaneous_open_positions?: number;
   per_symbol_sleeve_allocation?: number;
-  cash_reserved_for_skipped_or_failed_symbols?: number;
+  cash_reserved_for_excluded_symbols?: number;
   common_test_start?: number;
   common_test_end?: number;
   trades_excluded_outside_common_window?: number;
@@ -558,6 +558,8 @@ export default function App() {
               <Metric label="Final virtual equity" value={modelBatchReport.cross_asset_intelligence.portfolio_test.final_virtual_equity == null ? "—" : `${modelBatchReport.cross_asset_intelligence.portfolio_test.final_virtual_equity.toFixed(2)}`} sub={modelBatchReport.cross_asset_intelligence.portfolio_test.trade_count + " test trades"} />
               <Metric label="Net return" value={modelBatchReport.cross_asset_intelligence.portfolio_test.net_return == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.net_return)} sub="Equal fixed per-symbol sleeves" />
               <Metric label="Maximum drawdown" value={modelBatchReport.cross_asset_intelligence.portfolio_test.max_drawdown == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.max_drawdown)} sub="Observed on realized exit events" />
+              <Metric label="Win rate" value={modelBatchReport.cross_asset_intelligence.portfolio_test.win_rate == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.win_rate)} sub="Held-out portfolio trades" />
+              <Metric label="Profit factor" value={modelBatchReport.cross_asset_intelligence.portfolio_test.profit_factor == null ? "—" : modelBatchReport.cross_asset_intelligence.portfolio_test.profit_factor.toFixed(2)} sub="Net sleeve P&L" />
               <Metric label="Max simultaneous positions" value={String(modelBatchReport.cross_asset_intelligence.portfolio_test.max_simultaneous_open_positions ?? "—")} sub="Across included symbols" />
             </div>
             <p className="research-disclaimer">{modelBatchReport.cross_asset_intelligence.portfolio_test.interpretation}</p>
