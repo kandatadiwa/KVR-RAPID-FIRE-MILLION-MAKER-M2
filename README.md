@@ -105,3 +105,29 @@ The consolidated response reports completed, skipped, and failed counts plus
 per-symbol gross/net metrics and the exact cost assumptions used. Results remain
 simplified OHLC research, not broker fill simulation. The batch endpoint remains
 DEMO-only and READ-ONLY.
+
+
+## Multi-asset empirical validation suite
+
+Use `POST /api/research/validate-all` after connecting the local terminal to a
+DEMO account. The endpoint enumerates every visible Market Watch instrument and
+requires explicit, independent spread, commission, and slippage assumptions for
+each symbol. It does not copy costs between instruments.
+
+For each configured symbol, the suite:
+- Audits the retrieved closed M1 OHLC history, including invalid bars, duplicate
+  and out-of-order timestamps, and elapsed-time gaps.
+- Runs the baseline EMA 9/21/50 next-bar-open, fixed-horizon, non-overlapping
+  backtest and reports gross/net results.
+- Separates BUY and SELL trade counts and gross/net metrics.
+- Compares five predeclared EMA parameter configurations on a shared
+  chronological test window; it reports the fraction of sufficiently sampled
+  configurations with positive net mean return, without selecting a winner.
+- Runs expanding-window walk-forward folds on the baseline trade sequence when
+  at least ten baseline trades exist. Gross and estimated-net folds are separate.
+
+Insufficient history, missing assumptions, and per-symbol failures are surfaced
+rather than silently omitted. Time gaps are observations and are not automatically
+called missing candles because market sessions and broker schedules differ.
+Estimated transaction costs are not verified fills. The endpoint remains
+DEMO-only and READ-ONLY; it does not place, modify, or close orders.
