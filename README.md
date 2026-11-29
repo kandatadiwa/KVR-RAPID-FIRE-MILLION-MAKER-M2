@@ -1,11 +1,11 @@
 # KVR RAPID FIRE — MILLION MAKER (M2 Market Intelligence)
 
-Python 3.13 + MetaTrader 5 read-only market intelligence, with a React/TypeScript dashboard shell.
+Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execution, with a React/TypeScript dashboard shell.
 
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
-- `TRADING_ENABLED=false` is mandatory.
-- No order submission, modification, or closure functions exist in the adapter.
+- Execution is disabled by default; automatic orders require both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
+- Orders are DEMO-only and risk-capped. Automated position modification and closure are not implemented.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## M2 scope
