@@ -157,3 +157,27 @@ Execution is disabled by default. To enable the DEMO-only order path locally, se
 Initial fixed-dollar guardrails (in the MT5 account currency) are RISK_PER_TRADE=4.00 maximum stop risk per position, MAX_TOTAL_OPEN_RISK=15.00 maximum combined open stop risk across the account, and MAX_POSITIONS_PER_ASSET=3. These are stop-loss exposure ceilings, not early-close thresholds: normal adverse price movement does not itself close a position. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. It allows up to three open positions per symbol, checks the broker order_check result, and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
 
 This is experimental DEMO execution, not a validated profitable strategy. It does not modify or close positions, and it never executes on REAL, CONTEST, or unknown account modes. Verify broker symbol specifications, contract sizing, and DEMO behaviour before arming.
+
+## Causal M1 feature dataset export
+
+The dashboard can export a selected Market Watch instrument's completed M1
+history as a CSV dataset for downstream research. The endpoint is
+`POST /api/research/features/{symbol}`; it requires a connected DEMO account
+and verifies that the symbol is visible in Market Watch.
+
+Each row contains:
+- The observation timestamp, future label-end timestamp, and horizon.
+- Causal predictors calculated using only the current and earlier completed
+  candles: 1/5/15-bar returns, EMA distances and spreads, ATR(14) fraction,
+  20-bar return volatility, candle body/wick fractions, and range relative to ATR.
+- A raw close-to-close forward-return target over the requested future horizon.
+
+The default feature warm-up is 50 bars and the default target horizon is five
+M1 bars. Rows without a complete warm-up or future target horizon are omitted.
+The `forward_return` and `label_end_time` fields are future-dependent labels;
+they must never be included as live predictor features. Use chronological
+train/validation/test partitions and enforce each row's actual label-end
+timestamp at partition boundaries. Targets exclude transaction costs and are
+not broker-fill simulations.
+
+The export is research-only and cannot place, modify, or close orders.
