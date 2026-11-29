@@ -7,6 +7,7 @@ from kvr_rapid_fire.research import (
     chronological_partition,
     evaluate_cost_adjusted_out_of_sample,
     evaluate_out_of_sample,
+    evaluate_ema_parameter_stability,
     summarize_forward_returns,
 )
 
@@ -252,3 +253,75 @@ def test_cost_adjusted_evaluation_uses_only_test_partition():
     )
     assert report["cost_assumptions_bps"]["total_round_trip_bps"] == 4
     assert "broker fills" in report["interpretation"]
+
+
+
+def test_ema_parameter_stability_uses_shared_test_window_and_explicit_costs():
+    bars = []
+    for index in range(300):
+        close = 100 + 0.02 * index + 2 * __import__("math").sin(index / 8)
+        bars.append({
+            "time": (index + 1) * 60,
+            "open": close - 0.1,
+            "high": close + 0.3,
+            "low": close - 0.3,
+            "close": close,
+        })
+    report = evaluate_ema_parameter_stability(
+        bars,
+        [
+            {"fast_period": 3, "medium_period": 5, "slow_period": 8},
+            {"fast_period": 5, "medium_period": 8, "slow_period": 13},
+            {"fast_period": 9, "medium_period": 21, "slow_period": 50},
+        ],
+        horizon_bars=3,
+        spread_bps_round_trip=2,
+        commission_bps_round_trip=1,
+        slippage_bps_per_side=0.5,
+        min_test_samples=1,
+    )
+    assert report["method"] == "EMA_PARAMETER_STABILITY_SHARED_CHRONOLOGICAL_TEST"
+    assert report["configuration_count"] == 3
+    assert len({item["test_signal_count"] for item in report["configurations"]}) >= 1
+    assert all(item["test_signal_count"] >= 1 for item in report["configurations"])
+    assert all(item["sufficient_test_sample"] for item in report["configurations"])
+    assert report["positive_net_configuration_fraction"] is not None
+    assert report["cost_assumptions_bps"]["spread_bps_round_trip"] == 2
+
+
+def test_ema_parameter_stability_flags_insufficient_test_samples():
+    bars = []
+    for index in range(180):
+        close = 100 + 0.03 * index + __import__("math").sin(index / 5)
+        bars.append({
+            "time": (index + 1) * 60,
+            "open": close - 0.1,
+            "high": close + 0.2,
+            "low": close - 0.2,
+            "close": close,
+        })
+    report = evaluate_ema_parameter_stability(
+        bars,
+        [{"fast_period": 3, "medium_period": 5, "slow_period": 8}],
+        horizon_bars=2,
+        spread_bps_round_trip=1,
+        commission_bps_round_trip=0,
+        slippage_bps_per_side=0,
+        min_test_samples=10_000,
+    )
+    assert report["qualified_configuration_count"] == 0
+    assert report["positive_net_configuration_fraction"] is None
+    assert not report["configurations"][0]["sufficient_test_sample"]
+
+
+def test_ema_parameter_stability_rejects_invalid_period_order():
+    bars = make_bars(100)
+    with pytest.raises(ValueError, match="fast < medium < slow"):
+        evaluate_ema_parameter_stability(
+            bars,
+            [{"fast_period": 9, "medium_period": 5, "slow_period": 21}],
+            horizon_bars=2,
+            spread_bps_round_trip=1,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+        )
