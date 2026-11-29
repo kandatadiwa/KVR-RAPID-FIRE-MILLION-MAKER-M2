@@ -337,3 +337,60 @@ def test_feature_dataset_endpoint_reports_insufficient_history(monkeypatch):
         )
     assert response.status_code == 422
     assert "not enough bars" in response.json()["detail"]
+
+
+
+def test_predictive_model_endpoint_returns_demo_read_only_report(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/model/XAUUSD",
+            params={
+                "bars_count": 500,
+                "horizon_bars": 5,
+                "embargo_bars": 5,
+                "min_validation_trades": 1,
+                "min_test_trades": 1,
+            },
+            json={
+                "spread_bps_round_trip": 2,
+                "commission_bps_round_trip": 0.5,
+                "slippage_bps_per_side": 1,
+            },
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["symbol"] == "XAUUSD"
+    assert body["account_mode"] == "DEMO"
+    assert body["execution_mode"] == "READ_ONLY"
+    assert body["report"]["model"] == "STANDARDIZED_LOGISTIC_REGRESSION"
+    assert body["report"]["promotion_gate"]["execution_authorized"] is False
+    assert body["history"]["feature_rows"] > 0
+
+
+def test_predictive_model_endpoint_rejects_real_accounts_unknown_symbols_and_bad_embargo(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    costs = {
+        "spread_bps_round_trip": 2,
+        "commission_bps_round_trip": 0,
+        "slippage_bps_per_side": 1,
+    }
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter("REAL"))
+        api.update_state(connection="CONNECTED")
+        blocked = client.post("/api/research/model/XAUUSD", json=costs)
+        assert blocked.status_code == 403
+
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter())
+        unknown = client.post("/api/research/model/UNKNOWN", json=costs)
+        assert unknown.status_code == 404
+
+        overlap = client.post(
+            "/api/research/model/XAUUSD",
+            params={"horizon_bars": 10, "embargo_bars": 5},
+            json=costs,
+        )
+        assert overlap.status_code == 422
