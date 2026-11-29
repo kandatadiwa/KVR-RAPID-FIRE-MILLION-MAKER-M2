@@ -10,6 +10,7 @@ from kvr_rapid_fire.research import (
     evaluate_cost_adjusted_out_of_sample,
     evaluate_ema_parameter_stability,
     evaluate_out_of_sample,
+    run_ema_backtest,
     summarize_forward_returns,
 )
 
@@ -326,4 +327,81 @@ def test_ema_parameter_stability_rejects_invalid_period_order():
             spread_bps_round_trip=1,
             commission_bps_round_trip=0,
             slippage_bps_per_side=0,
+        )
+
+
+
+def test_ema_backtest_enters_next_bar_and_uses_non_overlapping_trades():
+    bars = []
+    for index in range(240):
+        close = 100 + 0.025 * index + 1.8 * math.sin(index / 7)
+        open_price = close - 0.15 * math.cos(index / 4)
+        bars.append({
+            "time": (index + 1) * 60,
+            "open": open_price,
+            "high": max(open_price, close) + 0.25,
+            "low": min(open_price, close) - 0.25,
+            "close": close,
+        })
+    report = run_ema_backtest(
+        bars,
+        fast_period=3,
+        medium_period=5,
+        slow_period=8,
+        holding_bars=2,
+        spread_bps_round_trip=2,
+        commission_bps_round_trip=1,
+        slippage_bps_per_side=0.5,
+        test_start_fraction=0.5,
+    )
+    assert report["method"] == "NEXT_BAR_OPEN_FIXED_HORIZON_NON_OVERLAPPING_EMA_BACKTEST"
+    assert report["trade_count"] == len(report["trades"])
+    assert report["trade_count"] > 0
+    for index, trade in enumerate(report["trades"]):
+        assert trade["entry_time"] > trade["signal_time"]
+        assert trade["net_forward_return"] < trade["gross_forward_return"]
+        if index:
+            assert report["trades"][index - 1]["exit_time"] <= trade["signal_time"]
+
+
+def test_ema_backtest_rejects_bad_history_and_invalid_parameters():
+    bars = make_bars(100)
+    with pytest.raises(ValueError, match="valid, strictly ordered"):
+        invalid = make_bars(100)
+        invalid[10]["high"] = 0.1
+        run_ema_backtest(
+            invalid,
+            fast_period=3,
+            medium_period=5,
+            slow_period=8,
+            holding_bars=2,
+            spread_bps_round_trip=1,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+        )
+    with pytest.raises(ValueError, match="fast < medium < slow"):
+        run_ema_backtest(
+            bars,
+            fast_period=9,
+            medium_period=5,
+            slow_period=21,
+            holding_bars=2,
+            spread_bps_round_trip=1,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+        )
+
+
+def test_ema_backtest_rejects_insufficient_test_history():
+    with pytest.raises(ValueError, match="not enough bars"):
+        run_ema_backtest(
+            make_bars(20),
+            fast_period=3,
+            medium_period=5,
+            slow_period=8,
+            holding_bars=5,
+            spread_bps_round_trip=1,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+            test_start_fraction=0.8,
         )
