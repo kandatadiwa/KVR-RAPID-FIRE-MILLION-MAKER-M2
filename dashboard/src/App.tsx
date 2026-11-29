@@ -124,10 +124,10 @@ export default function App() {
   };
 
   const updateMultiCost = (symbol: string, field: keyof CostInputs, value: string) => {
-    setMultiCosts(current => ({
-      ...current,
-      [symbol]: { spread: "", commission: "", slippage: "", ...current[symbol], [field]: value }
-    }));
+    setMultiCosts(current => {
+      const previous = current[symbol] ?? { spread: "", commission: "", slippage: "" };
+      return { ...current, [symbol]: { ...previous, [field]: value } };
+    });
   };
 
   const runAllBacktests = async () => {
