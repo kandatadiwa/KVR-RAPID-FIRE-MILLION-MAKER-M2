@@ -507,7 +507,12 @@ def run_ema_backtest(
         raise ValueError("test_start_fraction must be between 0 and 1")
 
     quality = audit_ohlc_history(bars)
-    if not bars or quality["invalid_ohlc_count"] or quality["duplicate_timestamp_count"] or quality["out_of_order_timestamp_count"]:
+    if (
+        not bars
+        or quality["invalid_ohlc_count"]
+        or quality["duplicate_timestamp_count"]
+        or quality["out_of_order_timestamp_count"]
+    ):
         raise ValueError("backtest requires non-empty, valid, strictly ordered OHLC history")
     timestamps = [int(bar["time"]) for bar in bars]
     opens = [float(bar["open"]) for bar in bars]
