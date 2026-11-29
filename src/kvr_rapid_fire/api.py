@@ -280,7 +280,6 @@ async def research_backtest_all(
     symbols = await asyncio.to_thread(adapter.market_watch_symbols)
     results: list[dict[str, Any]] = []
     for symbol in symbols:
-        quality: dict[str, Any] | None = None
         assumptions = costs_by_symbol.get(symbol)
         if assumptions is None:
             results.append({
@@ -381,6 +380,7 @@ async def research_validate_all(
     ]
     results: list[dict[str, Any]] = []
     for symbol in symbols:
+        quality: dict[str, Any] | None = None
         assumptions = costs_by_symbol.get(symbol)
         if assumptions is None:
             results.append({
