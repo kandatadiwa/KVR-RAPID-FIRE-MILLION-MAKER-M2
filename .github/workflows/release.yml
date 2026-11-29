@@ -31,9 +31,9 @@ jobs:
             echo "Release tags must use vMAJOR.MINOR.PATCH."
             exit 1
           fi
-          comparison="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)"
-          if [[ "$comparison" != "ahead" && "$comparison" != "identical" ]]; then
-            echo "Refusing to release a commit that is not contained in main (status: $comparison)."
+          git fetch origin main --no-tags
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+            echo "Refusing to release a commit that is not contained in main."
             exit 1
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
