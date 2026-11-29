@@ -1,11 +1,11 @@
 import pytest
 
 from kvr_rapid_fire.research import (
+    apply_transaction_costs,
     audit_ohlc_history,
     build_forward_return_records,
-    apply_transaction_costs,
-    evaluate_cost_adjusted_out_of_sample,
     chronological_partition,
+    evaluate_cost_adjusted_out_of_sample,
     evaluate_out_of_sample,
     summarize_forward_returns,
 )
