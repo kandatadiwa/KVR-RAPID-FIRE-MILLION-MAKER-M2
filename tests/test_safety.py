@@ -1,4 +1,5 @@
 import pytest
+
 from kvr_rapid_fire.config import Settings
 from kvr_rapid_fire.safety import assert_read_only_demo
 
