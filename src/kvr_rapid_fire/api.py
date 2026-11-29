@@ -6,13 +6,14 @@ import threading
 from contextlib import asynccontextmanager, suppress
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.safety import assert_read_only_demo
 from kvr_rapid_fire.scanner import MarketScanner
+from kvr_rapid_fire.research import run_ema_backtest
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -181,3 +182,63 @@ def safety() -> dict[str, Any]:
         "entry_timeframe": "M1",
         "virtual_capital_usd": settings.virtual_capital_usd,
     }
+
+
+
+@app.post("/api/research/backtest/{symbol}")
+async def research_backtest(
+    symbol: str,
+    fast_period: int = Query(default=9, ge=2, le=200),
+    medium_period: int = Query(default=21, ge=2, le=300),
+    slow_period: int = Query(default=50, ge=2, le=500),
+    holding_bars: int = Query(default=5, ge=1, le=500),
+    bars_count: int = Query(default=5000, ge=100, le=5000),
+    spread_bps_round_trip: float = Query(..., ge=0),
+    commission_bps_round_trip: float = Query(..., ge=0),
+    slippage_bps_per_side: float = Query(..., ge=0),
+    test_start_fraction: float = Query(default=0.70, gt=0, lt=1),
+) -> dict[str, Any]:
+    """Run a read-only historical research backtest on closed M1 bars from DEMO MT5."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    try:
+        account = await asyncio.to_thread(adapter.account_snapshot)
+        if account.get("trade_mode") != "DEMO":
+            raise HTTPException(
+                status_code=403,
+                detail="M2 safety block: research backtests require a DEMO account.",
+            )
+        visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+        if symbol not in visible_symbols:
+            raise HTTPException(
+                status_code=404,
+                detail="Symbol is not present in the visible Market Watch universe.",
+            )
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        report = await asyncio.to_thread(
+            run_ema_backtest,
+            history,
+            fast_period=fast_period,
+            medium_period=medium_period,
+            slow_period=slow_period,
+            holding_bars=holding_bars,
+            spread_bps_round_trip=spread_bps_round_trip,
+            commission_bps_round_trip=commission_bps_round_trip,
+            slippage_bps_per_side=slippage_bps_per_side,
+            test_start_fraction=test_start_fraction,
+        )
+        return {
+            "symbol": symbol,
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY",
+            "generated_at": datetime.now(UTC).isoformat(),
+            **report,
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Historical research backtest failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
