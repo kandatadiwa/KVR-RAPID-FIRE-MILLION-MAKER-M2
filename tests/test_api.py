@@ -182,6 +182,11 @@ def test_multi_asset_backtest_skips_symbols_without_cost_assumptions(monkeypatch
     body = response.json()
     assert body["completed_count"] == 1
     assert body["skipped_count"] == 1
+    robustness = body["cross_asset_robustness"]
+    assert robustness["method"] == "CROSS_ASSET_WALK_FORWARD_CONSISTENCY_AND_COST_RESILIENCE"
+    assert robustness["instrument_count"] == 1
+    assert robustness["skipped_count"] == 1
+    assert robustness["ranking"][0]["symbol"] == "XAUUSD"
     by_symbol = {item["symbol"]: item for item in body["results"]}
     assert by_symbol["EURUSD"]["status"] == "SKIPPED"
     assert "instrument-specific" in by_symbol["EURUSD"]["error"]
