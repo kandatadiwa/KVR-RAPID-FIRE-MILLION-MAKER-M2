@@ -78,9 +78,17 @@ class DemoExecutionEngine:
                 report["blocked"].append({"symbol": symbol, "reason": "MAX_POSITIONS_REACHED"})
                 continue
             direction = str(candidate["direction"])
-            entry = float(candidate["entry_price"])
             stop = float(candidate["stop_loss"])
-            target = float(candidate["take_profit"])
+            live_tick = self.adapter.tick(symbol)
+            if not live_tick:
+                report["blocked"].append({"symbol": symbol, "reason": "LIVE_TICK_UNAVAILABLE"})
+                continue
+            entry = float(live_tick["ask"] if direction == "BUY" else live_tick["bid"])
+            risk_distance = entry - stop if direction == "BUY" else stop - entry
+            if risk_distance <= 0:
+                report["blocked"].append({"symbol": symbol, "reason": "PRICE_ALREADY_INVALIDATED_STOP"})
+                continue
+            target = entry + 2.0 * risk_distance if direction == "BUY" else entry - 2.0 * risk_distance
             if direction not in {"BUY", "SELL"} or (
                 direction == "BUY" and not (0 < stop < entry < target)
             ) or (direction == "SELL" and not (0 < target < entry < stop)):
