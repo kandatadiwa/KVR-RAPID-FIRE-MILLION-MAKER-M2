@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Any
+import time
 
 
 class DemoExecutionEngine:
@@ -83,7 +84,18 @@ class DemoExecutionEngine:
             if not live_tick:
                 report["blocked"].append({"symbol": symbol, "reason": "LIVE_TICK_UNAVAILABLE"})
                 continue
+            tick_time_msc = int(live_tick.get("time_msc", 0))
+            tick_age = time.time() - tick_time_msc / 1000.0 if tick_time_msc else float("inf")
+            if tick_age > 120 or tick_age < -5:
+                report["blocked"].append({"symbol": symbol, "reason": "STALE_LIVE_TICK"})
+                continue
             entry = float(live_tick["ask"] if direction == "BUY" else live_tick["bid"])
+            trigger = float(candidate.get("trigger_price") or 0.0)
+            if (direction == "BUY" and entry <= trigger) or (
+                direction == "SELL" and entry >= trigger
+            ):
+                report["blocked"].append({"symbol": symbol, "reason": "BREAKOUT_NO_LONGER_ACTIVE"})
+                continue
             risk_distance = entry - stop if direction == "BUY" else stop - entry
             if risk_distance <= 0:
                 report["blocked"].append({"symbol": symbol, "reason": "PRICE_ALREADY_INVALIDATED_STOP"})
