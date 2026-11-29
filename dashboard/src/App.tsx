@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Assessment = {
-  symbol: string; eligible: boolean; reason: string; direction: string; regime: string;
+  symbol: string; eligible: boolean; setup: boolean; reason: string; direction: string; regime: string;
   score: number; close: number; atr: number; ema9: number; ema21: number; ema50: number;
   spread: number; spread_atr_fraction: number; bars: number;
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -58,7 +58,7 @@ type MultiAssetReport = {
 type CostInputs = { spread: string; commission: string; slippage: string };
 
 const empty: Status = {
-  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY",
+  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
@@ -221,13 +221,14 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>READ-ONLY MODE</b><span>Order submission disabled</span><span>Modification disabled</span><span>Position closing disabled</span></section>
+    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>Modification disabled</span><span>Position closing disabled</span></section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
       <Metric label="Broker balance" value={data.broker_balance == null ? "—" : `${fmt(data.broker_balance,2)} ${data.currency ?? ""}`} sub={data.server ?? "Waiting for DEMO connection"} />
       <Metric label="Market Watch" value={String(data.universe_count)} sub={`${data.assessed_count} instruments assessed`} />
-      <Metric label="Eligible setups" value={String(data.eligible_count)} sub="Research candidates only" />
+      <Metric label="Trend-aligned" value={String(data.eligible_count)} sub="EMA structure candidates" />
+      <Metric label="Confirmed triggers" value={String(data.ranked.filter(row => row.setup).length)} sub="Pullback + breakout on closed M1" />
     </section>
 
     <section className="toolbar panel">
@@ -241,14 +242,17 @@ export default function App() {
         <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
           <option value="ALL">All instruments</option><option value="ELIGIBLE">Eligible only</option><option value="BUY">BUY bias</option><option value="SELL">SELL bias</option><option value="NEUTRAL">Neutral</option>
         </select></div>
-      <div className="table-wrap"><table><thead><tr><th>#</th><th>Instrument</th><th>Status</th><th>Bias</th><th>Regime</th><th>Score</th><th>Close</th><th>ATR(14)</th><th>Spread/ATR</th><th>Data gaps</th><th>Max gap (s)</th><th>Bad OHLC</th><th>Assessment</th></tr></thead>
+      <div className="table-wrap"><table><thead><tr><th>#</th><th>Instrument</th><th>Status</th><th>Trigger</th><th>Bias</th><th>Regime</th><th>Score</th><th>Close</th><th>ATR(14)</th><th>Spread/ATR</th><th>Data gaps</th><th>Max gap (s)</th><th>Bad OHLC</th><th>Assessment</th></tr></thead>
         <tbody>{visible.map((row,index) => <tr key={row.symbol}><td>{index+1}</td><td className="symbol">{row.symbol}</td>
-          <td><span className={`pill ${row.eligible ? "eligible" : "rejected"}`}>{row.eligible ? "ELIGIBLE" : "FILTERED"}</span></td>
+          <td><span className={`pill ${row.eligible ? "eligible" : "rejected"}`}>{row.eligible ? "TREND" : "FILTERED"}</span></td>
+          <td><span className={`pill ${row.setup ? "eligible" : "rejected"}`}>{row.setup ? "READY" : "WAIT"}</span></td>
           <td className={row.direction.toLowerCase()}>{row.direction}</td><td>{row.regime}</td><td className="score">{fmt(row.score,1)}</td>
           <td>{fmt(row.close)}</td><td>{fmt(row.atr)}</td><td>{fmt(row.spread_atr_fraction,3)}</td><td>{row.history_quality?.gap_count ?? "—"}</td><td>{row.history_quality?.max_gap_seconds ?? "—"}</td><td>{row.history_quality?.invalid_ohlc_count ?? "—"}</td><td className="reason">{row.reason}</td></tr>)}
-          {!visible.length && <tr><td colSpan={13} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
+          {!visible.length && <tr><td colSpan={14} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
         </tbody></table></div>
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
+      {data.execution_report && <p className="muted">Execution cycle: {data.execution_report.submitted} order(s) submitted · {data.execution_report.blocked.length} blocked · mode {data.execution_report.mode}</p>}
+      {data.execution_report?.blocked.length ? <div className="notice">{data.execution_report.blocked.map(item => item.symbol + ": " + item.reason).join(" · ")}</div> : null}
     </section>
 
 
