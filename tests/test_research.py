@@ -594,6 +594,14 @@ def test_predictive_model_rejects_bad_labels_features_and_overlapping_embargo():
             slippage_bps_per_side=0,
             embargo_bars=5,
         )
+    with pytest.raises(ValueError, match="spread_bps_round_trip"):
+        evaluate_predictive_model(
+            records,
+            spread_bps_round_trip=-1,
+            commission_bps_round_trip=2,
+            slippage_bps_per_side=0,
+            embargo_bars=5,
+        )
     one_class = make_model_records(300)
     for row in one_class:
         row["forward_return"] = abs(row["forward_return"])
