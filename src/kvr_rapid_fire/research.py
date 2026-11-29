@@ -1417,7 +1417,6 @@ def evaluate_predictive_walk_forward(
     thresholds = (0.52, 0.55, 0.58, 0.60, 0.62, 0.65, 0.70)
     folds: list[dict[str, Any]] = []
     pooled_test_trades: list[dict[str, Any]] = []
-    evaluated_positive_folds = 0
     evaluated_fold_count = 0
 
     for index, spec in enumerate(fold_specs):
@@ -1523,8 +1522,6 @@ def evaluate_predictive_walk_forward(
                 fold_result["test_net_metrics"] = net_metrics
                 pooled_test_trades.extend(test_trades)
                 evaluated_fold_count += 1
-                if float(net_metrics["mean_forward_return"]) > 0:
-                    evaluated_positive_folds += 1
                 fold_result["status"] = (
                     "EVALUATED"
                     if len(test_trades) >= min_test_trades
