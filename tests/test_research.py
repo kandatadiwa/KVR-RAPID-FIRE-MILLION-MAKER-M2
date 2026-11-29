@@ -1,3 +1,5 @@
+import math
+
 import pytest
 
 from kvr_rapid_fire.research import (
@@ -6,8 +8,8 @@ from kvr_rapid_fire.research import (
     build_forward_return_records,
     chronological_partition,
     evaluate_cost_adjusted_out_of_sample,
-    evaluate_out_of_sample,
     evaluate_ema_parameter_stability,
+    evaluate_out_of_sample,
     summarize_forward_returns,
 )
 
@@ -259,7 +261,7 @@ def test_cost_adjusted_evaluation_uses_only_test_partition():
 def test_ema_parameter_stability_uses_shared_test_window_and_explicit_costs():
     bars = []
     for index in range(300):
-        close = 100 + 0.02 * index + 2 * __import__("math").sin(index / 8)
+        close = 100 + 0.02 * index + 2 * math.sin(index / 8)
         bars.append({
             "time": (index + 1) * 60,
             "open": close - 0.1,
