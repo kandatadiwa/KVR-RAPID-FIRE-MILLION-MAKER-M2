@@ -165,7 +165,10 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title="KVR RAPID FIRE M2 API",
     version="0.2.0",
-    description="DEMO-only full Market Watch M1 scanner with optional risk-capped automatic execution.",
+    description=(
+        "DEMO-only full Market Watch M1 scanner with optional "
+        "risk-capped automatic execution."
+    ),
     lifespan=lifespan,
 )
 
