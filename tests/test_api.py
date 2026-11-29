@@ -182,6 +182,13 @@ def test_multi_asset_backtest_skips_symbols_without_cost_assumptions(monkeypatch
     body = response.json()
     assert body["completed_count"] == 1
     assert body["skipped_count"] == 1
+    portfolio = body["cross_asset_intelligence"]["portfolio_test"]
+    assert portfolio["universe_count"] == 2
+    assert portfolio["status"] in {"COMPLETED", "NO_TEST_TRADES"}
+    assert portfolio["initial_virtual_capital"] == 100.0
+    assert body["cross_asset_intelligence"]["portfolio_status"] == (
+        "RESEARCH_ONLY_NOT_EXECUTION_AUTHORIZED"
+    )
     by_symbol = {item["symbol"]: item for item in body["results"]}
     assert by_symbol["EURUSD"]["status"] == "SKIPPED"
     assert "instrument-specific" in by_symbol["EURUSD"]["error"]
