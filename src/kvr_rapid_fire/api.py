@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 
 from kvr_rapid_fire.config import get_settings
+from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import (
@@ -31,6 +32,7 @@ state: dict[str, Any] = {
     "connection": "STARTING",
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
+    "execution_report": None,
     "entry_timeframe": "M1",
     "virtual_capital_usd": settings.virtual_capital_usd,
     "broker_balance": None,
@@ -50,6 +52,7 @@ state_lock = threading.RLock()
 scan_lock = threading.Lock()
 adapter: MT5Adapter | None = None
 scanner: MarketScanner | None = None
+execution_engine: DemoExecutionEngine | None = None
 poll_task: asyncio.Task[None] | None = None
 
 
@@ -73,6 +76,15 @@ def _scan_once_locked() -> dict[str, Any]:
         raise RuntimeError("MT5 scanner is not connected.")
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
+    if settings.trading_enabled:
+        if execution_engine is None:
+            raise RuntimeError("DEMO execution engine is not initialized.")
+        execution_report = execution_engine.process(report["ranked"])
+        report["execution_mode"] = "DEMO_AUTO"
+        report["execution"] = execution_report
+    else:
+        report["execution_mode"] = "READ_ONLY"
+        report["execution"] = {"mode": "READ_ONLY", "submitted": 0, "blocked": []}
     update_state(
         connection="CONNECTED",
         account_mode="DEMO",
@@ -83,6 +95,8 @@ def _scan_once_locked() -> dict[str, Any]:
         universe_count=report["universe_count"],
         assessed_count=report["assessed_count"],
         eligible_count=report["eligible_count"],
+        execution_mode=report["execution_mode"],
+        execution_report=report["execution"],
         ranked=report["ranked"],
         errors=report["errors"],
         last_scan=report["generated_at"],
@@ -103,7 +117,7 @@ async def scan_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global adapter, scanner, poll_task
+    global adapter, scanner, execution_engine, poll_task
     try:
         assert_read_only_demo(settings)
         adapter = MT5Adapter(terminal_path=settings.mt5_path or None)
@@ -117,6 +131,13 @@ async def lifespan(_: FastAPI):
             max_spread_atr_fraction=settings.max_spread_atr_fraction,
             min_tick_age_seconds=settings.min_tick_age_seconds,
         )
+        if settings.trading_enabled:
+            execution_engine = DemoExecutionEngine(
+                adapter,
+                risk_per_trade=settings.risk_per_trade,
+                max_total_open_risk=settings.max_total_open_risk,
+                max_positions=settings.max_open_positions,
+            )
         update_state(
             connection="CONNECTED",
             account_mode="DEMO",
@@ -144,7 +165,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     title="KVR RAPID FIRE M2 API",
     version="0.2.0",
-    description="DEMO-only, read-only M1 market intelligence service.",
+    description="DEMO-only full Market Watch M1 scanner with optional risk-capped automatic execution.",
     lifespan=lifespan,
 )
 
@@ -154,8 +175,8 @@ def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "KVR RAPID FIRE M2",
-        "execution_mode": "READ_ONLY",
-        "trading_enabled": False,
+        "execution_mode": "DEMO_AUTO" if settings.trading_enabled else "READ_ONLY",
+        "trading_enabled": settings.trading_enabled,
     }
 
 
@@ -181,11 +202,15 @@ async def refresh_scan() -> dict[str, Any]:
 def safety() -> dict[str, Any]:
     return {
         "account_mode_required": "DEMO",
-        "execution_mode": "READ_ONLY",
-        "trading_enabled": False,
-        "order_submission_available": False,
+        "execution_mode": "DEMO_AUTO" if settings.trading_enabled else "READ_ONLY",
+        "trading_enabled": settings.trading_enabled,
+        "execution_armed": settings.execution_armed,
+        "order_submission_available": settings.trading_enabled and settings.execution_armed,
         "order_modification_available": False,
         "position_closing_available": False,
+        "risk_per_trade": settings.risk_per_trade,
+        "max_total_open_risk": settings.max_total_open_risk,
+        "max_open_positions": settings.max_open_positions,
         "entry_timeframe": "M1",
         "virtual_capital_usd": settings.virtual_capital_usd,
     }
