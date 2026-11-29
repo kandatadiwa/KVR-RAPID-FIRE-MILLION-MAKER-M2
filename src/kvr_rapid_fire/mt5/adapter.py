@@ -181,7 +181,11 @@ class MT5Adapter:
         }
         check = self._mt5.order_check(request)
         if check is None or int(check.retcode) != 0:
-            detail = self._mt5.last_error() if check is None else getattr(check, "comment", str(check.retcode))
+            detail = (
+                self._mt5.last_error()
+                if check is None
+                else getattr(check, "comment", str(check.retcode))
+            )
             return {"success": False, "error": f"ORDER_CHECK_FAILED: {detail}"}
         result = self._mt5.order_send(request)
         if result is None:
@@ -189,8 +193,12 @@ class MT5Adapter:
         done = int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009))
         placed = int(getattr(self._mt5, "TRADE_RETCODE_PLACED", 10008))
         if int(result.retcode) not in {done, placed}:
-            return {"success": False, "error": f"ORDER_REJECTED: {result.retcode} {result.comment}"}
-        return {"success": True, "ticket": int(getattr(result, "order", 0) or getattr(result, "deal", 0))}
+            return {
+                "success": False,
+                "error": f"ORDER_REJECTED: {result.retcode} {result.comment}",
+            }
+        ticket = int(getattr(result, "order", 0) or getattr(result, "deal", 0))
+        return {"success": True, "ticket": ticket}
 
     def shutdown(self) -> None:
         if self._connected and self._mt5 is not None:
