@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 
 from kvr_rapid_fire.config import get_settings
+from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
@@ -540,6 +541,7 @@ async def research_predictive_model_all(
         item for item in completed
         if item["report"]["status"] == "RESEARCH_CANDIDATE"
     ]
+    cross_asset = build_cross_asset_intelligence(results)
     return {
         "account_mode": "DEMO",
         "execution_mode": "READ_ONLY",
@@ -547,6 +549,7 @@ async def research_predictive_model_all(
         "universe_count": len(symbols),
         "completed_count": len(completed),
         "candidate_count": len(candidates),
+        "cross_asset_intelligence": cross_asset,
         "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
         "failed_count": sum(item["status"] == "FAILED" for item in results),
         "parameters": {
