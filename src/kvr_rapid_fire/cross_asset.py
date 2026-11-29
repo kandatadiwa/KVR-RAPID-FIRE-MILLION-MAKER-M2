@@ -266,7 +266,11 @@ def build_cross_asset_intelligence(
         raise ValueError("virtual_capital must be finite and positive")
     if universe_count is None:
         universe_count = len(results)
-    if not isinstance(universe_count, int) or isinstance(universe_count, bool) or universe_count < 0:
+    if (
+        not isinstance(universe_count, int)
+        or isinstance(universe_count, bool)
+        or universe_count < 0
+    ):
         raise ValueError("universe_count must be a non-negative integer")
 
     ranked: list[dict[str, Any]] = []
