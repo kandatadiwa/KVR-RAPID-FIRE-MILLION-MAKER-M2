@@ -400,7 +400,7 @@ def evaluate_ema_parameter_stability(
             bars, signals, horizon_bars=horizon_bars
         )
         train_count = sum(
-            record["time"] < validation_start_time
+            record["time"] <= timestamps[train_end - 1]
             and record["label_end_time"] < validation_start_time
             for record in labels
         )
