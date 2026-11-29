@@ -201,6 +201,102 @@ def evaluate_out_of_sample(
     }
 
 
+def apply_transaction_costs(
+    records: list[dict[str, Any]],
+    *,
+    spread_bps_round_trip: float,
+    commission_bps_round_trip: float,
+    slippage_bps_per_side: float,
+) -> list[dict[str, Any]]:
+    """Apply explicit, approximate round-trip costs to raw directional returns.
+
+    All cost inputs are basis points of traded notional. Spread and commission
+    are supplied as round-trip totals; slippage is charged once per side.
+    The estimate subtracts costs from the raw fractional return. It is a
+    transparent research approximation, not broker-specific fill simulation.
+    """
+    costs = {
+        "spread_bps_round_trip": spread_bps_round_trip,
+        "commission_bps_round_trip": commission_bps_round_trip,
+        "slippage_bps_per_side": slippage_bps_per_side,
+    }
+    for name, value in costs.items():
+        if not isinstance(value, (int, float)) or not isfinite(value) or value < 0:
+            raise ValueError(f"{name} must be a finite non-negative number")
+
+    total_cost_bps = (
+        spread_bps_round_trip
+        + commission_bps_round_trip
+        + 2.0 * slippage_bps_per_side
+    )
+    cost_return = total_cost_bps / 10_000.0
+    adjusted: list[dict[str, Any]] = []
+    for record in records:
+        try:
+            gross_return = float(record["forward_return"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError("every record must contain a numeric forward_return") from exc
+        if not isfinite(gross_return):
+            raise ValueError("forward_return values must be finite")
+        adjusted.append({
+            **record,
+            "gross_forward_return": gross_return,
+            "estimated_cost_return": cost_return,
+            "net_forward_return": gross_return - cost_return,
+            "cost_assumptions_bps": {
+                **costs,
+                "total_round_trip_bps": total_cost_bps,
+            },
+        })
+    return adjusted
+
+
+def evaluate_cost_adjusted_out_of_sample(
+    records: list[dict[str, Any]],
+    *,
+    spread_bps_round_trip: float,
+    commission_bps_round_trip: float,
+    slippage_bps_per_side: float,
+    train_fraction: float = 0.70,
+    validation_fraction: float = 0.15,
+    embargo_bars: int = 1,
+) -> dict[str, Any]:
+    """Report gross and explicitly cost-adjusted metrics on test data only."""
+    partitions = chronological_partition(
+        records,
+        train_fraction=train_fraction,
+        validation_fraction=validation_fraction,
+        embargo_bars=embargo_bars,
+    )
+    adjusted_test = apply_transaction_costs(
+        partitions["test"],
+        spread_bps_round_trip=spread_bps_round_trip,
+        commission_bps_round_trip=commission_bps_round_trip,
+        slippage_bps_per_side=slippage_bps_per_side,
+    )
+    net_records = [
+        {"forward_return": record["net_forward_return"]}
+        for record in adjusted_test
+    ]
+    return {
+        "method": "COST_ADJUSTED_CHRONOLOGICAL_OUT_OF_SAMPLE",
+        "train_count": len(partitions["train"]),
+        "validation_count": len(partitions["validation"]),
+        "test_count": len(adjusted_test),
+        "embargo_bars": embargo_bars,
+        "cost_assumptions_bps": adjusted_test[0]["cost_assumptions_bps"]
+        if adjusted_test else {},
+        "gross_test_metrics": summarize_forward_returns(partitions["test"]),
+        "net_test_metrics": summarize_forward_returns(net_records),
+        "interpretation": (
+            "Net metrics subtract the explicitly supplied approximate round-trip "
+            "spread, commission, and two-sided slippage assumptions. They do not "
+            "model broker fills, variable spreads, financing, swaps, market impact, "
+            "latency, or position sizing."
+        ),
+    }
+
+
 def audit_ohlc_history(
     bars: list[dict[str, Any]],
     *,
