@@ -49,10 +49,35 @@ pytest
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
 - `MIN_TICK_AGE_SECONDS=120` (reject ticks older than this threshold)
 
+
+## Historical M1 research backtesting
+
+The browser dashboard includes a **Historical M1 Research Backtest** panel. With MT5 open on a DEMO account:
+
+1. Select a symbol from the visible Market Watch list.
+2. Enter explicit transaction-cost assumptions:
+   - Spread in round-trip basis points.
+   - Commission in round-trip basis points.
+   - Slippage in basis points per side (charged for entry and exit).
+3. Run the historical backtest and inspect gross versus estimated net metrics.
+4. Export the complete returned trade journal as CSV.
+
+The API retrieves up to 5,000 closed M1 bars by default (the terminal may return fewer). Earlier bars warm the EMA calculations; only the final 30% is used as the reported test window. The baseline uses EMA 9/21/50, enters at the next bar open after a completed-bar signal, and exits at the close after five full bars. Trades do not overlap.
+
+The endpoint is:
+
+`POST /api/research/backtest/{symbol}`
+
+Required query parameters: `spread_bps_round_trip`, `commission_bps_round_trip`, and `slippage_bps_per_side`. Optional parameters include `fast_period`, `medium_period`, `slow_period`, `holding_bars`, `bars_count`, and `test_start_fraction`.
+
+The backtest is a simplified OHLC research model, not tick-level broker fill simulation. It excludes stops, take-profits, variable bid/ask paths, financing/swaps, market impact, latency, leverage, and position sizing. Basis-point costs are user-supplied assumptions, not broker-verified charges. A positive historical result is not evidence of future profitability.
+
+Additional research utilities provide chronological out-of-sample evaluation, expanding-window walk-forward splits, EMA parameter sensitivity, and historical OHLC quality audits. Parameter sensitivity does not automatically select a winning configuration.
+
 ## M2 limitations / next hardening
 - The first scoring model is deliberately transparent and rule-based; it is not statistically validated.
 - Broker-specific session calendars, tick-value currency conversion, margin estimates, and volume-aware hypothetical risk sizing require further work before virtual trade sizing is enabled.
-- The dashboard is still a static shell and is not yet connected to the scanner API.
+- The dashboard is connected to the local scanner and read-only historical research API.
 - The application is read-only and must remain so throughout M2.
 
 
