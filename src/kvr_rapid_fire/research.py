@@ -1620,8 +1620,12 @@ def evaluate_predictive_walk_forward(
             ),
             "pooled_net_test_metrics": scenario_metrics,
             "survives_positive_net_mean": (
-                float(scenario_metrics["mean_forward_return"]) > 0
-                if scenario_metrics is not None else False
+                scenario_metrics["mean_forward_return"] > 0
+                if (
+                    scenario_metrics is not None
+                    and scenario_metrics["mean_forward_return"] is not None
+                )
+                else False
             ),
         })
     qualified_folds = [
