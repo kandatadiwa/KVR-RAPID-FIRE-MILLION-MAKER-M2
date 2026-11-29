@@ -15,6 +15,7 @@ from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import (
     audit_ohlc_history,
+    build_causal_feature_dataset,
     evaluate_ema_parameter_stability,
     evaluate_walk_forward,
     run_ema_backtest,
@@ -279,6 +280,71 @@ async def research_backtest(
         logger.exception("Historical research backtest failed for %s", symbol)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+
+
+
+@app.post("/api/research/features/{symbol}")
+async def research_feature_dataset(
+    symbol: str,
+    bars_count: int = Query(default=50000, ge=100, le=100000),
+    horizon_bars: int = Query(default=5, ge=1, le=500),
+    min_history_bars: int = Query(default=50, ge=50, le=1000),
+) -> dict[str, Any]:
+    """Export causal M1 predictors with explicitly future-dependent research targets."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    try:
+        account = await asyncio.to_thread(adapter.account_snapshot)
+        if account.get("trade_mode") != "DEMO":
+            raise HTTPException(
+                status_code=403,
+                detail="M2 safety block: feature research requires a DEMO account.",
+            )
+        visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+        if symbol not in visible_symbols:
+            raise HTTPException(
+                status_code=404,
+                detail="Symbol is not present in the visible Market Watch universe.",
+            )
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        records = await asyncio.to_thread(
+            build_causal_feature_dataset,
+            history,
+            horizon_bars=horizon_bars,
+            min_history_bars=min_history_bars,
+        )
+        return {
+            "symbol": symbol,
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY",
+            "generated_at": datetime.now(UTC).isoformat(),
+            "requested_bars": bars_count,
+            "received_bars": len(history),
+            "dataset_count": len(records),
+            "feature_names": list(records[0]["features"]) if records else [],
+            "parameters": {
+                "horizon_bars": horizon_bars,
+                "min_history_bars": min_history_bars,
+                "target": "close_to_close_forward_return",
+            },
+            "rows": records,
+            "interpretation": (
+                "Predictor features use completed OHLC bars at or before each row timestamp. "
+                "The forward_return target uses a future close and label_end_time records "
+                "the exact future boundary. Targets are raw long-direction returns and "
+                "exclude spread, commission, slippage, financing, and position sizing. "
+                "Do not use target fields as live predictors. Apply chronological splits "
+                "and an embargo that respects each label_end_time before model evaluation."
+            ),
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("M1 feature dataset export failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 @app.post("/api/research/backtest-all")
