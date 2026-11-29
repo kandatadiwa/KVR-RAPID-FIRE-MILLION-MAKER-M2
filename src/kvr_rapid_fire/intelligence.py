@@ -23,6 +23,11 @@ class MarketAssessment:
     spread: float
     spread_atr_fraction: float
     bars: int
+    setup: bool = False
+    signal_bar_time: int = 0
+    entry_price: float = 0.0
+    stop_loss: float = 0.0
+    take_profit: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -150,14 +155,57 @@ def assess_symbol(
         or (info.get("trade_mode") == "SHORT_ONLY" and direction == "BUY")
     )
     eligible = direction != "NEUTRAL" and regime == "TRENDING" and direction_allowed
-    if eligible:
-        reason = "ELIGIBLE_TREND_SETUP"
+
+    # Entry trigger: trend alignment + prior-candle EMA9 pullback + completed-candle
+    # break of the prior candle extreme. Only closed M1 bars are supplied by the adapter.
+    setup = False
+    signal_time = int(bars[-1].get("time", 0))
+    entry_price = ask if direction == "BUY" else bid
+    stop_loss = 0.0
+    take_profit = 0.0
+    if eligible and len(bars) >= 60 and signal_time > 0:
+        previous = bars[-2]
+        current = bars[-1]
+        prior_closes = closes[:-1]
+        prior_e9 = ema(prior_closes, 9)
+        prior_e21 = ema(prior_closes, 21)
+        recent = bars[-5:]
+        if direction == "BUY":
+            pullback = float(previous["low"]) <= prior_e9 or float(previous["low"]) <= prior_e21
+            breakout = (
+                float(current["close"]) > float(previous["high"])
+                and float(current["close"]) > float(current["open"])
+            )
+            structural_stop = min(float(row["low"]) for row in recent) - 0.1 * atr_value
+            if pullback and breakout and 0 < structural_stop < entry_price:
+                stop_loss = structural_stop
+                take_profit = entry_price + 2.0 * (entry_price - stop_loss)
+                setup = True
+        elif direction == "SELL":
+            pullback = float(previous["high"]) >= prior_e9 or float(previous["high"]) >= prior_e21
+            breakout = (
+                float(current["close"]) < float(previous["low"])
+                and float(current["close"]) < float(current["open"])
+            )
+            structural_stop = max(float(row["high"]) for row in recent) + 0.1 * atr_value
+            if pullback and breakout and entry_price < structural_stop:
+                stop_loss = structural_stop
+                take_profit = entry_price - 2.0 * (stop_loss - entry_price)
+                setup = take_profit > 0
+    if setup:
+        reason = "CONFIRMED_PULLBACK_BREAKOUT_SETUP"
+    elif eligible:
+        reason = "TREND_ALIGNED_WAITING_FOR_PULLBACK_BREAKOUT"
     elif not direction_allowed:
         reason = "DIRECTION_NOT_PERMITTED_BY_BROKER"
     else:
         reason = "NO_CONFIRMED_TREND_ALIGNMENT"
-    return MarketAssessment(symbol, eligible, reason, direction, regime, score, close,
-                            atr_value, e9, e21, e50, spread, spread_fraction, len(bars))
+    return MarketAssessment(
+        symbol, eligible, reason, direction, regime, score, close,
+        atr_value, e9, e21, e50, spread, spread_fraction, len(bars),
+        setup, signal_time, entry_price if setup else 0.0,
+        stop_loss, take_profit,
+    )
 
 
 def rank_assessments(items: list[MarketAssessment]) -> list[MarketAssessment]:
