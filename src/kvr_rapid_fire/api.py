@@ -199,7 +199,7 @@ async def research_backtest(
     medium_period: int = Query(default=21, ge=2, le=300),
     slow_period: int = Query(default=50, ge=2, le=500),
     holding_bars: int = Query(default=5, ge=1, le=500),
-    bars_count: int = Query(default=5000, ge=100, le=5000),
+    bars_count: int = Query(default=50000, ge=100, le=100000),
     spread_bps_round_trip: float = Query(..., ge=0),
     commission_bps_round_trip: float = Query(..., ge=0),
     slippage_bps_per_side: float = Query(..., ge=0),
@@ -259,7 +259,7 @@ async def research_backtest_all(
     medium_period: int = Query(default=21, ge=2, le=300),
     slow_period: int = Query(default=50, ge=2, le=500),
     holding_bars: int = Query(default=5, ge=1, le=500),
-    bars_count: int = Query(default=5000, ge=100, le=5000),
+    bars_count: int = Query(default=50000, ge=100, le=100000),
     test_start_fraction: float = Query(default=0.70, gt=0, lt=1),
 ) -> dict[str, Any]:
     """Run isolated historical backtests for every visible Market Watch symbol.
@@ -355,7 +355,7 @@ async def research_backtest_all(
 @app.post("/api/research/validate-all")
 async def research_validate_all(
     costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
-    bars_count: int = Query(default=5000, ge=500, le=5000),
+    bars_count: int = Query(default=50000, ge=500, le=100000),
     holding_bars: int = Query(default=5, ge=1, le=500),
     test_start_fraction: float = Query(default=0.70, gt=0, lt=1),
 ) -> dict[str, Any]:
@@ -381,6 +381,7 @@ async def research_validate_all(
     results: list[dict[str, Any]] = []
     for symbol in symbols:
         quality: dict[str, Any] | None = None
+        history_window: dict[str, Any] | None = None
         assumptions = costs_by_symbol.get(symbol)
         if assumptions is None:
             results.append({
@@ -405,6 +406,20 @@ async def research_validate_all(
         try:
             history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
             quality = audit_ohlc_history(history)
+            first_time = int(history[0]["time"]) if history else None
+            last_time = int(history[-1]["time"]) if history else None
+            history_window = {
+                "requested_bars": bars_count,
+                "received_bars": len(history),
+                "first_bar_time": first_time,
+                "last_bar_time": last_time,
+                "span_days": (
+                    round((last_time - first_time) / 86400.0, 2)
+                    if first_time is not None and last_time is not None
+                    else 0.0
+                ),
+                "request_fulfilled": len(history) >= bars_count,
+            }
             baseline = await asyncio.to_thread(
                 run_ema_backtest,
                 history,
@@ -427,6 +442,10 @@ async def research_validate_all(
                 "walk_forward_net": None,
                 "warnings": [],
             }
+            if not history_window["request_fulfilled"]:
+                validation["warnings"].append(
+                    "MT5 returned fewer M1 bars than requested; increase terminal Max bars in chart or load more history."
+                )
             try:
                 validation["parameter_stability"] = await asyncio.to_thread(
                     evaluate_ema_parameter_stability,
@@ -473,6 +492,7 @@ async def research_validate_all(
                 "symbol": symbol,
                 "status": "COMPLETED",
                 "history_quality": quality,
+                "history_window": history_window,
                 "baseline": baseline,
                 "validation": validation,
             })
@@ -483,6 +503,7 @@ async def research_validate_all(
                 "status": "FAILED",
                 "error": str(exc),
                 "history_quality": quality,
+                "history_window": history_window,
             })
 
     completed = [item for item in results if item["status"] == "COMPLETED"]
