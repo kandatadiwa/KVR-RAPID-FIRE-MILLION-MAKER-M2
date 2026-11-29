@@ -2,6 +2,7 @@ import pytest
 
 from kvr_rapid_fire.research import (
     audit_ohlc_history,
+    build_forward_return_records,
     chronological_partition,
     evaluate_out_of_sample,
     summarize_forward_returns,
@@ -131,3 +132,69 @@ def test_walk_forward_rejects_invalid_test_fraction():
 
     with pytest.raises(ValueError, match="test_fraction"):
         walk_forward_splits(make_records(100), test_fraction=0)
+
+
+
+def make_bars(count=12):
+    return [
+        {"time": (index + 1) * 60, "open": 100 + index, "high": 102 + index,
+         "low": 99 + index, "close": 100 + index}
+        for index in range(count)
+    ]
+
+
+def test_forward_labels_calculate_buy_and_sell_returns_from_future_close():
+    bars = make_bars(5)
+    signals = {60: "BUY", 120: "SELL"}
+    labels = build_forward_return_records(bars, signals, horizon_bars=2)
+    assert labels[0]["forward_return"] == pytest.approx(102 / 100 - 1)
+    assert labels[0]["label_end_time"] == 180
+    assert labels[0]["signal"] == "BUY"
+    assert labels[1]["forward_return"] == pytest.approx(101 / 103 - 1)
+    assert labels[1]["signal"] == "SELL"
+    assert labels[0]["horizon_bars"] == 2
+
+
+def test_forward_labels_skip_neutral_missing_and_incomplete_horizons():
+    labels = build_forward_return_records(
+        make_bars(5),
+        {60: "NEUTRAL", 120: "BUY", 240: "SELL", 300: "BUY"},
+        horizon_bars=2,
+    )
+    assert [record["time"] for record in labels] == [120]
+    assert labels[0]["label_end_time"] == 240
+
+
+def test_forward_labels_reject_invalid_horizon_timestamps_and_closes():
+    with pytest.raises(ValueError, match="positive integer"):
+        build_forward_return_records(make_bars(), {60: "BUY"}, horizon_bars=0)
+    with pytest.raises(ValueError, match="strictly increasing"):
+        bars = make_bars()
+        bars[2]["time"] = bars[1]["time"]
+        build_forward_return_records(bars, {}, horizon_bars=1)
+    with pytest.raises(ValueError, match="finite and positive"):
+        bars = make_bars()
+        bars[1]["close"] = float("nan")
+        build_forward_return_records(bars, {}, horizon_bars=1)
+
+
+def test_forward_labels_reject_unknown_signal_values():
+    with pytest.raises(ValueError, match="unsupported signal"):
+        build_forward_return_records(make_bars(), {60: "LONG"}, horizon_bars=1)
+
+
+def test_partition_rejects_forward_label_overlap_across_boundaries():
+    records = make_records(100)
+    for record in records:
+        record["label_end_time"] = record["time"] + 1
+    with pytest.raises(ValueError, match="training labels overlap"):
+        chronological_partition(records, embargo_bars=0)
+
+
+def test_partition_accepts_labels_that_end_before_next_partition():
+    records = make_records(100)
+    for record in records:
+        record["label_end_time"] = record["time"]
+    parts = chronological_partition(records, embargo_bars=1)
+    assert parts["train"][-1]["label_end_time"] < parts["validation"][0]["time"]
+    assert parts["validation"][-1]["label_end_time"] < parts["test"][0]["time"]
