@@ -48,12 +48,12 @@ def candidate(symbol, direction="BUY", signal_time=100):
         return {
             "symbol": symbol, "setup": True, "direction": direction,
             "signal_bar_time": signal_time, "entry_price": 100.01,
-            "stop_loss": 99.50, "take_profit": 101.03, "trigger_price": 99.90,
+            "stop_loss": 99.50, "take_profit": 101.03, "trigger_price": 99.90, "atr": 1.0,
         }
     return {
         "symbol": symbol, "setup": True, "direction": direction,
         "signal_bar_time": signal_time, "entry_price": 100.00,
-        "stop_loss": 100.50, "take_profit": 99.00, "trigger_price": 100.10,
+        "stop_loss": 100.50, "take_profit": 99.00, "trigger_price": 100.10, "atr": 1.0,
     }
 
 
