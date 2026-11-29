@@ -1481,7 +1481,10 @@ def evaluate_predictive_walk_forward(
             "validation_start_time": validation[0]["time"],
             "validation_end_time": validation[-1]["time"],
             "test_start_time": test_records[0]["time"] if test_records else test[0]["time"],
-            "test_end_time": test_records[-1]["time"] if test_records else None,
+            "test_end_time": (
+                max(int(row["label_end_time"]) for row in test_records)
+                if test_records else None
+            ),
             "next_test_start_time": next_test_start_time,
             "validation_threshold_candidate_count": len(validation_candidates),
             "selected_confidence_threshold": (
