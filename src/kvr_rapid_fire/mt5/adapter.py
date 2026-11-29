@@ -164,7 +164,19 @@ class MT5Adapter:
         if info is None or tick is None or not info.visible:
             return {"success": False, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
         order_type = self._mt5.ORDER_TYPE_BUY if direction == "BUY" else self._mt5.ORDER_TYPE_SELL
-        price = float(tick.ask if direction == "BUY" else tick.bid)
+        tick_size = float(info.trade_tick_size or info.point)
+        digits = int(info.digits)
+        raw_price = float(tick.ask if direction == "BUY" else tick.bid)
+        price = round(round(raw_price / tick_size) * tick_size, digits)
+        stop_loss = round(round(stop_loss / tick_size) * tick_size, digits)
+        take_profit = round(round(take_profit / tick_size) * tick_size, digits)
+        filling_flags = int(getattr(info, "filling_mode", 0))
+        if filling_flags & int(getattr(self._mt5, "SYMBOL_FILLING_IOC", 2)):
+            filling = self._mt5.ORDER_FILLING_IOC
+        elif filling_flags & int(getattr(self._mt5, "SYMBOL_FILLING_FOK", 1)):
+            filling = self._mt5.ORDER_FILLING_FOK
+        else:
+            filling = self._mt5.ORDER_FILLING_RETURN
         request = {
             "action": self._mt5.TRADE_ACTION_DEAL,
             "symbol": symbol,
@@ -177,7 +189,7 @@ class MT5Adapter:
             "magic": magic,
             "comment": "KVR-M2-DEMO",
             "type_time": self._mt5.ORDER_TIME_GTC,
-            "type_filling": self._mt5.ORDER_FILLING_IOC,
+            "type_filling": filling,
         }
         check = self._mt5.order_check(request)
         if check is None or int(check.retcode) != 0:
