@@ -56,6 +56,14 @@ type MultiAssetReport = {
   failed_count: number; results: MultiAssetItem[]; interpretation: string;
 };
 type CostInputs = { spread: string; commission: string; slippage: string };
+type FeatureRow = {
+  time: number; label_end_time: number; horizon_bars: number;
+  forward_return: number; features: Record<string, number>;
+};
+type FeatureDatasetReport = {
+  symbol: string; dataset_count: number; rows: FeatureRow[];
+  interpretation: string;
+};
 
 const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
@@ -82,6 +90,9 @@ export default function App() {
   const [multiLoading, setMultiLoading] = useState(false);
   const [multiMessage, setMultiMessage] = useState("");
   const [multiReport, setMultiReport] = useState<MultiAssetReport | null>(null);
+  const [featureHorizon, setFeatureHorizon] = useState("5");
+  const [featureLoading, setFeatureLoading] = useState(false);
+  const [featureMessage, setFeatureMessage] = useState("");
 
   const refresh = useCallback(async () => {
     try {
@@ -139,6 +150,50 @@ export default function App() {
       setBacktestMessage(error instanceof Error ? error.message : "Backtest failed");
     } finally {
       setBacktestLoading(false);
+    }
+  };
+
+  const exportFeatureDataset = async () => {
+    const symbol = researchSymbol || data.ranked[0]?.symbol;
+    if (!symbol) return;
+    setFeatureLoading(true);
+    setFeatureMessage("Building causal features from closed M1 history…");
+    try {
+      const params = new URLSearchParams({ horizon_bars: featureHorizon });
+      const response = await fetch(
+        `/api/research/features/${encodeURIComponent(symbol)}?${params.toString()}`,
+        { method: "POST" }
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Feature export failed (${response.status})`);
+      const report = body as FeatureDatasetReport;
+      if (!report.rows.length) throw new Error("No feature rows were produced for this history window.");
+      const featureNames = Object.keys(report.rows[0].features);
+      const columns = ["time", "label_end_time", "horizon_bars", "forward_return", ...featureNames];
+      const escapeCsv = (value: string | number) => {
+        const text = String(value);
+        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+      const csv = [
+        columns.map(escapeCsv).join(","),
+        ...report.rows.map(row => [
+          row.time, row.label_end_time, row.horizon_bars, row.forward_return,
+          ...featureNames.map(name => row.features[name])
+        ].map(escapeCsv).join(","))
+      ].join("\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `KVR_M1_features_${symbol}_h${featureHorizon}.csv`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setFeatureMessage(`Exported ${report.dataset_count} rows for ${symbol}. ${report.interpretation}`);
+    } catch (error) {
+      setFeatureMessage(error instanceof Error ? error.message : "Feature export failed");
+    } finally {
+      setFeatureLoading(false);
     }
   };
 
@@ -279,8 +334,16 @@ export default function App() {
         <button onClick={() => void runBacktest()} disabled={!connected || !data.ranked.length || backtestLoading}>
           {backtestLoading ? "Running…" : "Run historical backtest"}
         </button>
+        <label>Feature target horizon (M1 bars)
+          <input type="number" min="1" max="500" value={featureHorizon} onChange={e => setFeatureHorizon(e.target.value)} />
+        </label>
+        <button className="secondary" onClick={() => void exportFeatureDataset()} disabled={!connected || !data.ranked.length || featureLoading}>
+          {featureLoading ? "Building dataset…" : "Export causal feature dataset"}
+        </button>
       </div>
       <p className="muted">Default model: EMA 9/21/50, five-bar holding period, 5,000-bar request (terminal history may return fewer). Only the final 30% is evaluated; earlier candles warm the indicators.</p>
+      {featureMessage && <div className="notice">{featureMessage}</div>}
+      <p className="muted">Feature export creates time-aligned predictors from current and earlier completed candles, plus a future close-to-close target. Target columns are labels only, never live inputs.</p>
       <div className="multi-research">
         <h3>Full Market Watch empirical validation</h3>
         <p className="muted">Set costs independently for each instrument. Instruments without all three assumptions are skipped; no Gold assumptions are copied to other markets.</p>

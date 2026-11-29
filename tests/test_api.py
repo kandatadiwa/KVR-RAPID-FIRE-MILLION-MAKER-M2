@@ -281,3 +281,59 @@ def test_empirical_validation_suite_isolates_symbol_history_failure(monkeypatch)
     assert by_symbol["XAUUSD"]["status"] == "COMPLETED"
     assert by_symbol["EURUSD"]["status"] == "FAILED"
     assert "History unavailable" in by_symbol["EURUSD"]["error"]
+
+
+
+def test_feature_dataset_endpoint_returns_causal_read_only_demo_rows(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/features/XAUUSD",
+            params={"bars_count": 300, "horizon_bars": 5, "min_history_bars": 50},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["symbol"] == "XAUUSD"
+    assert body["account_mode"] == "DEMO"
+    assert body["execution_mode"] == "READ_ONLY"
+    assert body["received_bars"] == 300
+    assert body["dataset_count"] == len(body["rows"]) == 246
+    first = body["rows"][0]
+    assert first["time"] == fake.bars[49]["time"]
+    assert first["label_end_time"] == fake.bars[54]["time"]
+    assert first["horizon_bars"] == 5
+    assert "ema9_21_spread" in first["features"]
+    assert "forward_return" not in first["features"]
+    assert "future close" in body["interpretation"]
+
+
+def test_feature_dataset_endpoint_rejects_real_accounts_and_unknown_symbols(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter("REAL"))
+        api.update_state(connection="CONNECTED")
+        blocked = client.post("/api/research/features/XAUUSD")
+        assert blocked.status_code == 403
+
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter())
+        unknown = client.post("/api/research/features/UNKNOWN")
+        assert unknown.status_code == 404
+
+
+def test_feature_dataset_endpoint_reports_insufficient_history(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    fake.bars = fake.bars[:52]
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/features/XAUUSD",
+            params={"horizon_bars": 5, "min_history_bars": 50},
+        )
+    assert response.status_code == 422
+    assert "not enough bars" in response.json()["detail"]

@@ -5,6 +5,7 @@ import pytest
 from kvr_rapid_fire.research import (
     apply_transaction_costs,
     audit_ohlc_history,
+    build_causal_feature_dataset,
     build_forward_return_records,
     chronological_partition,
     evaluate_cost_adjusted_out_of_sample,
@@ -423,3 +424,74 @@ def test_directional_trade_metrics_separate_buy_and_sell_gross_and_net():
         report["BUY"]["gross_metrics"]["mean_forward_return"]
     )
     assert report["SELL"]["net_metrics"]["sample_count"] == 1
+
+
+
+def make_feature_bars(count=120):
+    bars = []
+    for index in range(count):
+        close = 100 + 0.03 * index + math.sin(index / 5)
+        open_price = close - 0.15 * math.cos(index / 3)
+        bars.append({
+            "time": (index + 1) * 60,
+            "open": open_price,
+            "high": max(open_price, close) + 0.25,
+            "low": min(open_price, close) - 0.25,
+            "close": close,
+        })
+    return bars
+
+
+def test_causal_feature_dataset_uses_only_past_and_current_bars():
+    bars = make_feature_bars(120)
+    records = build_causal_feature_dataset(
+        bars, horizon_bars=5, min_history_bars=50
+    )
+    assert records
+    assert records[0]["time"] == bars[49]["time"]
+    assert records[0]["label_end_time"] == bars[54]["time"]
+    assert records[0]["horizon_bars"] == 5
+    assert records[0]["forward_return"] == pytest.approx(
+        bars[54]["close"] / bars[49]["close"] - 1.0
+    )
+    assert set(records[0]["features"]) == {
+        "return_1", "return_5", "return_15",
+        "ema9_distance", "ema21_distance", "ema50_distance",
+        "ema9_21_spread", "ema21_50_spread", "atr14_fraction",
+        "volatility20", "candle_body_fraction", "upper_wick_fraction",
+        "lower_wick_fraction", "range_atr",
+    }
+
+    changed_future = make_feature_bars(120)
+    for index in range(50, len(changed_future)):
+        changed_future[index]["open"] *= 1.5
+        changed_future[index]["high"] *= 1.5
+        changed_future[index]["low"] *= 1.5
+        changed_future[index]["close"] *= 1.5
+    changed_records = build_causal_feature_dataset(
+        changed_future, horizon_bars=5, min_history_bars=50
+    )
+    assert changed_records[0]["features"] == records[0]["features"]
+    assert changed_records[0]["forward_return"] != records[0]["forward_return"]
+
+
+def test_causal_feature_dataset_rejects_invalid_history_and_warmup():
+    bars = make_feature_bars(120)
+    with pytest.raises(ValueError, match="valid, strictly ordered OHLC"):
+        invalid = make_feature_bars(120)
+        invalid[60]["high"] = invalid[60]["close"] - 1
+        build_causal_feature_dataset(invalid)
+    with pytest.raises(ValueError, match="not enough bars"):
+        build_causal_feature_dataset(make_feature_bars(52), horizon_bars=5)
+    with pytest.raises(ValueError, match="at least 50"):
+        build_causal_feature_dataset(bars, min_history_bars=20)
+
+
+def test_causal_feature_dataset_rejects_bad_horizon_and_non_finite_prices():
+    bars = make_feature_bars(120)
+    with pytest.raises(ValueError, match="positive integer"):
+        build_causal_feature_dataset(bars, horizon_bars=0)
+    with pytest.raises(ValueError, match="valid, strictly ordered OHLC"):
+        invalid = make_feature_bars(120)
+        invalid[70]["close"] = float("nan")
+        build_causal_feature_dataset(invalid)
