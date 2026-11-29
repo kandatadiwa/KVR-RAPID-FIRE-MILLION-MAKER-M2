@@ -168,7 +168,7 @@ class MT5Adapter:
 
     def submit_market_order(
         self, *, symbol: str, direction: str, volume: float,
-        stop_loss: float, take_profit: float, magic: int
+        stop_loss: float, take_profit: float, magic: int, max_risk: float
     ) -> dict[str, Any]:
         self._require_connection()
         account = self.account_snapshot()
@@ -192,6 +192,13 @@ class MT5Adapter:
             filling = self._mt5.ORDER_FILLING_FOK
         else:
             filling = self._mt5.ORDER_FILLING_RETURN
+        estimated_pnl = self._mt5.order_calc_profit(
+            order_type, symbol, volume, price, stop_loss
+        )
+        if estimated_pnl is None:
+            return {"success": False, "error": "FINAL_STOP_RISK_CALCULATION_FAILED"}
+        if max(0.0, -float(estimated_pnl)) > max_risk:
+            return {"success": False, "error": "FINAL_QUOTE_EXCEEDS_RISK_BUDGET"}
         request = {
             "action": self._mt5.TRADE_ACTION_DEAL,
             "symbol": symbol,
