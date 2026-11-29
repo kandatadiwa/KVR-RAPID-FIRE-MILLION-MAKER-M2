@@ -228,6 +228,10 @@ def test_empirical_validation_suite_reports_audit_direction_and_stability(monkey
     result = by_symbol["XAUUSD"]
     assert result["status"] == "COMPLETED"
     assert result["history_quality"]["bar_count"] == 300
+    assert result["history_window"]["requested_bars"] == 500
+    assert result["history_window"]["received_bars"] == 300
+    assert result["history_window"]["request_fulfilled"] is False
+    assert any("fewer M1 bars" in warning for warning in result["validation"]["warnings"])
     assert set(result["baseline"]["directional_metrics"]) == {"BUY", "SELL"}
     assert result["validation"]["parameter_stability"]["configuration_count"] == 5
     assert by_symbol["EURUSD"]["status"] == "SKIPPED"
