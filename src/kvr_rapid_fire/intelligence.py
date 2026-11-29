@@ -48,6 +48,34 @@ def atr(bars: list[dict[str, Any]], period: int = 14) -> float:
     return fmean(true_ranges)
 
 
+def validate_ohlc_history(bars: list[dict[str, Any]]) -> str | None:
+    """Return a deterministic rejection reason for malformed or unordered OHLC bars."""
+    required = ("open", "high", "low", "close")
+    previous_time: int | None = None
+    for bar in bars:
+        try:
+            values = {key: float(bar[key]) for key in required}
+        except (KeyError, TypeError, ValueError):
+            return "INVALID_OHLC_HISTORY"
+        if any(not isfinite(value) or value <= 0 for value in values.values()):
+            return "INVALID_OHLC_HISTORY"
+        if (
+            values["high"] < values["low"]
+            or values["high"] < max(values["open"], values["close"])
+            or values["low"] > min(values["open"], values["close"])
+        ):
+            return "INVALID_OHLC_HISTORY"
+        if "time" in bar:
+            try:
+                timestamp = int(bar["time"])
+            except (TypeError, ValueError, OverflowError):
+                return "NON_CHRONOLOGICAL_HISTORY"
+            if timestamp <= 0 or (previous_time is not None and timestamp <= previous_time):
+                return "NON_CHRONOLOGICAL_HISTORY"
+            previous_time = timestamp
+    return None
+
+
 def assess_symbol(
     symbol: str,
     info: dict[str, Any] | None,
@@ -83,9 +111,10 @@ def assess_symbol(
         return rejected("INVALID_BID_ASK")
     if len(bars) < 60:
         return rejected("INSUFFICIENT_M1_HISTORY", ask - bid)
+    history_error = validate_ohlc_history(bars)
+    if history_error:
+        return rejected(history_error, ask - bid)
     closes = [float(row["close"]) for row in bars]
-    if any(not isfinite(value) or value <= 0 for value in closes):
-        return rejected("INVALID_PRICE_HISTORY", ask - bid)
     atr_value = atr(bars, 14)
     spread = ask - bid
     spread_fraction = spread / atr_value if atr_value > 0 else float("inf")
