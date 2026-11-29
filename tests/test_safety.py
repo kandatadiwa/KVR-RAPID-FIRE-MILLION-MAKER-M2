@@ -13,6 +13,14 @@ def test_real_account_mode_is_rejected():
         assert_read_only_demo(Settings(account_mode="REAL", trading_enabled=False))
 
 
-def test_trading_enabled_is_rejected_in_m1():
-    with pytest.raises(RuntimeError, match="disabled"):
-        assert_read_only_demo(Settings(account_mode="DEMO", trading_enabled=True))
+def test_trading_enabled_requires_explicit_execution_arm():
+    with pytest.raises(RuntimeError, match="not armed"):
+        assert_read_only_demo(Settings(
+            account_mode="DEMO", trading_enabled=True, execution_armed=False
+        ))
+
+
+def test_demo_auto_execution_is_allowed_only_when_explicitly_armed():
+    assert_read_only_demo(Settings(
+        account_mode="DEMO", trading_enabled=True, execution_armed=True
+    ))
