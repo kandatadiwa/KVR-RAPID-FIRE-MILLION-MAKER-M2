@@ -59,3 +59,13 @@ Close both command windows opened by `KVR_START.bat`. This stops the API polling
 ## Important
 
 M2 is a market-intelligence and research build, not an automated trading bot. Scores are heuristic research rankings, not validated probabilities or guarantees of profitability. Live MT5 validation and strategy research remain necessary.
+
+
+## Full Market Watch research batch
+
+The **Full Market Watch research** section runs the historical backtest for
+every visible Market Watch symbol. Enter each instrument's own round-trip spread,
+round-trip commission, and per-side slippage assumptions. The inputs are
+intentionally blank until you provide them; symbols without all three values are
+reported as skipped. One symbol's history failure does not interrupt the other
+backtests. Review the consolidated gross/net metrics and per-symbol status table.
