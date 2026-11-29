@@ -14,6 +14,7 @@ class DemoExecutionEngine:
         risk_per_trade: float = 1.0,
         max_total_open_risk: float = 3.0,
         max_positions: int = 3,
+        max_spread_atr_fraction: float = 0.15,
         magic: int = 26112901,
     ) -> None:
         if risk_per_trade <= 0 or max_total_open_risk <= 0 or max_positions < 1:
@@ -22,6 +23,7 @@ class DemoExecutionEngine:
         self.risk_per_trade = risk_per_trade
         self.max_total_open_risk = max_total_open_risk
         self.max_positions = max_positions
+        self.max_spread_atr_fraction = max_spread_atr_fraction
         self.magic = magic
         self._last_signal_bar: dict[str, int] = {}
 
@@ -116,7 +118,14 @@ class DemoExecutionEngine:
                 )
                 if tick_age > 120 or tick_age < -5:
                     raise ValueError("STALE_LIVE_TICK")
-                entry = float(live_tick["ask"] if direction == "BUY" else live_tick["bid"])
+                ask = float(live_tick["ask"])
+                bid = float(live_tick["bid"])
+                atr_value = float(candidate.get("atr") or 0.0)
+                if bid <= 0 or ask <= bid or atr_value <= 0:
+                    raise ValueError("INVALID_LIVE_QUOTE_OR_ATR")
+                if (ask - bid) / atr_value > self.max_spread_atr_fraction:
+                    raise ValueError("LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR")
+                entry = ask if direction == "BUY" else bid
                 if (direction == "BUY" and entry <= trigger) or (
                     direction == "SELL" and entry >= trigger
                 ):
