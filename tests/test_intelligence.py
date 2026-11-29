@@ -15,8 +15,8 @@ def make_bars(count=240, trend=0.08):
     for index in range(count):
         previous = price
         price += trend
-        rows.append({"time": index + 1, "open": previous, "high": price + 0.04,
-                     "low": previous - 0.04, "close": price,
+        rows.append({"time": index + 1, "open": previous, "high": max(previous, price) + 0.04,
+                     "low": min(previous, price) - 0.04, "close": price,
                      "tick_volume": 100, "spread": 1, "real_volume": 0})
     return rows
 
