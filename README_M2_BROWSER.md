@@ -58,7 +58,7 @@ Close both command windows opened by `KVR_START.bat`. This stops the API polling
 
 ## Important
 
-M2 is a market-intelligence and research build, not an automated trading bot. Scores are heuristic research rankings, not validated probabilities or guarantees of profitability. Live MT5 validation and strategy research remain necessary.
+M2 combines market intelligence, historical research, and an optional DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep execution disabled while validating the strategy on broker DEMO data.
 
 
 ## Full Market Watch research batch
