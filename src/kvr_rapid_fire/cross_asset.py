@@ -270,6 +270,22 @@ def build_cross_asset_intelligence(
         raise ValueError("universe_count must be a non-negative integer")
 
     ranked: list[dict[str, Any]] = []
+    valid_windows = [
+        window
+        for item in results
+        if item.get("status") == "COMPLETED"
+        and isinstance(item.get("report"), dict)
+        and (window := _valid_test_window(item["report"])) is not None
+    ]
+    common_test_window = (
+        (
+            max(window[0] for window in valid_windows),
+            min(window[1] for window in valid_windows),
+        )
+        if valid_windows else None
+    )
+    if common_test_window is not None and common_test_window[0] >= common_test_window[1]:
+        common_test_window = None
     test_returns: dict[str, dict[int, float]] = {}
     for item in results:
         if item.get("status") != "COMPLETED":
@@ -310,10 +326,18 @@ def build_cross_asset_intelligence(
         for trade in trades:
             try:
                 timestamp = int(trade["time"])
+                exit_time = int(trade["label_end_time"])
                 value = float(trade["net_forward_return"])
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
-            if timestamp > 0 and isfinite(value):
+            if (
+                common_test_window is not None
+                and common_test_window[0] <= timestamp
+                and exit_time <= common_test_window[1]
+                and timestamp > 0
+                and exit_time > timestamp
+                and isfinite(value)
+            ):
                 series[timestamp] = value
         if series:
             test_returns[symbol] = series
@@ -358,6 +382,10 @@ def build_cross_asset_intelligence(
         "ranking": ranked,
         "ranking_count": len(ranked),
         "portfolio_test": portfolio_test,
+        "common_test_window": (
+            {"start": common_test_window[0], "end": common_test_window[1]}
+            if common_test_window is not None else None
+        ),
         "test_period_redundancy": {
             "threshold": redundancy_threshold,
             "minimum_aligned_timestamps": min_correlation_observations,
