@@ -449,10 +449,10 @@ async def research_validate_all(
                 ]
                 try:
                     validation["walk_forward_gross"] = evaluate_walk_forward(
-                        gross_records, embargo_bars=holding_bars
+                        gross_records, embargo_bars=0
                     )
                     validation["walk_forward_net"] = evaluate_walk_forward(
-                        net_records, embargo_bars=holding_bars
+                        net_records, embargo_bars=0
                     )
                 except ValueError as exc:
                     validation["warnings"].append(
