@@ -70,6 +70,9 @@ class FakeResearchAdapter:
     def m1_rates(self, symbol, count=300):
         return self.bars[-count:]
 
+    def shutdown(self):
+        pass
+
 
 def test_research_backtest_endpoint_returns_read_only_demo_report(monkeypatch):
     monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
