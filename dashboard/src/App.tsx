@@ -127,8 +127,23 @@ type PredictiveBatchReport = {
   }>;
   interpretation: string;
 };
+type WalkForwardPortfolioReport = {
+  status: string; virtual_capital_per_fold: number; universe_count: number;
+  fold_count?: number; completed_fold_count?: number; positive_net_fold_count?: number;
+  positive_net_fold_fraction?: number | null; mean_fold_net_return?: number | null;
+  worst_fold_net_return?: number | null; mean_fold_max_drawdown?: number | null;
+  maximum_fold_drawdown?: number | null; total_test_trades?: number;
+  interpretation?: string;
+  folds: Array<{
+    fold: number; status: string; net_return?: number; max_drawdown?: number;
+    trade_count?: number; max_simultaneous_open_positions?: number;
+    common_test_start?: number; common_test_end?: number;
+    included_symbols?: string[];
+  }>;
+};
 type PredictiveWalkForwardBatchReport = {
   universe_count: number; completed_count: number; skipped_count: number; failed_count: number;
+  walk_forward_portfolio: WalkForwardPortfolioReport;
   results: Array<{
     symbol: string; status: string; error?: string;
     report?: {
@@ -633,6 +648,21 @@ export default function App() {
         </button>
         {walkForwardMessage && <div className="notice">{walkForwardMessage}</div>}
         {walkForwardReport && <>
+          <section className="research-results">
+            <h3>Cross-asset walk-forward portfolio · $100 reset per fold</h3>
+            <div className="research-metrics">
+              <Metric label="Portfolio status" value={walkForwardReport.walk_forward_portfolio.status} sub="Synchronized calendar folds" />
+              <Metric label="Completed folds" value={String(walkForwardReport.walk_forward_portfolio.completed_fold_count ?? "—")} sub={String(walkForwardReport.walk_forward_portfolio.fold_count ?? "—") + " available folds"} />
+              <Metric label="Positive portfolio folds" value={walkForwardReport.walk_forward_portfolio.positive_net_fold_fraction == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.positive_net_fold_fraction)} sub={String(walkForwardReport.walk_forward_portfolio.positive_net_fold_count ?? "—") + " positive folds"} />
+              <Metric label="Mean fold return" value={walkForwardReport.walk_forward_portfolio.mean_fold_net_return == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.mean_fold_net_return)} sub="Each fold starts at $100" />
+              <Metric label="Worst fold return" value={walkForwardReport.walk_forward_portfolio.worst_fold_net_return == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.worst_fold_net_return)} sub="Held-out portfolio fold" />
+              <Metric label="Maximum fold drawdown" value={walkForwardReport.walk_forward_portfolio.maximum_fold_drawdown == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.maximum_fold_drawdown)} sub="Realized exits within a fold" />
+            </div>
+            <div className="table-wrap"><table><thead><tr><th>Fold</th><th>Status</th><th>Common test start</th><th>Common test end</th><th>Net return</th><th>Max drawdown</th><th>Trades</th><th>Max simultaneous positions</th></tr></thead>
+              <tbody>{walkForwardReport.walk_forward_portfolio.folds.map(fold => <tr key={fold.fold}><td>{fold.fold}</td><td>{fold.status}</td><td>{fold.common_test_start == null ? "—" : new Date(fold.common_test_start * 1000).toLocaleString()}</td><td>{fold.common_test_end == null ? "—" : new Date(fold.common_test_end * 1000).toLocaleString()}</td><td>{fold.net_return == null ? "—" : formatPercent(fold.net_return)}</td><td>{fold.max_drawdown == null ? "—" : formatPercent(fold.max_drawdown)}</td><td>{fold.trade_count ?? "—"}</td><td>{fold.max_simultaneous_open_positions ?? "—"}</td></tr>)}</tbody>
+            </table></div>
+            {walkForwardReport.walk_forward_portfolio.interpretation && <p className="research-disclaimer">{walkForwardReport.walk_forward_portfolio.interpretation}</p>}
+          </section>
           <div className="research-metrics">
             <Metric label="Universe" value={String(walkForwardReport.universe_count)} sub="Visible Market Watch instruments" />
             <Metric label="Completed" value={String(walkForwardReport.completed_count)} sub="Walk-forward evaluations" />
