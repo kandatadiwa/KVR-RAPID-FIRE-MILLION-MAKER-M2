@@ -5,9 +5,9 @@ import logging
 import threading
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Body, FastAPI, HTTPException, Query
 
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.logging_config import configure_logging
@@ -243,3 +243,104 @@ async def research_backtest(
     except Exception as exc:
         logger.exception("Historical research backtest failed for %s", symbol)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+
+@app.post("/api/research/backtest-all")
+async def research_backtest_all(
+    costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
+    fast_period: int = Query(default=9, ge=2, le=200),
+    medium_period: int = Query(default=21, ge=2, le=300),
+    slow_period: int = Query(default=50, ge=2, le=500),
+    holding_bars: int = Query(default=5, ge=1, le=500),
+    bars_count: int = Query(default=5000, ge=100, le=5000),
+    test_start_fraction: float = Query(default=0.70, gt=0, lt=1),
+) -> dict[str, Any]:
+    """Run isolated historical backtests for every visible Market Watch symbol.
+
+    Transaction-cost assumptions are mandatory per symbol. A failure or missing
+    cost configuration for one instrument is reported without aborting the batch.
+    """
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: research backtests require a DEMO account.",
+        )
+
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    results: list[dict[str, Any]] = []
+    for symbol in symbols:
+        assumptions = costs_by_symbol.get(symbol)
+        if assumptions is None:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": "No instrument-specific transaction-cost assumptions supplied.",
+            })
+            continue
+        required_costs = (
+            "spread_bps_round_trip",
+            "commission_bps_round_trip",
+            "slippage_bps_per_side",
+        )
+        missing = [key for key in required_costs if key not in assumptions]
+        if missing:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": f"Missing cost assumptions: {', '.join(missing)}",
+            })
+            continue
+        try:
+            history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+            report = await asyncio.to_thread(
+                run_ema_backtest,
+                history,
+                fast_period=fast_period,
+                medium_period=medium_period,
+                slow_period=slow_period,
+                holding_bars=holding_bars,
+                spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                test_start_fraction=test_start_fraction,
+            )
+            results.append({"symbol": symbol, "status": "COMPLETED", **report})
+        except Exception as exc:
+            logger.exception("Multi-asset historical research failed for %s", symbol)
+            results.append({
+                "symbol": symbol,
+                "status": "FAILED",
+                "error": str(exc),
+            })
+
+    completed = [item for item in results if item["status"] == "COMPLETED"]
+    return {
+        "account_mode": "DEMO",
+        "execution_mode": "READ_ONLY",
+        "generated_at": datetime.now(UTC).isoformat(),
+        "universe_count": len(symbols),
+        "completed_count": len(completed),
+        "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
+        "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "parameters": {
+            "fast_period": fast_period,
+            "medium_period": medium_period,
+            "slow_period": slow_period,
+            "holding_bars": holding_bars,
+            "bars_count": bars_count,
+            "test_start_fraction": test_start_fraction,
+        },
+        "results": results,
+        "interpretation": (
+            "Each visible Market Watch instrument is evaluated independently with "
+            "its own explicitly supplied transaction-cost assumptions. Missing cost "
+            "assumptions are skipped; an instrument-level data or backtest failure "
+            "does not stop the remaining universe. Results are simplified OHLC "
+            "research, not broker fill simulation or evidence of future profitability."
+        ),
+    }

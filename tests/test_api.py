@@ -115,3 +115,85 @@ def test_research_backtest_endpoint_rejects_non_demo_and_unknown_symbols(monkeyp
         monkeypatch.setattr(api, "adapter", FakeResearchAdapter())
         unknown = client.post("/api/research/backtest/UNKNOWN", params=params)
         assert unknown.status_code == 404
+
+
+
+def test_multi_asset_backtest_uses_symbol_specific_costs_and_isolates_failures(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+
+    def rates(symbol, count=300):
+        if symbol == "EURUSD":
+            raise RuntimeError("History unavailable for EURUSD")
+        return fake.bars[-count:]
+
+    fake.m1_rates = rates
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/backtest-all",
+            json={
+                "XAUUSD": {
+                    "spread_bps_round_trip": 2,
+                    "commission_bps_round_trip": 0.5,
+                    "slippage_bps_per_side": 1,
+                },
+                "EURUSD": {
+                    "spread_bps_round_trip": 0.8,
+                    "commission_bps_round_trip": 0,
+                    "slippage_bps_per_side": 0.4,
+                },
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["execution_mode"] == "READ_ONLY"
+    assert body["universe_count"] == 2
+    assert body["completed_count"] == 1
+    assert body["failed_count"] == 1
+    by_symbol = {item["symbol"]: item for item in body["results"]}
+    assert by_symbol["XAUUSD"]["status"] == "COMPLETED"
+    assert by_symbol["XAUUSD"]["cost_assumptions_bps"]["spread_bps_round_trip"] == 2
+    assert by_symbol["XAUUSD"]["cost_assumptions_bps"]["commission_bps_round_trip"] == 0.5
+    assert by_symbol["EURUSD"]["status"] == "FAILED"
+    assert "History unavailable" in by_symbol["EURUSD"]["error"]
+
+
+def test_multi_asset_backtest_skips_symbols_without_cost_assumptions(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/backtest-all",
+            json={
+                "XAUUSD": {
+                    "spread_bps_round_trip": 2,
+                    "commission_bps_round_trip": 0,
+                    "slippage_bps_per_side": 1,
+                }
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["completed_count"] == 1
+    assert body["skipped_count"] == 1
+    by_symbol = {item["symbol"]: item for item in body["results"]}
+    assert by_symbol["EURUSD"]["status"] == "SKIPPED"
+    assert "instrument-specific" in by_symbol["EURUSD"]["error"]
+
+
+def test_multi_asset_backtest_rejects_real_account(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter("REAL"))
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/backtest-all",
+            json={},
+        )
+    assert response.status_code == 403
