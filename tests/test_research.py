@@ -1,6 +1,7 @@
 import pytest
 
 from kvr_rapid_fire.research import (
+    audit_ohlc_history,
     chronological_partition,
     evaluate_out_of_sample,
     summarize_forward_returns,
@@ -70,3 +71,33 @@ def test_drawdown_is_non_negative_and_zero_for_monotonic_gains():
         {"forward_return": 0.03},
     ])
     assert metrics["max_drawdown"] == 0
+
+
+def test_history_audit_reports_large_gaps_without_calendar_assumptions():
+    bars = [
+        {"time": 100, "open": 1, "high": 1.2, "low": 0.9, "close": 1.1},
+        {"time": 160, "open": 1.1, "high": 1.3, "low": 1.0, "close": 1.2},
+        {"time": 3600, "open": 1.2, "high": 1.4, "low": 1.1, "close": 1.3},
+    ]
+    report = audit_ohlc_history(bars)
+    assert report["bar_count"] == 3
+    assert report["gap_count"] == 1
+    assert report["max_gap_seconds"] == 3440
+    assert report["calendar_adjustment_applied"] is False
+
+
+def test_history_audit_counts_duplicates_out_of_order_and_invalid_ohlc():
+    bars = [
+        {"time": 100, "open": 1, "high": 1.2, "low": 0.9, "close": 1.1},
+        {"time": 100, "open": 1, "high": 1.2, "low": 0.9, "close": 1.1},
+        {"time": 90, "open": 1, "high": 0.8, "low": 0.9, "close": 1.1},
+    ]
+    report = audit_ohlc_history(bars)
+    assert report["duplicate_timestamp_count"] == 1
+    assert report["out_of_order_timestamp_count"] == 1
+    assert report["invalid_ohlc_count"] == 1
+
+
+def test_history_audit_rejects_non_positive_gap_configuration():
+    with pytest.raises(ValueError, match="positive"):
+        audit_ohlc_history([], expected_interval_seconds=0)
