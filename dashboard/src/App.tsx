@@ -80,6 +80,16 @@ type PredictiveReport = {
   };
 };
 
+type PredictiveBatchReport = {
+  universe_count: number; completed_count: number; candidate_count: number;
+  skipped_count: number; failed_count: number;
+  results: Array<{
+    symbol: string; status: string; error?: string;
+    report?: PredictiveReport["report"];
+    history?: PredictiveReport["history"];
+  }>;
+  interpretation: string;
+};
 const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
@@ -111,6 +121,9 @@ export default function App() {
   const [modelLoading, setModelLoading] = useState(false);
   const [modelMessage, setModelMessage] = useState("");
   const [modelReport, setModelReport] = useState<PredictiveReport | null>(null);
+  const [modelBatchLoading, setModelBatchLoading] = useState(false);
+  const [modelBatchMessage, setModelBatchMessage] = useState("");
+  const [modelBatchReport, setModelBatchReport] = useState<PredictiveBatchReport | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -251,6 +264,61 @@ export default function App() {
       setModelMessage(error instanceof Error ? error.message : "Predictive research failed");
     } finally {
       setModelLoading(false);
+    }
+  };
+
+  const runAllPredictiveModels = async () => {
+    const costsBySymbol: Record<string, {
+      spread_bps_round_trip: number;
+      commission_bps_round_trip: number;
+      slippage_bps_per_side: number;
+    }> = {};
+    for (const row of data.ranked) {
+      const values = multiCosts[row.symbol];
+      if (!values || values.spread.trim() === "" || values.commission.trim() === "" || values.slippage.trim() === "") continue;
+      const spread = Number(values.spread);
+      const commission = Number(values.commission);
+      const slippage = Number(values.slippage);
+      if (![spread, commission, slippage].every(value => Number.isFinite(value) && value >= 0)) {
+        setModelBatchMessage(`Invalid non-negative cost assumptions for ${row.symbol}.`);
+        return;
+      }
+      costsBySymbol[row.symbol] = {
+        spread_bps_round_trip: spread,
+        commission_bps_round_trip: commission,
+        slippage_bps_per_side: slippage
+      };
+    }
+    if (!Object.keys(costsBySymbol).length) {
+      setModelBatchMessage("Enter explicit spread, commission and slippage assumptions for at least one instrument in the Market Watch cost table.");
+      return;
+    }
+    const horizon = Math.max(1, Math.min(500, Math.floor(Number(featureHorizon) || 5)));
+    setModelBatchLoading(true);
+    setModelBatchMessage("Training independent models across the visible Market Watch universe. Each instrument uses its own costs and chronological partitions…");
+    setModelBatchReport(null);
+    try {
+      const params = new URLSearchParams({
+        bars_count: "50000",
+        horizon_bars: String(horizon),
+        embargo_bars: String(horizon),
+        min_validation_trades: "10",
+        min_test_trades: "30"
+      });
+      const response = await fetch(`/api/research/model-all?${params.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(costsBySymbol)
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Predictive batch failed (${response.status})`);
+      const result = body as PredictiveBatchReport;
+      setModelBatchReport(result);
+      setModelBatchMessage(`Predictive batch finished: ${result.completed_count}/${result.universe_count} completed, ${result.candidate_count} research candidates, ${result.skipped_count} skipped, ${result.failed_count} failed.`);
+    } catch (error) {
+      setModelBatchMessage(error instanceof Error ? error.message : "Predictive batch failed");
+    } finally {
+      setModelBatchLoading(false);
     }
   };
 
@@ -435,6 +503,29 @@ export default function App() {
         <button onClick={() => void runAllBacktests()} disabled={!connected || !data.ranked.length || multiLoading}>
           {multiLoading ? "Researching all instruments…" : "Run full empirical validation"}
         </button>
+        <button onClick={() => void runAllPredictiveModels()} disabled={!connected || !data.ranked.length || modelBatchLoading}>
+          {modelBatchLoading ? "Training all predictive models…" : "Run full Market Watch predictive batch"}
+        </button>
+        {modelBatchMessage && <div className="notice">{modelBatchMessage}</div>}
+        {modelBatchReport && <>
+          <div className="research-metrics">
+            <Metric label="Universe" value={String(modelBatchReport.universe_count)} sub="Visible Market Watch instruments" />
+            <Metric label="Completed" value={String(modelBatchReport.completed_count)} sub="Independent model evaluations" />
+            <Metric label="Research candidates" value={String(modelBatchReport.candidate_count)} sub="Passed research-only promotion gate" />
+            <Metric label="Skipped / failed" value={`${modelBatchReport.skipped_count} / ${modelBatchReport.failed_count}`} sub="Missing costs or isolated errors" />
+          </div>
+          <div className="table-wrap"><table><thead><tr>
+            <th>Instrument</th><th>Status</th><th>Test balanced accuracy</th><th>Test trades</th><th>Net mean return</th>
+          </tr></thead><tbody>{modelBatchReport.results.map(item => <tr key={item.symbol}>
+            <td className="symbol">{item.symbol}</td>
+            <td>{item.status === "COMPLETED" ? item.report?.status ?? item.status : item.status}</td>
+            <td>{item.report?.test.classification.balanced_accuracy == null ? "—" : formatPercent(item.report.test.classification.balanced_accuracy)}</td>
+            <td>{item.report?.test.selected_threshold_trade_count ?? "—"}</td>
+            <td>{item.report?.test.net_trade_metrics ? formatPercent(item.report.test.net_trade_metrics.mean_forward_return) : "—"}</td>
+          </tr>)}</tbody></table></div>
+          <p className="research-disclaimer">{modelBatchReport.interpretation}</p>
+        </>}
+
         {multiMessage && <div className="notice">{multiMessage}</div>}
         {multiReport && <><div className="research-metrics">
           <Metric label="Universe" value={String(multiReport.universe_count)} sub="Visible Market Watch instruments" />
