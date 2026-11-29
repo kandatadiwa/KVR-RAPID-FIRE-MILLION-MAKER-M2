@@ -74,8 +74,8 @@ class FakeResearchAdapter:
 def test_research_backtest_endpoint_returns_read_only_demo_report(monkeypatch):
     monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
     fake = FakeResearchAdapter()
-    monkeypatch.setattr(api, "adapter", fake)
     with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
         api.update_state(connection="CONNECTED")
         response = client.post(
             "/api/research/backtest/XAUUSD",
