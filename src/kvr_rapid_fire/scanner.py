@@ -53,5 +53,6 @@ class MarketScanner:
             "assessed_count": len(assessments),
             "eligible_count": sum(item.eligible for item in assessments),
             "errors": errors,
+            "history_quality": history_quality,
             "ranked": [item.to_dict() for item in ranked],
         }
