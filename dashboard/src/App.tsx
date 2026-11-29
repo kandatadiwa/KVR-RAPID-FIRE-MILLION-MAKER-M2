@@ -13,6 +13,20 @@ type Status = {
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
   last_error: string | null; scan_interval_seconds: number;
 };
+type BacktestMetric = {
+  sample_count: number; mean_forward_return: number; win_rate: number;
+  profit_factor: number | null; max_drawdown: number; compounded_return: number;
+};
+type BacktestTrade = {
+  signal_time: number; entry_time: number; exit_time: number; direction: string;
+  entry_price: number; exit_price: number; gross_forward_return: number;
+  net_forward_return: number;
+};
+type BacktestReport = {
+  symbol: string; test_start_time: number; trade_count: number;
+  gross_metrics: BacktestMetric | null; net_metrics: BacktestMetric | null;
+  trades: BacktestTrade[]; interpretation: string;
+};
 const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY",
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
@@ -20,12 +34,20 @@ const empty: Status = {
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
 };
 const fmt = (value: number, digits = 5) => Number.isFinite(value) ? value.toFixed(digits) : "—";
+const formatPercent = (value: number) => `${(value * 100).toFixed(3)}%`;
 
 export default function App() {
   const [data, setData] = useState<Status>(empty);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [filter, setFilter] = useState("ALL");
+  const [researchSymbol, setResearchSymbol] = useState("");
+  const [backtestLoading, setBacktestLoading] = useState(false);
+  const [backtestMessage, setBacktestMessage] = useState("");
+  const [backtest, setBacktest] = useState<BacktestReport | null>(null);
+  const [spreadBps, setSpreadBps] = useState("2");
+  const [commissionBps, setCommissionBps] = useState("0");
+  const [slippageBps, setSlippageBps] = useState("1");
 
   const refresh = useCallback(async () => {
     try {
@@ -54,6 +76,51 @@ export default function App() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Scan failed");
     } finally { setLoading(false); }
+  };
+
+
+
+
+  const runBacktest = async () => {
+    const symbol = researchSymbol || data.ranked[0]?.symbol;
+    if (!symbol) return;
+    setBacktestLoading(true);
+    setBacktestMessage("Loading closed M1 history and running the research backtest…");
+    setBacktest(null);
+    try {
+      const params = new URLSearchParams({
+        spread_bps_round_trip: spreadBps,
+        commission_bps_round_trip: commissionBps,
+        slippage_bps_per_side: slippageBps,
+      });
+      const response = await fetch(
+        `/api/research/backtest/${encodeURIComponent(symbol)}?${params.toString()}`,
+        { method: "POST" }
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Backtest failed (${response.status})`);
+      setBacktest(body as BacktestReport);
+      setBacktestMessage(`Backtest completed for ${symbol}.`);
+    } catch (error) {
+      setBacktestMessage(error instanceof Error ? error.message : "Backtest failed");
+    } finally {
+      setBacktestLoading(false);
+    }
+  };
+
+  const exportBacktestCsv = () => {
+    if (!backtest?.trades.length) return;
+    const columns = ["signal_time","entry_time","exit_time","direction","entry_price","exit_price","gross_forward_return","net_forward_return"] as const;
+    const lines = [columns.join(","), ...backtest.trades.map(trade =>
+      columns.map(key => JSON.stringify(trade[key])).join(",")
+    )];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `kvr_m2_backtest_${backtest.symbol}_${new Date().toISOString().replace(/[:.]/g,"-")}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
   };
 
   const visible = useMemo(() => data.ranked.filter(row =>
@@ -106,6 +173,55 @@ export default function App() {
           {!visible.length && <tr><td colSpan={13} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
         </tbody></table></div>
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
+    </section>
+
+
+    <section className="panel research-panel">
+      <div className="research-heading">
+        <div><h2>Historical M1 Research Backtest</h2><p className="muted">DEMO MT5 history · next-bar-open entries · fixed holding horizon · no execution</p></div>
+        <span className="research-tag">READ ONLY</span>
+      </div>
+      <div className="research-controls">
+        <label>Market Watch symbol
+          <select value={researchSymbol || data.ranked[0]?.symbol || ""} onChange={e => setResearchSymbol(e.target.value)} disabled={!data.ranked.length}>
+            {data.ranked.map(row => <option key={row.symbol} value={row.symbol}>{row.symbol}</option>)}
+          </select>
+        </label>
+        <label>Spread (round trip bps)
+          <input type="number" min="0" step="0.1" value={spreadBps} onChange={e => setSpreadBps(e.target.value)} />
+        </label>
+        <label>Commission (round trip bps)
+          <input type="number" min="0" step="0.1" value={commissionBps} onChange={e => setCommissionBps(e.target.value)} />
+        </label>
+        <label>Slippage (per side bps)
+          <input type="number" min="0" step="0.1" value={slippageBps} onChange={e => setSlippageBps(e.target.value)} />
+        </label>
+        <button onClick={() => void runBacktest()} disabled={!connected || !data.ranked.length || backtestLoading}>
+          {backtestLoading ? "Running…" : "Run historical backtest"}
+        </button>
+      </div>
+      <p className="muted">Default model: EMA 9/21/50, five-bar holding period, 5,000-bar request (terminal history may return fewer). Only the final 30% is evaluated; earlier candles warm the indicators.</p>
+      {backtestMessage && <div className="notice">{backtestMessage}</div>}
+      {backtest && <div className="research-results">
+        <div className="research-metrics">
+          <Metric label="Symbol" value={backtest.symbol} sub={`${backtest.trade_count} non-overlapping trades`} />
+          <Metric label="Gross mean return" value={backtest.gross_metrics ? formatPercent(backtest.gross_metrics.mean_forward_return) : "—"} sub="Before estimated costs" />
+          <Metric label="Net mean return" value={backtest.net_metrics ? formatPercent(backtest.net_metrics.mean_forward_return) : "—"} sub="After stated cost assumptions" />
+          <Metric label="Net win rate" value={backtest.net_metrics ? formatPercent(backtest.net_metrics.win_rate) : "—"} sub="Trade-level observations" />
+        </div>
+        <div className="research-heading"><div><h3>Trade journal</h3><p className="muted">Latest 10 trades · timestamps are broker candle times</p></div>
+          <button className="secondary" onClick={exportBacktestCsv} disabled={!backtest.trades.length}>Export journal CSV</button>
+        </div>
+        <div className="table-wrap"><table><thead><tr><th>Signal time</th><th>Entry time</th><th>Exit time</th><th>Direction</th><th>Entry</th><th>Exit</th><th>Gross</th><th>Net</th></tr></thead>
+          <tbody>{backtest.trades.slice(-10).reverse().map((trade,index) => <tr key={`${trade.signal_time}-${index}`}>
+            <td>{new Date(trade.signal_time * 1000).toLocaleString()}</td><td>{new Date(trade.entry_time * 1000).toLocaleString()}</td>
+            <td>{new Date(trade.exit_time * 1000).toLocaleString()}</td><td className={trade.direction.toLowerCase()}>{trade.direction}</td>
+            <td>{fmt(trade.entry_price)}</td><td>{fmt(trade.exit_price)}</td>
+            <td>{formatPercent(trade.gross_forward_return)}</td><td>{formatPercent(trade.net_forward_return)}</td>
+          </tr>)}
+          {!backtest.trades.length && <tr><td colSpan={8} className="empty">No trades were generated in the test window.</td></tr>}</tbody></table></div>
+        <p className="research-disclaimer">{backtest.interpretation}</p>
+      </div>}
     </section>
 
     <section className="lower-grid">
