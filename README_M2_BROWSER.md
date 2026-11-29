@@ -227,3 +227,17 @@ A positive result across several folds is stronger evidence than a single test
 window, but it is still historical research, not proof of future profitability.
 The endpoint is DEMO-only and READ-ONLY:
 `POST /api/research/model-walk-forward-all`.
+
+
+### Walk-forward transaction-cost stress
+
+The predictive walk-forward report also evaluates each fold at 1.0x, 1.5x,
+2.0x, and 3.0x the explicitly supplied transaction-cost assumptions. The model,
+selected confidence threshold, and test trades are held fixed; only the
+round-trip cost deduction is increased. Thresholds are not re-optimized using
+test data or higher-cost test outcomes.
+
+Review pooled net mean return, compounded return, qualified-fold positivity,
+and the point at which the net mean turns negative. This is a cost-sensitivity
+diagnostic, not a forecast of actual broker costs. It inherits the DEMO-only,
+READ-ONLY restrictions of the walk-forward endpoint.

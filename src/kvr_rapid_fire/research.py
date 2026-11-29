@@ -1416,7 +1416,13 @@ def evaluate_predictive_walk_forward(
 
     thresholds = (0.52, 0.55, 0.58, 0.60, 0.62, 0.65, 0.70)
     folds: list[dict[str, Any]] = []
-    pooled_test_trades: list[dict[str, Any]] = []
+    stress_multipliers = (1.0, 1.5, 2.0, 3.0)
+    stress_pooled_trades: dict[float, list[dict[str, Any]]] = {
+        multiplier: [] for multiplier in stress_multipliers
+    }
+    stress_fold_results: dict[float, list[dict[str, Any]]] = {
+        multiplier: [] for multiplier in stress_multipliers
+    }
     evaluated_fold_count = 0
 
     for index, spec in enumerate(fold_specs):
@@ -1488,6 +1494,7 @@ def evaluate_predictive_walk_forward(
             "test_gross_metrics": None,
             "test_net_metrics": None,
             "test_classification": None,
+            "cost_stress": [],
             "status": "INSUFFICIENT_VALIDATION_TRADES",
         }
 
@@ -1502,36 +1509,75 @@ def evaluate_predictive_walk_forward(
             fold_result["test_classification"] = _classification_metrics(
                 test_records, test_probabilities, baseline_accuracy
             )
-            test_trades = _non_overlapping_model_trades(
-                test_records,
-                test_probabilities,
-                confidence_threshold=float(selected["confidence_threshold"]),
-                cost_return=cost_return,
-            )
-            fold_result["test_trade_count"] = len(test_trades)
-            if test_trades:
-                gross_metrics = summarize_forward_returns([
-                    {"forward_return": trade["gross_forward_return"]}
-                    for trade in test_trades
-                ])
-                net_metrics = summarize_forward_returns([
+            fold_gross_metrics: dict[str, Any] | None = None
+            fold_cost_stress: list[dict[str, Any]] = []
+            base_test_trades: list[dict[str, Any]] = []
+            for multiplier in stress_multipliers:
+                scenario_trades = _non_overlapping_model_trades(
+                    test_records,
+                    test_probabilities,
+                    confidence_threshold=float(selected["confidence_threshold"]),
+                    cost_return=cost_return * multiplier,
+                )
+                scenario_net_metrics = (
+                    summarize_forward_returns([
+                        {"forward_return": trade["net_forward_return"]}
+                        for trade in scenario_trades
+                    ])
+                    if scenario_trades else None
+                )
+                if multiplier == 1.0:
+                    base_test_trades = scenario_trades
+                    if scenario_trades:
+                        fold_gross_metrics = summarize_forward_returns([
+                            {"forward_return": trade["gross_forward_return"]}
+                            for trade in scenario_trades
+                        ])
+                stress_pooled_trades[multiplier].extend(scenario_trades)
+                stress_fold_results[multiplier].append({
+                    "fold": index + 1,
+                    "trade_count": len(scenario_trades),
+                    "net_metrics": scenario_net_metrics,
+                })
+                fold_cost_stress.append({
+                    "cost_multiplier": multiplier,
+                    "effective_total_round_trip_bps": (
+                        spread_bps_round_trip
+                        + commission_bps_round_trip
+                        + 2.0 * slippage_bps_per_side
+                    ) * multiplier,
+                    "trade_count": len(scenario_trades),
+                    "net_metrics": scenario_net_metrics,
+                })
+
+            fold_result["cost_stress"] = fold_cost_stress
+            fold_result["test_trade_count"] = len(base_test_trades)
+            if base_test_trades:
+                fold_result["test_gross_metrics"] = fold_gross_metrics
+                fold_result["test_net_metrics"] = summarize_forward_returns([
                     {"forward_return": trade["net_forward_return"]}
-                    for trade in test_trades
+                    for trade in base_test_trades
                 ])
-                fold_result["test_gross_metrics"] = gross_metrics
-                fold_result["test_net_metrics"] = net_metrics
-                pooled_test_trades.extend(test_trades)
                 evaluated_fold_count += 1
                 fold_result["status"] = (
                     "EVALUATED"
-                    if len(test_trades) >= min_test_trades
+                    if len(base_test_trades) >= min_test_trades
                     else "INSUFFICIENT_TEST_TRADES"
                 )
             else:
                 fold_result["status"] = "NO_TEST_TRADES"
+        else:
+            for multiplier in stress_multipliers:
+                stress_fold_results[multiplier].append({
+                    "fold": index + 1,
+                    "trade_count": 0,
+                    "net_metrics": None,
+                })
         folds.append(fold_result)
 
-    pooled_test_trades.sort(key=lambda trade: int(trade["time"]))
+    for trades in stress_pooled_trades.values():
+        trades.sort(key=lambda trade: int(trade["time"]))
+    pooled_test_trades = stress_pooled_trades[1.0]
     pooled_net_metrics = (
         summarize_forward_returns([
             {"forward_return": trade["net_forward_return"]}
@@ -1539,6 +1585,49 @@ def evaluate_predictive_walk_forward(
         ])
         if pooled_test_trades else None
     )
+    cost_stress_report: list[dict[str, Any]] = []
+    for multiplier in stress_multipliers:
+        scenario_trades = stress_pooled_trades[multiplier]
+        scenario_metrics = (
+            summarize_forward_returns([
+                {"forward_return": trade["net_forward_return"]}
+                for trade in scenario_trades
+            ])
+            if scenario_trades else None
+        )
+        qualified_scenario_folds = [
+            fold for fold in stress_fold_results[multiplier]
+            if fold["net_metrics"] is not None
+            and fold["trade_count"] >= min_test_trades
+        ]
+        positive_scenario_folds = sum(
+            float(fold["net_metrics"]["mean_forward_return"]) > 0
+            for fold in qualified_scenario_folds
+        )
+        cost_stress_report.append({
+            "cost_multiplier": multiplier,
+            "effective_total_round_trip_bps": (
+                spread_bps_round_trip
+                + commission_bps_round_trip
+                + 2.0 * slippage_bps_per_side
+            ) * multiplier,
+            "total_test_trades": len(scenario_trades),
+            "qualified_fold_count": len(qualified_scenario_folds),
+            "positive_net_fold_count": positive_scenario_folds,
+            "positive_net_fold_fraction": (
+                positive_scenario_folds / len(qualified_scenario_folds)
+                if qualified_scenario_folds else None
+            ),
+            "pooled_net_test_metrics": scenario_metrics,
+            "survives_positive_net_mean": (
+                scenario_metrics["mean_forward_return"] > 0
+                if (
+                    scenario_metrics is not None
+                    and scenario_metrics["mean_forward_return"] is not None
+                )
+                else False
+            ),
+        })
     qualified_folds = [
         fold for fold in folds
         if fold["status"] in {"EVALUATED", "INSUFFICIENT_TEST_TRADES"}
@@ -1562,6 +1651,8 @@ def evaluate_predictive_walk_forward(
         ),
         "total_test_trades": len(pooled_test_trades),
         "pooled_net_test_metrics": pooled_net_metrics,
+        "cost_stress_method": "FIXED_VALIDATION_SELECTED_THRESHOLD_WITH_INCREASED_TEST_COSTS",
+        "cost_stress": cost_stress_report,
         "embargo_bars": embargo_bars,
         "minimum_validation_trades": min_validation_trades,
         "minimum_test_trades_per_fold": min_test_trades,
@@ -1582,7 +1673,9 @@ def evaluate_predictive_walk_forward(
             "window, and evaluates on a subsequent non-overlapping test window. "
             "Trade labels that would cross into the next test fold are excluded. "
             "Pooled metrics combine only held-out, non-overlapping, cost-adjusted "
-            "trades. This is research evidence, not proof of a durable edge or "
+            "trades. Cost stress keeps each fold's validation-selected threshold "
+            "fixed and increases only the test cost deduction. This is research "
+            "evidence, not proof of a durable edge or "
             "authorization for live execution."
         ),
     }
