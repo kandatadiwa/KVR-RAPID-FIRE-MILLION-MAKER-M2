@@ -127,6 +127,24 @@ type PredictiveBatchReport = {
   }>;
   interpretation: string;
 };
+type PredictiveWalkForwardBatchReport = {
+  universe_count: number; completed_count: number; skipped_count: number; failed_count: number;
+  results: Array<{
+    symbol: string; status: string; error?: string;
+    report?: {
+      status: string; fold_count: number; evaluated_fold_count: number;
+      qualified_fold_count: number; positive_net_fold_fraction: number | null;
+      total_test_trades: number; pooled_net_test_metrics: BacktestMetric | null;
+      folds: Array<{
+        fold: number; status: string; test_trade_count: number;
+        selected_confidence_threshold: number | null;
+        test_net_metrics: BacktestMetric | null;
+      }>;
+      interpretation: string;
+    };
+  }>;
+  interpretation: string;
+};
 const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
@@ -161,6 +179,9 @@ export default function App() {
   const [modelBatchLoading, setModelBatchLoading] = useState(false);
   const [modelBatchMessage, setModelBatchMessage] = useState("");
   const [modelBatchReport, setModelBatchReport] = useState<PredictiveBatchReport | null>(null);
+  const [walkForwardLoading, setWalkForwardLoading] = useState(false);
+  const [walkForwardMessage, setWalkForwardMessage] = useState("");
+  const [walkForwardReport, setWalkForwardReport] = useState<PredictiveWalkForwardBatchReport | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -359,6 +380,63 @@ export default function App() {
     }
   };
 
+
+  const runPredictiveWalkForwardAll = async () => {
+    const costsBySymbol: Record<string, {
+      spread_bps_round_trip: number;
+      commission_bps_round_trip: number;
+      slippage_bps_per_side: number;
+    }> = {};
+    for (const row of data.ranked) {
+      const values = multiCosts[row.symbol];
+      if (!values || values.spread.trim() === "" || values.commission.trim() === "" || values.slippage.trim() === "") continue;
+      const spread = Number(values.spread);
+      const commission = Number(values.commission);
+      const slippage = Number(values.slippage);
+      if (![spread, commission, slippage].every(value => Number.isFinite(value) && value >= 0)) {
+        setWalkForwardMessage(`Invalid non-negative cost assumptions for ${row.symbol}.`);
+        return;
+      }
+      costsBySymbol[row.symbol] = {
+        spread_bps_round_trip: spread,
+        commission_bps_round_trip: commission,
+        slippage_bps_per_side: slippage
+      };
+    }
+    if (!Object.keys(costsBySymbol).length) {
+      setWalkForwardMessage("Enter explicit cost assumptions for at least one Market Watch instrument.");
+      return;
+    }
+    const horizon = Math.max(1, Math.min(500, Math.floor(Number(featureHorizon) || 5)));
+    setWalkForwardLoading(true);
+    setWalkForwardMessage("Running expanding-window model retraining and non-overlapping held-out folds across Market Watch…");
+    setWalkForwardReport(null);
+    try {
+      const params = new URLSearchParams({
+        bars_count: "50000",
+        horizon_bars: String(horizon),
+        embargo_bars: String(horizon),
+        min_validation_trades: "10",
+        min_test_trades: "10",
+        model_epochs: "60"
+      });
+      const response = await fetch(`/api/research/model-walk-forward-all?${params.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(costsBySymbol)
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Walk-forward research failed (${response.status})`);
+      const result = body as PredictiveWalkForwardBatchReport;
+      setWalkForwardReport(result);
+      setWalkForwardMessage(`Walk-forward suite finished: ${result.completed_count}/${result.universe_count} completed, ${result.skipped_count} skipped, ${result.failed_count} failed.`);
+    } catch (error) {
+      setWalkForwardMessage(error instanceof Error ? error.message : "Walk-forward research failed");
+    } finally {
+      setWalkForwardLoading(false);
+    }
+  };
+
   const updateMultiCost = (symbol: string, field: keyof CostInputs, value: string) => {
     setMultiCosts(current => {
       const previous = current[symbol] ?? { spread: "", commission: "", slippage: "" };
@@ -543,6 +621,36 @@ export default function App() {
         <button onClick={() => void runAllPredictiveModels()} disabled={!connected || !data.ranked.length || modelBatchLoading}>
           {modelBatchLoading ? "Training all predictive models…" : "Run full Market Watch predictive batch"}
         </button>
+        <button onClick={() => void runPredictiveWalkForwardAll()} disabled={!connected || !data.ranked.length || walkForwardLoading}>
+          {walkForwardLoading ? "Running predictive walk-forward…" : "Run predictive walk-forward across Market Watch"}
+        </button>
+        {walkForwardMessage && <div className="notice">{walkForwardMessage}</div>}
+        {walkForwardReport && <>
+          <div className="research-metrics">
+            <Metric label="Universe" value={String(walkForwardReport.universe_count)} sub="Visible Market Watch instruments" />
+            <Metric label="Completed" value={String(walkForwardReport.completed_count)} sub="Walk-forward evaluations" />
+            <Metric label="Skipped / failed" value={`${walkForwardReport.skipped_count} / ${walkForwardReport.failed_count}`} sub="Missing costs or isolated errors" />
+          </div>
+          <div className="table-wrap"><table><thead><tr>
+            <th>Instrument</th><th>Status</th><th>Folds</th><th>Qualified folds</th><th>Positive net folds</th><th>Held-out trades</th><th>Pooled net mean</th><th>Pooled compounded</th>
+          </tr></thead><tbody>{walkForwardReport.results.map(item => <tr key={item.symbol}>
+            <td className="symbol">{item.symbol}</td>
+            <td>{item.status === "COMPLETED" ? item.report?.status ?? item.status : item.status}</td>
+            <td>{item.report?.fold_count ?? "—"}</td>
+            <td>{item.report?.qualified_fold_count ?? "—"}</td>
+            <td>{item.report?.positive_net_fold_fraction == null ? "—" : formatPercent(item.report.positive_net_fold_fraction)}</td>
+            <td>{item.report?.total_test_trades ?? "—"}</td>
+            <td>{item.report?.pooled_net_test_metrics ? formatPercent(item.report.pooled_net_test_metrics.mean_forward_return) : "—"}</td>
+            <td>{item.report?.pooled_net_test_metrics ? formatPercent(item.report.pooled_net_test_metrics.compounded_return) : "—"}</td>
+          </tr>)}</tbody></table></div>
+          <p className="research-disclaimer">{walkForwardReport.interpretation}</p>
+          {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <div key={item.symbol}>
+            <h4>{item.symbol} · Fold diagnostics</h4>
+            <div className="table-wrap"><table><thead><tr><th>Fold</th><th>Status</th><th>Selected threshold</th><th>Test trades</th><th>Net mean</th><th>Net drawdown</th></tr></thead>
+              <tbody>{item.report!.folds.map(fold => <tr key={fold.fold}><td>{fold.fold}</td><td>{fold.status}</td><td>{fold.selected_confidence_threshold == null ? "—" : formatPercent(fold.selected_confidence_threshold)}</td><td>{fold.test_trade_count}</td><td>{fold.test_net_metrics ? formatPercent(fold.test_net_metrics.mean_forward_return) : "—"}</td><td>{fold.test_net_metrics ? formatPercent(fold.test_net_metrics.max_drawdown) : "—"}</td></tr>)}</tbody>
+            </table></div>
+          </div>)}
+        </>}
         {modelBatchMessage && <div className="notice">{modelBatchMessage}</div>}
         {modelBatchReport && <>
           <div className="research-metrics">
