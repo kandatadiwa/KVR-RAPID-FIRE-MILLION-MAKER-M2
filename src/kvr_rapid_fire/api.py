@@ -11,9 +11,9 @@ from fastapi import FastAPI, HTTPException, Query
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
+from kvr_rapid_fire.research import run_ema_backtest
 from kvr_rapid_fire.safety import assert_read_only_demo
 from kvr_rapid_fire.scanner import MarketScanner
-from kvr_rapid_fire.research import run_ema_backtest
 
 settings = get_settings()
 configure_logging(settings.log_level)
