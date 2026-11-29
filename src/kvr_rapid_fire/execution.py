@@ -176,6 +176,10 @@ class DemoExecutionEngine:
                     stop_loss=stop,
                     take_profit=target,
                     magic=self.magic,
+                    max_risk=min(
+                        self.risk_per_trade,
+                        self.max_total_open_risk - total_open_risk,
+                    ),
                 )
                 self._last_signal_bar[symbol] = signal_time
                 if not result.get("success"):
