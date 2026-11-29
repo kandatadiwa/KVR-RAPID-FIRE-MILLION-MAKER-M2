@@ -1490,6 +1490,10 @@ def evaluate_predictive_walk_forward(
             "validation_selected_net_mean_return": (
                 float(selected["net_mean_return"]) if selected is not None else None
             ),
+            "validation_selected_trade_count": (
+                int(selected["trade_count"]) if selected is not None else 0
+            ),
+            "test_trades": [],
             "test_trade_count": 0,
             "test_gross_metrics": None,
             "test_net_metrics": None,
@@ -1551,6 +1555,7 @@ def evaluate_predictive_walk_forward(
                 })
 
             fold_result["cost_stress"] = fold_cost_stress
+            fold_result["test_trades"] = base_test_trades
             fold_result["test_trade_count"] = len(base_test_trades)
             if base_test_trades:
                 fold_result["test_gross_metrics"] = fold_gross_metrics
