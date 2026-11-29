@@ -102,7 +102,9 @@ def build_cross_asset_intelligence(
                 "symbol_a": left_symbol,
                 "symbol_b": right_symbol,
                 "aligned_test_timestamps": len(timestamps),
-                "test_return_correlation": round(correlation, 6) if correlation is not None else None,
+                "test_return_correlation": (
+                    round(correlation, 6) if correlation is not None else None
+                ),
                 "redundant_at_threshold": (
                     abs(correlation) >= redundancy_threshold if correlation is not None else None
                 ),
