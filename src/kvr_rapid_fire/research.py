@@ -192,3 +192,83 @@ def audit_ohlc_history(
             "holidays, and broker outages are not inferred."
         ),
     }
+
+
+def walk_forward_splits(
+    records: list[dict[str, Any]],
+    *,
+    initial_train_fraction: float = 0.50,
+    test_fraction: float = 0.10,
+    step_fraction: float = 0.10,
+    embargo_bars: int = 1,
+) -> list[dict[str, list[dict[str, Any]]]]:
+    """Create expanding-window train/test folds in chronological order."""
+    if not 0.0 < initial_train_fraction < 1.0:
+        raise ValueError("initial_train_fraction must be between 0 and 1")
+    if not 0.0 < test_fraction < 1.0 or not 0.0 < step_fraction < 1.0:
+        raise ValueError("test_fraction and step_fraction must be between 0 and 1")
+    if embargo_bars < 0:
+        raise ValueError("embargo_bars cannot be negative")
+
+    validated = chronological_partition(
+        records, train_fraction=0.6, validation_fraction=0.2, embargo_bars=0
+    )
+    ordered = validated["train"] + validated["validation"] + validated["test"]
+    count = len(ordered)
+    initial_train = int(count * initial_train_fraction)
+    test_size = max(1, int(count * test_fraction))
+    step_size = max(1, int(count * step_fraction))
+    folds: list[dict[str, list[dict[str, Any]]]] = []
+    train_end = initial_train
+
+    while train_end + embargo_bars + test_size <= count:
+        test_start = train_end + embargo_bars
+        test_end = test_start + test_size
+        folds.append({
+            "train": ordered[:train_end],
+            "test": ordered[test_start:test_end],
+        })
+        train_end += step_size
+
+    if not folds:
+        raise ValueError("not enough records to create a walk-forward test fold")
+    return folds
+
+
+def evaluate_walk_forward(
+    records: list[dict[str, Any]],
+    *,
+    initial_train_fraction: float = 0.50,
+    test_fraction: float = 0.10,
+    step_fraction: float = 0.10,
+    embargo_bars: int = 1,
+) -> dict[str, Any]:
+    """Evaluate each chronological test fold independently; no fold is pooled into training."""
+    folds = walk_forward_splits(
+        records,
+        initial_train_fraction=initial_train_fraction,
+        test_fraction=test_fraction,
+        step_fraction=step_fraction,
+        embargo_bars=embargo_bars,
+    )
+    results = [
+        {
+            "fold": index + 1,
+            "train_count": len(fold["train"]),
+            "test_count": len(fold["test"]),
+            "test_start": fold["test"][0]["time"],
+            "test_end": fold["test"][-1]["time"],
+            "metrics": summarize_forward_returns(fold["test"]),
+        }
+        for index, fold in enumerate(folds)
+    ]
+    return {
+        "method": "EXPANDING_WINDOW_WALK_FORWARD",
+        "fold_count": len(results),
+        "embargo_bars": embargo_bars,
+        "folds": results,
+        "interpretation": (
+            "Each fold is evaluated on a later, non-training interval. Results are raw "
+            "forward returns and exclude transaction costs and position sizing."
+        ),
+    }

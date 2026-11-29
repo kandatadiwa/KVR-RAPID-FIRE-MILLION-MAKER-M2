@@ -101,3 +101,33 @@ def test_history_audit_counts_duplicates_out_of_order_and_invalid_ohlc():
 def test_history_audit_rejects_non_positive_gap_configuration():
     with pytest.raises(ValueError, match="positive"):
         audit_ohlc_history([], expected_interval_seconds=0)
+
+
+def test_walk_forward_folds_expand_training_and_advance_test_windows():
+    from kvr_rapid_fire.research import walk_forward_splits
+
+    folds = walk_forward_splits(
+        make_records(100), initial_train_fraction=0.5,
+        test_fraction=0.1, step_fraction=0.1, embargo_bars=2,
+    )
+    assert len(folds) == 4
+    assert len(folds[1]["train"]) > len(folds[0]["train"])
+    assert folds[0]["train"][-1]["time"] < folds[0]["test"][0]["time"]
+    assert folds[0]["test"][-1]["time"] < folds[1]["test"][0]["time"]
+
+
+def test_walk_forward_evaluation_reports_individual_test_folds():
+    from kvr_rapid_fire.research import evaluate_walk_forward
+
+    report = evaluate_walk_forward(make_records(100), embargo_bars=1)
+    assert report["method"] == "EXPANDING_WINDOW_WALK_FORWARD"
+    assert report["fold_count"] == len(report["folds"])
+    assert all(fold["metrics"]["sample_count"] == fold["test_count"]
+               for fold in report["folds"])
+
+
+def test_walk_forward_rejects_invalid_test_fraction():
+    from kvr_rapid_fire.research import walk_forward_splits
+
+    with pytest.raises(ValueError, match="test_fraction"):
+        walk_forward_splits(make_records(100), test_fraction=0)
