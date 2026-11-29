@@ -160,3 +160,22 @@ The batch is sequential against the local MT5 adapter to avoid concurrent
 terminal history requests. It is DEMO-only and READ-ONLY; it does not place,
 modify, or close orders. A research candidate is not a live trading signal or
 proof of durable profitability.
+
+
+## M2 cross-asset portfolio intelligence
+
+The full Market Watch predictive batch adds a cross-asset intelligence report.
+Instrument ranking is based only on per-instrument validation threshold results
+(validation net mean return, with validation trade count as a tie-breaker).
+Untouched test-period trades are excluded from ranking and threshold choice.
+
+The redundancy diagnostic is calculated only after each instrument model and
+threshold are frozen. It aligns net test trade returns on exact M1 signal
+timestamps, uses zero when a symbol has no trade at a timestamp, and reports
+pairwise Pearson correlation only when the aligned union reaches the minimum
+observation count. Correlation is descriptive strategy-return overlap; it does
+not establish causality or prove diversification.
+
+The report does not calculate portfolio weights, recommend live allocation,
+or authorize orders. It is research-only and inherits the DEMO-only, READ-ONLY
+contract of `POST /api/research/model-all`.
