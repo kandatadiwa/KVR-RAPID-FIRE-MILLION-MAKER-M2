@@ -140,6 +140,13 @@ type PredictiveWalkForwardBatchReport = {
         selected_confidence_threshold: number | null;
         test_net_metrics: BacktestMetric | null;
       }>;
+      cost_stress: Array<{
+        cost_multiplier: number; effective_total_round_trip_bps: number;
+        total_test_trades: number; qualified_fold_count: number;
+        positive_net_fold_fraction: number | null;
+        pooled_net_test_metrics: BacktestMetric | null;
+        survives_positive_net_mean: boolean;
+      }>;
       interpretation: string;
     };
   }>;
@@ -644,6 +651,12 @@ export default function App() {
             <td>{item.report?.pooled_net_test_metrics ? formatPercent(item.report.pooled_net_test_metrics.compounded_return) : "—"}</td>
           </tr>)}</tbody></table></div>
           <p className="research-disclaimer">{walkForwardReport.interpretation}</p>
+          {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <div key={item.symbol}>
+            <h4>{item.symbol} · Transaction-cost stress</h4>
+            <div className="table-wrap"><table><thead><tr><th>Cost multiplier</th><th>Total round-trip bps</th><th>Held-out trades</th><th>Qualified folds</th><th>Positive folds</th><th>Pooled net mean</th><th>Pooled compounded</th><th>Positive net mean?</th></tr></thead>
+              <tbody>{item.report!.cost_stress.map(scenario => <tr key={scenario.cost_multiplier}><td>{scenario.cost_multiplier.toFixed(1)}×</td><td>{scenario.effective_total_round_trip_bps.toFixed(2)}</td><td>{scenario.total_test_trades}</td><td>{scenario.qualified_fold_count}</td><td>{scenario.positive_net_fold_fraction == null ? "—" : formatPercent(scenario.positive_net_fold_fraction)}</td><td>{scenario.pooled_net_test_metrics ? formatPercent(scenario.pooled_net_test_metrics.mean_forward_return) : "—"}</td><td>{scenario.pooled_net_test_metrics ? formatPercent(scenario.pooled_net_test_metrics.compounded_return) : "—"}</td><td>{scenario.pooled_net_test_metrics == null ? "—" : scenario.survives_positive_net_mean ? "Yes" : "No"}</td></tr>)}</tbody>
+            </table></div>
+          </div>)}
           {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <div key={item.symbol}>
             <h4>{item.symbol} · Fold diagnostics</h4>
             <div className="table-wrap"><table><thead><tr><th>Fold</th><th>Status</th><th>Selected threshold</th><th>Test trades</th><th>Net mean</th><th>Net drawdown</th></tr></thead>
