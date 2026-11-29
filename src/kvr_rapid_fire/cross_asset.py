@@ -209,7 +209,7 @@ def _portfolio_test(
             if str(item.get("symbol", "")) not in included_symbols
         ],
         "per_symbol_sleeve_allocation": sleeve_allocation,
-        "cash_reserved_for_skipped_or_failed_symbols": (
+        "cash_reserved_for_excluded_symbols": (
             sleeve_allocation * max(0, universe_count - len(included_symbols))
         ),
         "per_symbol_trade_counts": symbol_trade_counts,
@@ -402,7 +402,7 @@ def build_cross_asset_intelligence(
             "Untouched test returns are excluded from ranking and threshold selection.",
             "Portfolio accounting uses only frozen test trades in the common test window.",
             "The $100 equal-sleeve model is unlevered and does not simulate margin or stop risk.",
-            "No portfolio weights, orders, or live allocation are generated.",
+            "No recommended portfolio weights, orders, or live allocation are generated.",
             "A research candidate is not evidence of durable profitability.",
         ],
     }
