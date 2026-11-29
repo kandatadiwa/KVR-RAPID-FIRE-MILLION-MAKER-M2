@@ -543,6 +543,20 @@ def test_predictive_walk_forward_all_runs_visible_demo_universe(monkeypatch):
     )
     assert walk_forward["fold_count"] >= 1
     assert walk_forward["test_folds_non_overlapping"] is True
+    portfolio = body["walk_forward_portfolio"]
+    assert portfolio["universe_count"] == 2
+    assert portfolio["virtual_capital_per_fold"] == 100.0
+    assert portfolio["status"] in {
+        "COMPLETED",
+        "NO_COMPLETED_PORTFOLIO_FOLDS",
+        "OVERLAPPING_COMMON_TEST_FOLDS",
+    }
+    assert all(
+        "test_trades" not in fold
+        for item in body["results"]
+        if item["status"] == "COMPLETED"
+        for fold in item["report"]["folds"]
+    )
     assert by_symbol["EURUSD"]["status"] == "SKIPPED"
 
 
