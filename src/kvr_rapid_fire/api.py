@@ -16,8 +16,8 @@ from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import (
     audit_ohlc_history,
     build_causal_feature_dataset,
-    evaluate_predictive_model,
     evaluate_ema_parameter_stability,
+    evaluate_predictive_model,
     evaluate_walk_forward,
     run_ema_backtest,
     summarize_directional_trade_metrics,
