@@ -43,6 +43,19 @@ class DemoExecutionEngine:
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
         positions = self.adapter.positions()
+        pending_orders = self.adapter.pending_orders()
+        if pending_orders:
+            return {
+                "mode": "DEMO_AUTO",
+                "submitted": 0,
+                "blocked": [{
+                    "symbol": "ACCOUNT",
+                    "reason": "PENDING_ORDERS_PRESENT_UNASSESSED",
+                }],
+                "open_positions": len(positions),
+                "pending_orders": len(pending_orders),
+                "open_risk": None,
+            }
         open_risks: list[float] = []
         for position in positions:
             risk = self._position_risk(position)
