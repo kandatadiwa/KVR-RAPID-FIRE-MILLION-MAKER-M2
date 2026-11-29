@@ -444,7 +444,8 @@ async def research_validate_all(
             }
             if not history_window["request_fulfilled"]:
                 validation["warnings"].append(
-                    "MT5 returned fewer M1 bars than requested; increase terminal Max bars in chart or load more history."
+                    "MT5 returned fewer M1 bars than requested; increase terminal Max bars "
+                    "in chart or load more history."
                 )
             try:
                 validation["parameter_stability"] = await asyncio.to_thread(
