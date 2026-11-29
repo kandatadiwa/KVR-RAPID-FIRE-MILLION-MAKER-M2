@@ -677,7 +677,7 @@ export default function App() {
                 <td>{row.qualified_fold_count}</td>
                 <td>{row.positive_net_fold_fraction == null ? "—" : formatPercent(row.positive_net_fold_fraction)}</td>
                 <td>{stress?.pooled_net_mean_return == null ? "—" : formatPercent(stress.pooled_net_mean_return)}</td>
-                <td>{row.robustness_tier.replaceAll("_", " ")}</td>
+                <td>{row.robustness_tier.replace(/_/g, " ")}</td>
               </tr>;
             })}</tbody></table></div>
             <p className="research-disclaimer">{walkForwardReport.cross_asset_robustness.guardrails.join(" ")}</p>
