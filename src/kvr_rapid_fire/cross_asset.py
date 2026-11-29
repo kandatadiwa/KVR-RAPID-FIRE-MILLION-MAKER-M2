@@ -410,3 +410,274 @@ def build_cross_asset_intelligence(
             "A research candidate is not evidence of durable profitability.",
         ],
     }
+
+
+def build_walk_forward_portfolio(
+    results: list[dict[str, Any]],
+    *,
+    universe_count: int,
+    virtual_capital: float = 100.0,
+) -> dict[str, Any]:
+    """Replay each synchronized predictive walk-forward fold as a separate portfolio.
+
+    Every fold resets to the same virtual capital and uses fixed equal per-symbol
+    sleeves across the visible universe. The common calendar intersection is
+    calculated separately for each fold; trades must be fully contained inside
+    that intersection. Fold returns are summarized, not compounded across folds.
+    """
+    if (
+        not isinstance(universe_count, int)
+        or isinstance(universe_count, bool)
+        or universe_count < 0
+    ):
+        raise ValueError("universe_count must be a non-negative integer")
+    if (
+        not isinstance(virtual_capital, (int, float))
+        or isinstance(virtual_capital, bool)
+        or not isfinite(virtual_capital)
+        or virtual_capital <= 0
+    ):
+        raise ValueError("virtual_capital must be finite and positive")
+    if universe_count == 0:
+        return {
+            "status": "EMPTY_UNIVERSE",
+            "virtual_capital_per_fold": virtual_capital,
+            "universe_count": 0,
+            "folds": [],
+            "interpretation": "Market Watch returned no instruments.",
+        }
+
+    folds_by_number: dict[int, list[tuple[str, dict[str, Any]]]] = {}
+    for item in results:
+        if item.get("status") != "COMPLETED":
+            continue
+        symbol = str(item.get("symbol", "")).strip()
+        report = item.get("report")
+        if not symbol or not isinstance(report, dict):
+            continue
+        folds = report.get("folds", [])
+        if not isinstance(folds, list):
+            continue
+        for fold in folds:
+            if not isinstance(fold, dict):
+                continue
+            try:
+                fold_number = int(fold["fold"])
+                start = int(fold["test_start_time"])
+                end = int(fold["test_end_time"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if fold_number > 0 and 0 < start < end:
+                folds_by_number.setdefault(fold_number, []).append((symbol, fold))
+
+    if not folds_by_number:
+        return {
+            "status": "INSUFFICIENT_WALK_FORWARD_FOLDS",
+            "virtual_capital_per_fold": virtual_capital,
+            "universe_count": universe_count,
+            "folds": [],
+            "interpretation": "No completed instrument supplied a valid held-out fold window.",
+        }
+
+    sleeve_allocation = virtual_capital / universe_count
+    portfolio_folds: list[dict[str, Any]] = []
+    for fold_number in sorted(folds_by_number):
+        symbol_folds = folds_by_number[fold_number]
+        symbols = [symbol for symbol, _ in symbol_folds]
+        if len(set(symbols)) != len(symbols):
+            raise ValueError("duplicate symbols found in a walk-forward fold")
+        if len(symbols) > universe_count:
+            raise ValueError("fold symbol count cannot exceed the visible universe")
+
+        windows = [
+            (int(fold["test_start_time"]), int(fold["test_end_time"]))
+            for _, fold in symbol_folds
+        ]
+        common_start = max(start for start, _ in windows)
+        common_end = min(end for _, end in windows)
+        if common_start >= common_end:
+            portfolio_folds.append({
+                "fold": fold_number,
+                "status": "NO_COMMON_TEST_WINDOW",
+                "included_symbols": symbols,
+                "trade_count": 0,
+                "instrument_windows": {
+                    symbol: {
+                        "start": int(fold["test_start_time"]),
+                        "end": int(fold["test_end_time"]),
+                    }
+                    for symbol, fold in symbol_folds
+                },
+            })
+            continue
+
+        sleeves = {symbol: sleeve_allocation for symbol in symbols}
+        trades_by_exit: dict[int, list[tuple[str, dict[str, Any]]]] = {}
+        included_trades: list[tuple[str, dict[str, Any]]] = []
+        excluded_outside_window = 0
+        invalid_returns: list[dict[str, Any]] = []
+        for symbol, fold in symbol_folds:
+            trades = fold.get("test_trades", [])
+            if not isinstance(trades, list):
+                continue
+            for trade in trades:
+                try:
+                    entry = int(trade["time"])
+                    exit_time = int(trade["label_end_time"])
+                    net_return = float(trade["net_forward_return"])
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+                if entry < common_start or exit_time > common_end:
+                    excluded_outside_window += 1
+                    continue
+                if entry <= 0 or exit_time <= entry or not isfinite(net_return):
+                    continue
+                if net_return <= -1.0:
+                    invalid_returns.append({
+                        "symbol": symbol,
+                        "entry_time": entry,
+                        "exit_time": exit_time,
+                        "net_forward_return": net_return,
+                    })
+                    continue
+                normalized = {
+                    **trade,
+                    "time": entry,
+                    "label_end_time": exit_time,
+                    "net_forward_return": net_return,
+                }
+                trades_by_exit.setdefault(exit_time, []).append((symbol, normalized))
+                included_trades.append((symbol, normalized))
+
+        if invalid_returns:
+            portfolio_folds.append({
+                "fold": fold_number,
+                "status": "INVALID_UNLEVERED_RETURN",
+                "common_test_start": common_start,
+                "common_test_end": common_end,
+                "invalid_returns": invalid_returns,
+                "trade_count": len(included_trades),
+            })
+            continue
+
+        equity = virtual_capital
+        peak = equity
+        max_drawdown = 0.0
+        equity_curve = [{"time": common_start, "equity": equity}]
+        gross_profit = 0.0
+        gross_loss = 0.0
+        wins = 0
+        trade_counts = {symbol: 0 for symbol in symbols}
+        idle_cash = virtual_capital - sleeve_allocation * len(symbols)
+        for exit_time in sorted(trades_by_exit):
+            for symbol, trade in trades_by_exit[exit_time]:
+                pnl = sleeves[symbol] * float(trade["net_forward_return"])
+                sleeves[symbol] += pnl
+                if pnl > 0:
+                    gross_profit += pnl
+                    wins += 1
+                elif pnl < 0:
+                    gross_loss += abs(pnl)
+                trade_counts[symbol] += 1
+            equity = idle_cash + sum(sleeves.values())
+            peak = max(peak, equity)
+            if peak > 0:
+                max_drawdown = max(max_drawdown, (peak - equity) / peak)
+            equity_curve.append({"time": exit_time, "equity": equity})
+
+        final_equity = equity
+        portfolio_folds.append({
+            "fold": fold_number,
+            "status": "COMPLETED" if included_trades else "NO_TEST_TRADES",
+            "initial_virtual_capital": virtual_capital,
+            "final_virtual_equity": final_equity,
+            "net_profit": final_equity - virtual_capital,
+            "net_return": final_equity / virtual_capital - 1.0,
+            "max_drawdown": max_drawdown,
+            "trade_count": len(included_trades),
+            "win_rate": wins / len(included_trades) if included_trades else None,
+            "profit_factor": gross_profit / gross_loss if gross_loss > 0 else None,
+            "max_simultaneous_open_positions": _max_concurrent_positions(included_trades),
+            "included_symbols": symbols,
+            "excluded_symbols": [
+                str(item.get("symbol", ""))
+                for item in results
+                if str(item.get("symbol", "")) not in symbols
+            ],
+            "per_symbol_sleeve_allocation": sleeve_allocation,
+            "cash_reserved_for_excluded_symbols": idle_cash,
+            "per_symbol_trade_counts": trade_counts,
+            "common_test_start": common_start,
+            "common_test_end": common_end,
+            "trades_excluded_outside_common_window": excluded_outside_window,
+            "equity_curve": equity_curve,
+        })
+
+    valid_windows = [
+        (int(fold["common_test_start"]), int(fold["common_test_end"]))
+        for fold in portfolio_folds
+        if fold.get("status") in {"COMPLETED", "NO_TEST_TRADES"}
+        and "common_test_start" in fold
+        and "common_test_end" in fold
+    ]
+    ordered_windows = sorted(valid_windows)
+    if any(
+        current_start <= previous_end
+        for (_, previous_end), (current_start, _) in zip(
+            ordered_windows, ordered_windows[1:], strict=False
+        )
+    ):
+        return {
+            "status": "OVERLAPPING_COMMON_TEST_FOLDS",
+            "virtual_capital_per_fold": virtual_capital,
+            "universe_count": universe_count,
+            "folds": portfolio_folds,
+            "interpretation": (
+                "The common calendar windows overlap across fold indices. Fold-level "
+                "results are retained, but aggregate consistency metrics are withheld."
+            ),
+        }
+
+    completed_folds = [
+        fold for fold in portfolio_folds
+        if fold.get("status") == "COMPLETED" and fold.get("trade_count", 0) > 0
+    ]
+    positive_folds = sum(float(fold["net_return"]) > 0 for fold in completed_folds)
+    return {
+        "status": "COMPLETED" if completed_folds else "NO_COMPLETED_PORTFOLIO_FOLDS",
+        "accounting_model": "RESET_100_EQUAL_PER_SYMBOL_SLEEVES_PER_FOLD",
+        "virtual_capital_per_fold": virtual_capital,
+        "universe_count": universe_count,
+        "fold_count": len(portfolio_folds),
+        "completed_fold_count": len(completed_folds),
+        "positive_net_fold_count": positive_folds,
+        "positive_net_fold_fraction": (
+            positive_folds / len(completed_folds) if completed_folds else None
+        ),
+        "mean_fold_net_return": (
+            fmean(float(fold["net_return"]) for fold in completed_folds)
+            if completed_folds else None
+        ),
+        "worst_fold_net_return": (
+            min(float(fold["net_return"]) for fold in completed_folds)
+            if completed_folds else None
+        ),
+        "mean_fold_max_drawdown": (
+            fmean(float(fold["max_drawdown"]) for fold in completed_folds)
+            if completed_folds else None
+        ),
+        "maximum_fold_drawdown": (
+            max(float(fold["max_drawdown"]) for fold in completed_folds)
+            if completed_folds else None
+        ),
+        "total_test_trades": sum(int(fold["trade_count"]) for fold in completed_folds),
+        "folds": portfolio_folds,
+        "interpretation": (
+            "Each synchronized fold is a separate $100 unlevered equal-sleeve replay; "
+            "capital resets between folds and fold returns are summarized rather than "
+            "compounded. Every sleeve is sized from the full visible Market Watch "
+            "universe, so skipped, failed, or unavailable symbols remain in cash. "
+            "This does not simulate MT5 margin, stop-risk, contract sizing, fills, or "
+            "financing and does not authorize live allocation or execution."
+        ),
+    }
