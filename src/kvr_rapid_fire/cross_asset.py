@@ -410,3 +410,292 @@ def build_cross_asset_intelligence(
             "A research candidate is not evidence of durable profitability.",
         ],
     }
+
+
+def build_walk_forward_portfolio_intelligence(
+    results: list[dict[str, Any]],
+    *,
+    universe_count: int,
+    virtual_capital: float = 100.0,
+    redundancy_threshold: float = 0.80,
+    min_correlation_observations: int = 20,
+) -> dict[str, Any]:
+    """Rank on validation folds and replay only synchronized held-out WF trades."""
+    if not 0.0 < redundancy_threshold <= 1.0:
+        raise ValueError("redundancy_threshold must be in (0, 1]")
+    if min_correlation_observations < 3:
+        raise ValueError("min_correlation_observations must be at least 3")
+    if (
+        not isinstance(virtual_capital, (int, float))
+        or isinstance(virtual_capital, bool)
+        or not isfinite(virtual_capital)
+        or virtual_capital <= 0
+    ):
+        raise ValueError("virtual_capital must be finite and positive")
+    if not isinstance(universe_count, int) or isinstance(universe_count, bool) or universe_count < 0:
+        raise ValueError("universe_count must be a non-negative integer")
+
+    completed: list[tuple[str, list[dict[str, Any]]]] = []
+    seen: set[str] = set()
+    ranking: list[dict[str, Any]] = []
+    windows: dict[str, tuple[int, int]] = {}
+    symbol_test_returns: dict[str, dict[int, float]] = {}
+    test_diagnostics: list[dict[str, Any]] = []
+
+    for item in results:
+        if item.get("status") != "COMPLETED":
+            continue
+        symbol = str(item.get("symbol", "")).strip()
+        report = item.get("report")
+        if not symbol or not isinstance(report, dict):
+            continue
+        if symbol in seen:
+            raise ValueError("duplicate completed symbols are not allowed")
+        seen.add(symbol)
+        folds = report.get("folds", [])
+        if not isinstance(folds, list):
+            continue
+        completed.append((symbol, folds))
+
+        valid_windows = [
+            (int(fold["test_start_time"]), int(fold["test_end_time"]))
+            for fold in folds
+            if isinstance(fold, dict)
+            and isinstance(fold.get("test_start_time"), int)
+            and isinstance(fold.get("test_end_time"), int)
+            and fold["test_start_time"] > 0
+            and fold["test_end_time"] > fold["test_start_time"]
+        ]
+        if valid_windows:
+            windows[symbol] = (
+                min(start for start, _ in valid_windows),
+                max(end for _, end in valid_windows),
+            )
+
+        validation = [
+            fold for fold in folds
+            if isinstance(fold, dict)
+            and isinstance(fold.get("validation_selected_net_mean_return"), (int, float))
+            and isinstance(fold.get("validation_selected_trade_count"), int)
+            and fold["validation_selected_trade_count"] > 0
+            and fold.get("selected_confidence_threshold") is not None
+        ]
+        if validation:
+            values = [float(fold["validation_selected_net_mean_return"]) for fold in validation]
+            positive = sum(value > 0 for value in values)
+            ordered = sorted(values)
+            ranking.append({
+                "symbol": symbol,
+                "validation_fold_count": len(validation),
+                "validation_total_trades": sum(
+                    int(fold["validation_selected_trade_count"]) for fold in validation
+                ),
+                "mean_validation_net_return": fmean(values),
+                "median_validation_net_return": ordered[len(ordered) // 2],
+                "positive_validation_fold_fraction": positive / len(values),
+                "ranking_basis": "AGGREGATED_VALIDATION_FOLDS_ONLY",
+            })
+
+    if len(completed) > universe_count:
+        raise ValueError("completed symbol count cannot exceed visible universe count")
+    ranking.sort(
+        key=lambda row: (
+            row["mean_validation_net_return"],
+            row["positive_validation_fold_fraction"],
+            row["validation_total_trades"],
+        ),
+        reverse=True,
+    )
+
+    common_start: int | None = None
+    common_end: int | None = None
+    if completed and len(windows) == len(completed):
+        common_start = max(window[0] for window in windows.values())
+        common_end = min(window[1] for window in windows.values())
+        if common_start >= common_end:
+            common_start = common_end = None
+
+    trades: list[tuple[str, dict[str, Any]]] = []
+    invalid_returns: list[dict[str, Any]] = []
+    excluded_outside_window = 0
+    for symbol, folds in completed:
+        returns: dict[int, float] = {}
+        symbol_trades = 0
+        positive_folds = 0
+        qualified_folds = 0
+        for fold in folds:
+            if not isinstance(fold, dict):
+                continue
+            metrics = fold.get("test_net_metrics")
+            if (
+                isinstance(metrics, dict)
+                and isinstance(metrics.get("mean_forward_return"), (int, float))
+                and int(fold.get("test_trade_count", 0)) > 0
+            ):
+                qualified_folds += 1
+                positive_folds += float(metrics["mean_forward_return"]) > 0
+            fold_trades = fold.get("test_trades", [])
+            if not isinstance(fold_trades, list):
+                continue
+            for trade in fold_trades:
+                try:
+                    entry = int(trade["time"])
+                    exit_time = int(trade["label_end_time"])
+                    value = float(trade["net_forward_return"])
+                except (KeyError, TypeError, ValueError, OverflowError):
+                    continue
+                if (
+                    common_start is None or common_end is None
+                    or entry < common_start or exit_time > common_end
+                ):
+                    excluded_outside_window += 1
+                    continue
+                if entry <= 0 or exit_time <= entry or not isfinite(value):
+                    continue
+                if value <= -1.0:
+                    invalid_returns.append({
+                        "symbol": symbol, "entry_time": entry,
+                        "exit_time": exit_time, "net_forward_return": value,
+                    })
+                    continue
+                frozen = {**trade, "time": entry, "label_end_time": exit_time, "net_forward_return": value}
+                trades.append((symbol, frozen))
+                returns[entry] = value
+                symbol_trades += 1
+        if returns:
+            symbol_test_returns[symbol] = returns
+        test_diagnostics.append({
+            "symbol": symbol,
+            "held_out_trade_count": symbol_trades,
+            "qualified_test_fold_count": qualified_folds,
+            "positive_test_fold_fraction": (
+                positive_folds / qualified_folds if qualified_folds else None
+            ),
+            "measurement": "HELD_OUT_TEST_ONLY_NOT_USED_FOR_RANKING",
+        })
+
+    if common_start is None or common_end is None:
+        portfolio: dict[str, Any] = {
+            "status": "NO_COMMON_WALK_FORWARD_WINDOW",
+            "initial_virtual_capital": virtual_capital,
+            "universe_count": universe_count,
+            "trade_count": 0,
+            "included_symbols": [],
+            "interpretation": "Completed instruments do not share a common calendar interval across their held-out walk-forward folds.",
+        }
+    elif invalid_returns:
+        portfolio = {
+            "status": "INVALID_UNLEVERED_RETURN",
+            "initial_virtual_capital": virtual_capital,
+            "universe_count": universe_count,
+            "common_test_start": common_start,
+            "common_test_end": common_end,
+            "invalid_returns": invalid_returns,
+            "trade_count": len(trades),
+            "interpretation": "A held-out net return at or below -100% is incompatible with fixed unlevered sleeves.",
+        }
+    else:
+        allocation = virtual_capital / universe_count if universe_count else 0.0
+        sleeves = {symbol: allocation for symbol, _ in completed}
+        events: dict[int, list[tuple[str, dict[str, Any]]]] = {}
+        for symbol, trade in trades:
+            events.setdefault(int(trade["label_end_time"]), []).append((symbol, trade))
+        equity = virtual_capital
+        peak = equity
+        drawdown = 0.0
+        curve = [{"time": common_start, "equity": equity}]
+        profit = loss = 0.0
+        wins = 0
+        for exit_time in sorted(events):
+            for symbol, trade in events[exit_time]:
+                pnl = sleeves[symbol] * float(trade["net_forward_return"])
+                sleeves[symbol] += pnl
+                if pnl > 0:
+                    profit += pnl
+                    wins += 1
+                elif pnl < 0:
+                    loss += abs(pnl)
+            idle_cash = allocation * max(0, universe_count - len(completed))
+            equity = idle_cash + sum(sleeves.values())
+            peak = max(peak, equity)
+            if peak > 0:
+                drawdown = max(drawdown, (peak - equity) / peak)
+            curve.append({"time": exit_time, "equity": equity})
+        portfolio = {
+            "status": "COMPLETED" if trades else "NO_TEST_TRADES",
+            "accounting_model": "FIXED_EQUAL_PER_SYMBOL_SLEEVES_COMPOUNDED_PER_SYMBOL",
+            "initial_virtual_capital": virtual_capital,
+            "final_virtual_equity": equity,
+            "net_profit": equity - virtual_capital,
+            "net_return": equity / virtual_capital - 1.0,
+            "max_drawdown": drawdown,
+            "trade_count": len(trades),
+            "win_rate": wins / len(trades) if trades else None,
+            "profit_factor": profit / loss if loss > 0 else None,
+            "max_simultaneous_open_positions": _max_concurrent_positions(trades),
+            "universe_count": universe_count,
+            "included_symbols": [symbol for symbol, _ in completed],
+            "excluded_symbols": [
+                str(item.get("symbol", "")) for item in results
+                if str(item.get("symbol", "")) not in {symbol for symbol, _ in completed}
+            ],
+            "per_symbol_sleeve_allocation": allocation,
+            "cash_reserved_for_excluded_symbols": allocation * max(0, universe_count - len(completed)),
+            "common_test_start": common_start,
+            "common_test_end": common_end,
+            "trades_excluded_outside_common_window": excluded_outside_window,
+            "equity_curve": curve,
+            "interpretation": (
+                "Synchronized held-out walk-forward trades compound within fixed equal "
+                "per-symbol sleeves allocated across the full visible universe. "
+                "Skipped/failed instruments remain in cash. This is not MT5 margin, "
+                "stop-risk, financing, fill, or execution simulation."
+            ),
+        }
+
+    pairs: list[dict[str, Any]] = []
+    symbols = sorted(symbol_test_returns)
+    for index, left_symbol in enumerate(symbols):
+        for right_symbol in symbols[index + 1:]:
+            left, right = symbol_test_returns[left_symbol], symbol_test_returns[right_symbol]
+            timestamps = sorted(set(left) | set(right))
+            correlation = (
+                _pearson(
+                    [left.get(timestamp, 0.0) for timestamp in timestamps],
+                    [right.get(timestamp, 0.0) for timestamp in timestamps],
+                )
+                if len(timestamps) >= min_correlation_observations else None
+            )
+            pairs.append({
+                "symbol_a": left_symbol,
+                "symbol_b": right_symbol,
+                "aligned_test_timestamps": len(timestamps),
+                "test_return_correlation": round(correlation, 6) if correlation is not None else None,
+                "redundant_at_threshold": abs(correlation) >= redundancy_threshold if correlation is not None else None,
+                "measurement": "WALK_FORWARD_HELD_OUT_TEST_ENTRY_TIMESTAMPS_ZERO_FILLED",
+            })
+
+    return {
+        "method": "WALK_FORWARD_VALIDATION_RANKING_SYNCHRONIZED_HELD_OUT_PORTFOLIO",
+        "ranking": ranking,
+        "ranking_count": len(ranking),
+        "held_out_test_diagnostics": test_diagnostics,
+        "portfolio_test": portfolio,
+        "test_period_redundancy": {
+            "threshold": redundancy_threshold,
+            "minimum_aligned_timestamps": min_correlation_observations,
+            "pairs": pairs,
+            "interpretation": "Pairwise correlations use exact held-out trade-entry timestamps with no-trade timestamps zero-filled; descriptive redundancy, not causality.",
+        },
+        "portfolio_status": "RESEARCH_ONLY_NOT_EXECUTION_AUTHORIZED",
+        "guardrails": [
+            "Instrument ranking aggregates validation-fold results only.",
+            "Held-out test outcomes never select thresholds or affect ranking.",
+            "Portfolio replay uses only frozen trades from non-overlapping held-out folds.",
+            "Capital is split equally across the full visible Market Watch universe.",
+            "Skipped and failed symbols remain in cash.",
+            "The unlevered sleeve model does not simulate broker margin or stop risk.",
+            "No portfolio weights, orders, or live allocation are generated.",
+            "Historical performance is not proof of durable profitability.",
+        ],
+    }
