@@ -20,19 +20,276 @@ def _pearson(left: list[float], right: list[float]) -> float | None:
     return covariance / sqrt(left_ss * right_ss)
 
 
+def _valid_test_window(report: dict[str, Any]) -> tuple[int, int] | None:
+    split = report.get("split", {})
+    if not isinstance(split, dict):
+        return None
+    try:
+        start = int(split["test_start_time"])
+        end = int(split["test_end_time"])
+    except (KeyError, TypeError, ValueError, OverflowError):
+        return None
+    return (start, end) if 0 < start < end else None
+
+
+def _portfolio_test(
+    results: list[dict[str, Any]],
+    *,
+    universe_count: int,
+    virtual_capital: float,
+) -> dict[str, Any]:
+    """Replay frozen per-symbol test trades using fixed equal asset sleeves.
+
+    Capital is divided across the entire visible Market Watch universe, not just
+    successful models. Failed/skipped symbols therefore remain in cash. Each
+    symbol has one fixed sleeve; its non-overlapping trades compound only that
+    sleeve. Test windows are intersected before any trade is included.
+    """
+    completed: list[tuple[str, dict[str, Any], tuple[int, int]]] = []
+    for item in results:
+        if item.get("status") != "COMPLETED":
+            continue
+        symbol = str(item.get("symbol", "")).strip()
+        report = item.get("report")
+        if not symbol or not isinstance(report, dict):
+            continue
+        window = _valid_test_window(report)
+        if window is not None:
+            completed.append((symbol, report, window))
+
+    if universe_count == 0:
+        return {
+            "status": "EMPTY_UNIVERSE",
+            "initial_virtual_capital": virtual_capital,
+            "universe_count": 0,
+            "included_symbols": [],
+            "trade_count": 0,
+            "interpretation": "Market Watch returned no instruments.",
+        }
+    if len(completed) > universe_count:
+        raise ValueError("completed symbol count cannot exceed the visible universe count")
+    if len({symbol for symbol, _, _ in completed}) != len(completed):
+        raise ValueError("duplicate completed symbols are not allowed")
+    if not completed:
+        return {
+            "status": "INSUFFICIENT_COMMON_TEST_WINDOW",
+            "initial_virtual_capital": virtual_capital,
+            "universe_count": universe_count,
+            "included_symbols": [],
+            "excluded_symbols": [
+                str(item.get("symbol", "")) for item in results
+            ],
+            "trade_count": 0,
+            "interpretation": "No completed instrument has a valid held-out test window.",
+        }
+
+    common_start = max(window[0] for _, _, window in completed)
+    common_end = min(window[1] for _, _, window in completed)
+    if common_start >= common_end:
+        return {
+            "status": "NO_OVERLAPPING_TEST_WINDOW",
+            "initial_virtual_capital": virtual_capital,
+            "universe_count": universe_count,
+            "instrument_test_windows": {
+                symbol: {"start": window[0], "end": window[1]}
+                for symbol, _, window in completed
+            },
+            "included_symbols": [],
+            "trade_count": 0,
+            "interpretation": (
+                "Per-instrument test partitions do not overlap in calendar time; "
+                "a synchronized portfolio result cannot be computed."
+            ),
+        }
+
+    sleeve_allocation = virtual_capital / universe_count
+    sleeves = {symbol: sleeve_allocation for symbol, _, _ in completed}
+    included_symbols = [symbol for symbol, _, _ in completed]
+    trades_by_exit: dict[int, list[tuple[str, dict[str, Any]]]] = {}
+    all_trades: list[tuple[str, dict[str, Any]]] = []
+    excluded_outside_window = 0
+    invalid_returns: list[dict[str, Any]] = []
+
+    for symbol, report, _ in completed:
+        test = report.get("test", {})
+        trades = test.get("trades", []) if isinstance(test, dict) else []
+        for trade in trades:
+            try:
+                entry = int(trade["time"])
+                exit_time = int(trade["label_end_time"])
+                net_return = float(trade["net_forward_return"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if entry < common_start or exit_time > common_end:
+                excluded_outside_window += 1
+                continue
+            if entry <= 0 or exit_time <= entry or not isfinite(net_return):
+                continue
+            if net_return <= -1.0:
+                invalid_returns.append({
+                    "symbol": symbol,
+                    "entry_time": entry,
+                    "exit_time": exit_time,
+                    "net_forward_return": net_return,
+                })
+                continue
+            normalized = {
+                **trade,
+                "time": entry,
+                "label_end_time": exit_time,
+                "net_forward_return": net_return,
+            }
+            trades_by_exit.setdefault(exit_time, []).append((symbol, normalized))
+            all_trades.append((symbol, normalized))
+
+    if invalid_returns:
+        return {
+            "status": "INVALID_UNLEVERED_RETURN",
+            "initial_virtual_capital": virtual_capital,
+            "universe_count": universe_count,
+            "common_test_start": common_start,
+            "common_test_end": common_end,
+            "invalid_returns": invalid_returns,
+            "trade_count": len(all_trades),
+            "interpretation": (
+                "At least one net trade return is at or below -100%, which is "
+                "incompatible with this unlevered fixed-sleeve accounting model. "
+                "No portfolio equity result is reported."
+            ),
+        }
+
+    equity = virtual_capital
+    peak = equity
+    max_drawdown = 0.0
+    equity_curve = [{"time": common_start, "equity": equity}]
+    gross_profit_dollars = 0.0
+    gross_loss_dollars = 0.0
+    winning_trades = 0
+    symbol_trade_counts: dict[str, int] = {symbol: 0 for symbol in included_symbols}
+
+    for exit_time in sorted(trades_by_exit):
+        for symbol, trade in trades_by_exit[exit_time]:
+            before = sleeves[symbol]
+            pnl = before * float(trade["net_forward_return"])
+            sleeves[symbol] = before + pnl
+            if pnl > 0:
+                gross_profit_dollars += pnl
+                winning_trades += 1
+            elif pnl < 0:
+                gross_loss_dollars += abs(pnl)
+            symbol_trade_counts[symbol] += 1
+        idle_cash = virtual_capital - sleeve_allocation * len(included_symbols)
+        equity = idle_cash + sum(sleeves.values())
+        peak = max(peak, equity)
+        if peak > 0:
+            max_drawdown = max(max_drawdown, (peak - equity) / peak)
+        equity_curve.append({"time": exit_time, "equity": equity})
+
+    final_equity = equity
+    return {
+        "status": "COMPLETED" if all_trades else "NO_TEST_TRADES",
+        "accounting_model": "FIXED_EQUAL_PER_SYMBOL_SLEEVES_COMPOUNDED_PER_SYMBOL",
+        "initial_virtual_capital": virtual_capital,
+        "final_virtual_equity": final_equity,
+        "net_profit": final_equity - virtual_capital,
+        "net_return": final_equity / virtual_capital - 1.0,
+        "max_drawdown": max_drawdown,
+        "trade_count": len(all_trades),
+        "win_rate": winning_trades / len(all_trades) if all_trades else None,
+        "profit_factor": (
+            gross_profit_dollars / gross_loss_dollars
+            if gross_loss_dollars > 0 else None
+        ),
+        "max_simultaneous_open_positions": _max_concurrent_positions(all_trades),
+        "universe_count": universe_count,
+        "included_symbols": included_symbols,
+        "excluded_symbols": [
+            str(item.get("symbol", ""))
+            for item in results
+            if str(item.get("symbol", "")) not in included_symbols
+        ],
+        "per_symbol_sleeve_allocation": sleeve_allocation,
+        "cash_reserved_for_excluded_symbols": (
+            sleeve_allocation * max(0, universe_count - len(included_symbols))
+        ),
+        "per_symbol_trade_counts": symbol_trade_counts,
+        "common_test_start": common_start,
+        "common_test_end": common_end,
+        "trades_excluded_outside_common_window": excluded_outside_window,
+        "equity_curve": equity_curve,
+        "interpretation": (
+            "The virtual allocation is split equally across every visible Market Watch "
+            "symbol; skipped/failed symbols remain in cash. Each included symbol's "
+            "non-overlapping net test trades compound only its fixed sleeve. This is "
+            "an unlevered research accounting model, not MT5 margin, stop-risk, fill, "
+            "financing, or execution simulation."
+        ),
+    }
+
+
+def _max_concurrent_positions(
+    trades: list[tuple[str, dict[str, Any]]],
+) -> int:
+    events: list[tuple[int, int]] = []
+    for _, trade in trades:
+        events.append((int(trade["time"]), 1))
+        events.append((int(trade["label_end_time"]), -1))
+    # Close intervals before opening new ones at the same timestamp.
+    events.sort(key=lambda event: (event[0], event[1]))
+    active = 0
+    maximum = 0
+    for _, change in events:
+        active += change
+        maximum = max(maximum, active)
+    return maximum
+
+
 def build_cross_asset_intelligence(
     results: list[dict[str, Any]],
     *,
+    universe_count: int | None = None,
+    virtual_capital: float = 100.0,
     redundancy_threshold: float = 0.80,
     min_correlation_observations: int = 20,
 ) -> dict[str, Any]:
-    """Rank from validation evidence; use frozen test trades only for redundancy."""
+    """Rank from validation evidence; test data only measures portfolio and redundancy."""
     if not 0.0 < redundancy_threshold <= 1.0:
         raise ValueError("redundancy_threshold must be in (0, 1]")
     if min_correlation_observations < 3:
         raise ValueError("min_correlation_observations must be at least 3")
+    if (
+        not isinstance(virtual_capital, (int, float))
+        or isinstance(virtual_capital, bool)
+        or not isfinite(virtual_capital)
+        or virtual_capital <= 0
+    ):
+        raise ValueError("virtual_capital must be finite and positive")
+    if universe_count is None:
+        universe_count = len(results)
+    if (
+        not isinstance(universe_count, int)
+        or isinstance(universe_count, bool)
+        or universe_count < 0
+    ):
+        raise ValueError("universe_count must be a non-negative integer")
 
     ranked: list[dict[str, Any]] = []
+    valid_windows = [
+        window
+        for item in results
+        if item.get("status") == "COMPLETED"
+        and isinstance(item.get("report"), dict)
+        and (window := _valid_test_window(item["report"])) is not None
+    ]
+    common_test_window = (
+        (
+            max(window[0] for window in valid_windows),
+            min(window[1] for window in valid_windows),
+        )
+        if valid_windows else None
+    )
+    if common_test_window is not None and common_test_window[0] >= common_test_window[1]:
+        common_test_window = None
     test_returns: dict[str, dict[int, float]] = {}
     for item in results:
         if item.get("status") != "COMPLETED":
@@ -72,11 +329,19 @@ def build_cross_asset_intelligence(
         series: dict[int, float] = {}
         for trade in trades:
             try:
-                timestamp = int(trade["signal_time"])
+                timestamp = int(trade["time"])
+                exit_time = int(trade["label_end_time"])
                 value = float(trade["net_forward_return"])
             except (KeyError, TypeError, ValueError, OverflowError):
                 continue
-            if timestamp > 0 and isfinite(value):
+            if (
+                common_test_window is not None
+                and common_test_window[0] <= timestamp
+                and exit_time <= common_test_window[1]
+                and timestamp > 0
+                and exit_time > timestamp
+                and isfinite(value)
+            ):
                 series[timestamp] = value
         if series:
             test_returns[symbol] = series
@@ -111,26 +376,37 @@ def build_cross_asset_intelligence(
                 "measurement": "HELD_OUT_TEST_EXACT_TIMESTAMP_ZERO_FILLED",
             })
 
+    portfolio_test = _portfolio_test(
+        results,
+        universe_count=universe_count,
+        virtual_capital=float(virtual_capital),
+    )
     return {
-        "method": "VALIDATION_ONLY_RANKING_WITH_HELD_OUT_TEST_REDUNDANCY",
+        "method": "VALIDATION_ONLY_RANKING_WITH_HELD_OUT_TEST_PORTFOLIO_AND_REDUNDANCY",
         "ranking": ranked,
         "ranking_count": len(ranked),
+        "portfolio_test": portfolio_test,
+        "common_test_window": (
+            {"start": common_test_window[0], "end": common_test_window[1]}
+            if common_test_window is not None else None
+        ),
         "test_period_redundancy": {
             "threshold": redundancy_threshold,
             "minimum_aligned_timestamps": min_correlation_observations,
             "pairs": pairs,
             "interpretation": (
-                "Pairwise Pearson correlations use the union of exact M1 signal timestamps; "
-                "no-trade timestamps are zero returns. This is a descriptive strategy-return "
-                "overlap diagnostic, not causality."
+                "Pairwise Pearson correlations use the union of exact M1 trade-entry "
+                "timestamps; no-trade timestamps are zero returns. This is a "
+                "descriptive strategy-return overlap diagnostic, not causality."
             ),
         },
         "portfolio_status": "RESEARCH_ONLY_NOT_EXECUTION_AUTHORIZED",
         "guardrails": [
             "Instrument ranking uses validation threshold results only.",
             "Untouched test returns are excluded from ranking and threshold selection.",
-            "Correlation is computed only after individual models are frozen.",
-            "No portfolio weights, orders, or live allocation are generated.",
+            "Portfolio accounting uses only frozen test trades in the common test window.",
+            "The $100 equal-sleeve model is unlevered and does not simulate margin or stop risk.",
+            "No recommended portfolio weights, orders, or live allocation are generated.",
             "A research candidate is not evidence of durable profitability.",
         ],
     }

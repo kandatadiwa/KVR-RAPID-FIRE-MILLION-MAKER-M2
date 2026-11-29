@@ -80,9 +80,46 @@ type PredictiveReport = {
   };
 };
 
+type PortfolioTestReport = {
+  status: string;
+  initial_virtual_capital: number;
+  final_virtual_equity?: number;
+  net_profit?: number;
+  net_return?: number;
+  max_drawdown?: number;
+  trade_count: number;
+  win_rate?: number | null;
+  profit_factor?: number | null;
+  max_simultaneous_open_positions?: number;
+  per_symbol_sleeve_allocation?: number;
+  cash_reserved_for_excluded_symbols?: number;
+  common_test_start?: number;
+  common_test_end?: number;
+  trades_excluded_outside_common_window?: number;
+  included_symbols?: string[];
+  excluded_symbols?: string[];
+  interpretation: string;
+};
+type CrossAssetIntelligenceReport = {
+  ranking: Array<{
+    symbol: string; validation_net_mean_return: number;
+    validation_trade_count: number; selected_confidence_threshold: number;
+    ranking_basis: string; research_status: string;
+  }>;
+  portfolio_test: PortfolioTestReport;
+  common_test_window: { start: number; end: number } | null;
+  test_period_redundancy: {
+    threshold: number; minimum_aligned_timestamps: number;
+    pairs: Array<{
+      symbol_a: string; symbol_b: string; aligned_test_timestamps: number;
+      test_return_correlation: number | null; redundant_at_threshold: boolean | null;
+    }>;
+  };
+};
 type PredictiveBatchReport = {
   universe_count: number; completed_count: number; candidate_count: number;
   skipped_count: number; failed_count: number;
+  cross_asset_intelligence: CrossAssetIntelligenceReport;
   results: Array<{
     symbol: string; status: string; error?: string;
     report?: PredictiveReport["report"];
@@ -514,6 +551,28 @@ export default function App() {
             <Metric label="Research candidates" value={String(modelBatchReport.candidate_count)} sub="Passed research-only promotion gate" />
             <Metric label="Skipped / failed" value={`${modelBatchReport.skipped_count} / ${modelBatchReport.failed_count}`} sub="Missing costs or isolated errors" />
           </div>
+          <section className="research-results">
+            <h3>Held-out portfolio replay · $100 virtual allocation</h3>
+            <div className="research-metrics">
+              <Metric label="Portfolio status" value={modelBatchReport.cross_asset_intelligence.portfolio_test.status} sub="Synchronized untouched test window" />
+              <Metric label="Final virtual equity" value={modelBatchReport.cross_asset_intelligence.portfolio_test.final_virtual_equity == null ? "—" : `${modelBatchReport.cross_asset_intelligence.portfolio_test.final_virtual_equity.toFixed(2)}`} sub={modelBatchReport.cross_asset_intelligence.portfolio_test.trade_count + " test trades"} />
+              <Metric label="Net return" value={modelBatchReport.cross_asset_intelligence.portfolio_test.net_return == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.net_return)} sub="Equal fixed per-symbol sleeves" />
+              <Metric label="Maximum drawdown" value={modelBatchReport.cross_asset_intelligence.portfolio_test.max_drawdown == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.max_drawdown)} sub="Observed on realized exit events" />
+              <Metric label="Win rate" value={modelBatchReport.cross_asset_intelligence.portfolio_test.win_rate == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.win_rate)} sub="Held-out portfolio trades" />
+              <Metric label="Profit factor" value={modelBatchReport.cross_asset_intelligence.portfolio_test.profit_factor == null ? "—" : modelBatchReport.cross_asset_intelligence.portfolio_test.profit_factor.toFixed(2)} sub="Net sleeve P&L" />
+              <Metric label="Max simultaneous positions" value={String(modelBatchReport.cross_asset_intelligence.portfolio_test.max_simultaneous_open_positions ?? "—")} sub="Across included symbols" />
+            </div>
+            <p className="research-disclaimer">{modelBatchReport.cross_asset_intelligence.portfolio_test.interpretation}</p>
+            {modelBatchReport.cross_asset_intelligence.common_test_window && <p className="muted">Common held-out window: {new Date(modelBatchReport.cross_asset_intelligence.common_test_window.start * 1000).toLocaleString()} – {new Date(modelBatchReport.cross_asset_intelligence.common_test_window.end * 1000).toLocaleString()}</p>}
+            <h3>Validation-only instrument ranking</h3>
+            <div className="table-wrap"><table><thead><tr><th>Rank</th><th>Instrument</th><th>Validation net mean</th><th>Validation trades</th><th>Selected threshold</th></tr></thead>
+              <tbody>{modelBatchReport.cross_asset_intelligence.ranking.map((row, index) => <tr key={row.symbol}><td>{index + 1}</td><td className="symbol">{row.symbol}</td><td>{formatPercent(row.validation_net_mean_return)}</td><td>{row.validation_trade_count}</td><td>{formatPercent(row.selected_confidence_threshold)}</td></tr>)}</tbody>
+            </table></div>
+            <h3>Held-out cross-asset redundancy</h3>
+            <div className="table-wrap"><table><thead><tr><th>Instrument A</th><th>Instrument B</th><th>Aligned trade timestamps</th><th>Test return correlation</th><th>Redundant ≥ {formatPercent(modelBatchReport.cross_asset_intelligence.test_period_redundancy.threshold)}</th></tr></thead>
+              <tbody>{modelBatchReport.cross_asset_intelligence.test_period_redundancy.pairs.map(pair => <tr key={pair.symbol_a + pair.symbol_b}><td>{pair.symbol_a}</td><td>{pair.symbol_b}</td><td>{pair.aligned_test_timestamps}</td><td>{pair.test_return_correlation == null ? "Insufficient / constant data" : pair.test_return_correlation.toFixed(3)}</td><td>{pair.redundant_at_threshold == null ? "—" : pair.redundant_at_threshold ? "Yes" : "No"}</td></tr>)}</tbody>
+            </table></div>
+          </section>
           <div className="table-wrap"><table><thead><tr>
             <th>Instrument</th><th>Status</th><th>Test balanced accuracy</th><th>Test trades</th><th>Net mean return</th>
           </tr></thead><tbody>{modelBatchReport.results.map(item => <tr key={item.symbol}>

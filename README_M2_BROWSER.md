@@ -179,3 +179,29 @@ not establish causality or prove diversification.
 The report does not calculate portfolio weights, recommend live allocation,
 or authorize orders. It is research-only and inherits the DEMO-only, READ-ONLY
 contract of `POST /api/research/model-all`.
+
+
+## M2 synchronized held-out portfolio replay
+
+The full Market Watch predictive batch now reports a portfolio replay alongside
+the validation-only instrument ranking and held-out strategy-return redundancy
+diagnostic. The replay intersects the completed instruments' chronological
+test windows and includes only trades whose complete entry-to-label interval
+falls inside that common period. If the test windows do not overlap, the API
+reports that no synchronized portfolio result is available rather than mixing
+different market regimes.
+
+The $100 virtual research allocation is divided into equal, fixed per-symbol
+sleeves across the entire visible Market Watch universe. Symbols skipped or
+failed because of missing cost assumptions or history remain in cash. Each
+symbol's non-overlapping, cost-adjusted test trades compound only that symbol's
+sleeve. The report includes final virtual equity, net return, realized-event
+maximum drawdown, trade count, win rate, profit factor, and maximum simultaneous
+open positions.
+
+This is an unlevered accounting experiment, not a broker execution or margin
+simulator. It does not model MT5 contract sizing, stop-loss exposure, margin,
+financing, variable spreads, fills, or slippage beyond the explicit cost
+assumptions. It does not authorize execution or recommend live portfolio
+weights. Correlation is calculated using the model's actual trade timestamp
+field and only within the shared held-out test window.
