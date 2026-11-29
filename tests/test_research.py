@@ -532,7 +532,11 @@ def test_predictive_model_fits_train_only_and_reports_untouched_test_metrics():
     assert report["method"] == "TRAIN_ONLY_FIT_VALIDATION_THRESHOLD_UNTOUCHED_TEST"
     assert report["training"]["sample_count"] > report["validation"]["sample_count"]
     assert report["validation"]["selected_confidence_threshold"] is not None
-    assert report["test"]["classification"]["sample_count"] == report["split"]["test_end_time"] // 60 - report["split"]["test_start_time"] // 60 + 1
+    assert report["test"]["classification"]["sample_count"] == (
+        report["split"]["test_end_time"] // 60
+        - report["split"]["test_start_time"] // 60
+        + 1
+    )
     assert report["test"]["selected_threshold_trade_count"] >= 5
     assert report["test"]["net_trade_metrics"]["mean_forward_return"] > 0
     assert report["promotion_gate"]["execution_authorized"] is False
@@ -540,7 +544,9 @@ def test_predictive_model_fits_train_only_and_reports_untouched_test_metrics():
         trade["label_end_time"] > trade["time"]
         for trade in report["test"]["trades"]
     )
-    for previous, current in zip(report["test"]["trades"], report["test"]["trades"][1:]):
+    for previous, current in zip(
+        report["test"]["trades"], report["test"]["trades"][1:], strict=False
+    ):
         assert previous["label_end_time"] <= current["time"]
 
 
