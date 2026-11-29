@@ -502,3 +502,62 @@ def test_predictive_model_all_rejects_real_accounts_and_short_embargo(monkeypatc
             json={},
         )
         assert overlap.status_code == 422
+
+
+def test_predictive_walk_forward_all_runs_visible_demo_universe(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/model-walk-forward-all",
+            params={
+                "bars_count": 500,
+                "horizon_bars": 5,
+                "embargo_bars": 5,
+                "min_validation_trades": 1,
+                "min_test_trades": 1,
+                "model_epochs": 10,
+            },
+            json={
+                "XAUUSD": {
+                    "spread_bps_round_trip": 2,
+                    "commission_bps_round_trip": 0.5,
+                    "slippage_bps_per_side": 1,
+                }
+            },
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["account_mode"] == "DEMO"
+    assert body["execution_mode"] == "READ_ONLY"
+    assert body["universe_count"] == 2
+    assert body["completed_count"] == 1
+    assert body["skipped_count"] == 1
+    by_symbol = {item["symbol"]: item for item in body["results"]}
+    assert by_symbol["XAUUSD"]["status"] == "COMPLETED"
+    walk_forward = by_symbol["XAUUSD"]["report"]
+    assert walk_forward["method"] == (
+        "EXPANDING_TRAIN_VALIDATION_TEST_PREDICTIVE_WALK_FORWARD"
+    )
+    assert walk_forward["fold_count"] >= 1
+    assert walk_forward["test_folds_non_overlapping"] is True
+    assert by_symbol["EURUSD"]["status"] == "SKIPPED"
+
+
+def test_predictive_walk_forward_all_rejects_real_accounts_and_short_embargo(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter("REAL"))
+        api.update_state(connection="CONNECTED")
+        blocked = client.post("/api/research/model-walk-forward-all", json={})
+        assert blocked.status_code == 403
+
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter())
+        overlap = client.post(
+            "/api/research/model-walk-forward-all",
+            params={"horizon_bars": 10, "embargo_bars": 5},
+            json={},
+        )
+        assert overlap.status_code == 422
