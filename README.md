@@ -181,3 +181,28 @@ timestamp at partition boundaries. Targets exclude transaction costs and are
 not broker-fill simulations.
 
 The export is research-only and cannot place, modify, or close orders.
+
+
+## Predictive Intelligence baseline
+
+The research dashboard provides **Train predictive baseline** for a selected
+visible Market Watch instrument. It uses a deterministic, standardized logistic
+regression classifier over the causal M1 feature dataset; it does not add a
+third-party ML dependency.
+
+The evaluation is strictly chronological:
+1. Feature scaling and model fitting use the training partition only.
+2. A fixed candidate set of confidence thresholds is compared using
+   non-overlapping, cost-adjusted validation trades only.
+3. The selected threshold is applied once to the untouched test partition.
+4. Test classification metrics and gross/net non-overlapping trade metrics are
+   reported separately.
+
+The embargo must be at least the forward-label horizon. Explicit instrument
+spread, commission, and slippage assumptions are required. The classifier
+predicts whether the future close-to-close return is positive; SELL returns are
+the inverse of the long-direction target. A `RESEARCH_CANDIDATE` status is only
+a research gate requiring sufficient test trades, positive mean net return,
+and balanced accuracy above 50%. It is not proof of a durable edge and never
+authorizes order execution. The endpoint is DEMO-only and read-only:
+`POST /api/research/model/{symbol}`.

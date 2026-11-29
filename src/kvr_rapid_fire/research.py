@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import isfinite
+from math import exp, isfinite, log
 from statistics import fmean, pstdev
 from typing import Any
 
@@ -913,3 +913,378 @@ def build_causal_feature_dataset(
         })
 
     return records
+
+
+
+def _sigmoid(value: float) -> float:
+    if value >= 0:
+        return 1.0 / (1.0 + exp(-value))
+    exp_value = exp(value)
+    return exp_value / (1.0 + exp_value)
+
+
+def _classification_metrics(
+    records: list[dict[str, Any]], probabilities: list[float], baseline_accuracy: float
+) -> dict[str, Any]:
+    if not records or len(records) != len(probabilities):
+        raise ValueError("classification metrics require aligned non-empty records")
+    actual = [int(float(record["forward_return"]) > 0.0) for record in records]
+    predicted = [int(probability >= 0.5) for probability in probabilities]
+    true_positive = sum(a == 1 and p == 1 for a, p in zip(actual, predicted, strict=True))
+    true_negative = sum(a == 0 and p == 0 for a, p in zip(actual, predicted, strict=True))
+    false_positive = sum(a == 0 and p == 1 for a, p in zip(actual, predicted, strict=True))
+    false_negative = sum(a == 1 and p == 0 for a, p in zip(actual, predicted, strict=True))
+    positive_count = sum(actual)
+    negative_count = len(actual) - positive_count
+    sensitivity = true_positive / positive_count if positive_count else None
+    specificity = true_negative / negative_count if negative_count else None
+    balanced_accuracy = (
+        (sensitivity + specificity) / 2.0
+        if sensitivity is not None and specificity is not None
+        else None
+    )
+    clipped = [min(max(value, 1e-15), 1.0 - 1e-15) for value in probabilities]
+    return {
+        "sample_count": len(actual),
+        "positive_class_count": positive_count,
+        "negative_class_count": negative_count,
+        "accuracy": (true_positive + true_negative) / len(actual),
+        "majority_class_baseline_accuracy": baseline_accuracy,
+        "balanced_accuracy": balanced_accuracy,
+        "precision_positive": (
+            true_positive / (true_positive + false_positive)
+            if true_positive + false_positive else None
+        ),
+        "recall_positive": sensitivity,
+        "specificity": specificity,
+        "brier_score": fmean(
+            (probability - label) ** 2
+            for probability, label in zip(probabilities, actual, strict=True)
+        ),
+        "log_loss": -fmean(
+            label * log(probability) + (1 - label) * log(1.0 - probability)
+            for probability, label in zip(clipped, actual, strict=True)
+        ),
+        "confusion_matrix": {
+            "true_positive": true_positive,
+            "true_negative": true_negative,
+            "false_positive": false_positive,
+            "false_negative": false_negative,
+        },
+    }
+
+
+def _fit_logistic_regression(
+    records: list[dict[str, Any]],
+    *,
+    epochs: int = 120,
+    learning_rate: float = 0.15,
+    l2: float = 0.01,
+) -> dict[str, Any]:
+    if len(records) < 20:
+        raise ValueError("at least 20 training rows are required")
+    feature_names = sorted(records[0]["features"])
+    if not feature_names:
+        raise ValueError("training rows must contain at least one feature")
+
+    matrix: list[list[float]] = []
+    labels: list[float] = []
+    for record in records:
+        features = record.get("features")
+        if not isinstance(features, dict) or set(features) != set(feature_names):
+            raise ValueError("all rows must contain the same feature names")
+        values = [float(features[name]) for name in feature_names]
+        if any(not isfinite(value) for value in values):
+            raise ValueError("feature values must be finite")
+        target = float(record["forward_return"])
+        if not isfinite(target):
+            raise ValueError("forward-return labels must be finite")
+        matrix.append(values)
+        labels.append(1.0 if target > 0.0 else 0.0)
+
+    positive_count = sum(labels)
+    negative_count = len(labels) - positive_count
+    if positive_count == 0 or negative_count == 0:
+        raise ValueError("training data must contain both positive and negative return labels")
+
+    means = [fmean(row[index] for row in matrix) for index in range(len(feature_names))]
+    scales = [
+        pstdev(row[index] for row in matrix) or 1.0
+        for index in range(len(feature_names))
+    ]
+    standardized = [
+        [(value - means[index]) / scales[index] for index, value in enumerate(row)]
+        for row in matrix
+    ]
+    weights = [0.0] * len(feature_names)
+    intercept = 0.0
+    sample_count = len(standardized)
+
+    for _ in range(epochs):
+        gradients = [0.0] * len(feature_names)
+        intercept_gradient = 0.0
+        for row, label in zip(standardized, labels, strict=True):
+            probability = _sigmoid(
+                intercept + sum(weight * value for weight, value in zip(weights, row, strict=True))
+            )
+            error = probability - label
+            intercept_gradient += error
+            for index, value in enumerate(row):
+                gradients[index] += error * value
+        intercept -= learning_rate * intercept_gradient / sample_count
+        for index in range(len(weights)):
+            gradient = gradients[index] / sample_count + l2 * weights[index]
+            weights[index] -= learning_rate * gradient
+
+    return {
+        "feature_names": feature_names,
+        "means": means,
+        "scales": scales,
+        "weights": weights,
+        "intercept": intercept,
+        "training_positive_fraction": positive_count / sample_count,
+        "epochs": epochs,
+        "l2": l2,
+    }
+
+
+def _predict_logistic_probability(
+    record: dict[str, Any], model: dict[str, Any]
+) -> float:
+    features = record.get("features")
+    names = model["feature_names"]
+    if not isinstance(features, dict) or set(features) != set(names):
+        raise ValueError("prediction row feature schema does not match the trained model")
+    score = float(model["intercept"])
+    for index, name in enumerate(names):
+        value = float(features[name])
+        if not isfinite(value):
+            raise ValueError("prediction features must be finite")
+        standardized = (value - model["means"][index]) / model["scales"][index]
+        score += model["weights"][index] * standardized
+    return _sigmoid(score)
+
+
+def _non_overlapping_model_trades(
+    records: list[dict[str, Any]],
+    probabilities: list[float],
+    *,
+    confidence_threshold: float,
+    cost_return: float,
+) -> list[dict[str, Any]]:
+    trades: list[dict[str, Any]] = []
+    next_available_time = 0
+    for record, probability in zip(records, probabilities, strict=True):
+        timestamp = int(record["time"])
+        if timestamp < next_available_time:
+            continue
+        if probability >= confidence_threshold:
+            direction = "BUY"
+            gross_return = float(record["forward_return"])
+        elif probability <= 1.0 - confidence_threshold:
+            direction = "SELL"
+            gross_return = -float(record["forward_return"])
+        else:
+            continue
+        label_end_time = int(record["label_end_time"])
+        if label_end_time <= timestamp:
+            raise ValueError("model trade label_end_time must follow its signal time")
+        trades.append({
+            "time": timestamp,
+            "label_end_time": label_end_time,
+            "direction": direction,
+            "probability_up": probability,
+            "gross_forward_return": gross_return,
+            "net_forward_return": gross_return - cost_return,
+        })
+        next_available_time = label_end_time
+    return trades
+
+
+def evaluate_predictive_model(
+    records: list[dict[str, Any]],
+    *,
+    spread_bps_round_trip: float,
+    commission_bps_round_trip: float,
+    slippage_bps_per_side: float,
+    train_fraction: float = 0.70,
+    validation_fraction: float = 0.15,
+    embargo_bars: int = 5,
+    min_validation_trades: int = 10,
+    min_test_trades: int = 30,
+) -> dict[str, Any]:
+    """Train a deterministic logistic baseline and evaluate it on untouched future data.
+
+    Feature scaling and model fitting use the training partition only. A confidence
+    threshold is selected using validation returns only. The test partition is used
+    once for final classification and non-overlapping, cost-adjusted trade metrics.
+    """
+    if embargo_bars < 0 or min_validation_trades < 1 or min_test_trades < 1:
+        raise ValueError("embargo and minimum trade counts must be positive/non-negative")
+    if not 0.0 < train_fraction < 1.0 or not 0.0 < validation_fraction < 1.0:
+        raise ValueError("train and validation fractions must be between 0 and 1")
+    if train_fraction + validation_fraction >= 1.0:
+        raise ValueError("train and validation fractions must leave a test partition")
+
+    partitions = chronological_partition(
+        records,
+        train_fraction=train_fraction,
+        validation_fraction=validation_fraction,
+        embargo_bars=embargo_bars,
+    )
+    model = _fit_logistic_regression(partitions["train"])
+    validation_probabilities = [
+        _predict_logistic_probability(record, model) for record in partitions["validation"]
+    ]
+    test_probabilities = [
+        _predict_logistic_probability(record, model) for record in partitions["test"]
+    ]
+
+    train_majority_fraction = max(
+        model["training_positive_fraction"], 1.0 - model["training_positive_fraction"]
+    )
+    cost_inputs = {
+        "spread_bps_round_trip": spread_bps_round_trip,
+        "commission_bps_round_trip": commission_bps_round_trip,
+        "slippage_bps_per_side": slippage_bps_per_side,
+    }
+    for name, value in cost_inputs.items():
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not isfinite(value)
+            or value < 0
+        ):
+            raise ValueError(f"{name} must be finite and non-negative")
+    total_cost_bps = (
+        spread_bps_round_trip
+        + commission_bps_round_trip
+        + 2.0 * slippage_bps_per_side
+    )
+    cost_return = total_cost_bps / 10_000.0
+
+    candidate_thresholds = (0.52, 0.55, 0.58, 0.60, 0.62, 0.65, 0.70)
+    threshold_results: list[dict[str, Any]] = []
+    for threshold in candidate_thresholds:
+        trades = _non_overlapping_model_trades(
+            partitions["validation"],
+            validation_probabilities,
+            confidence_threshold=threshold,
+            cost_return=cost_return,
+        )
+        if len(trades) < min_validation_trades:
+            continue
+        validation_net_metrics = summarize_forward_returns([
+            {"forward_return": trade["net_forward_return"]} for trade in trades
+        ])
+        threshold_results.append({
+            "confidence_threshold": threshold,
+            "trade_count": len(trades),
+            "net_mean_return": validation_net_metrics["mean_forward_return"],
+            "net_compounded_return": validation_net_metrics["compounded_return"],
+            "net_win_rate": validation_net_metrics["win_rate"],
+        })
+
+    selected = max(
+        threshold_results,
+        key=lambda item: (float(item["net_mean_return"]), int(item["trade_count"])),
+        default=None,
+    )
+    test_classification = _classification_metrics(
+        partitions["test"], test_probabilities, train_majority_fraction
+    )
+
+    test_trades: list[dict[str, Any]] = []
+    gross_metrics: dict[str, Any] | None = None
+    test_net_metrics: dict[str, Any] | None = None
+    if selected is not None:
+        test_trades = _non_overlapping_model_trades(
+            partitions["test"],
+            test_probabilities,
+            confidence_threshold=float(selected["confidence_threshold"]),
+            cost_return=cost_return,
+        )
+        if test_trades:
+            gross_metrics = summarize_forward_returns([
+                {"forward_return": trade["gross_forward_return"]} for trade in test_trades
+            ])
+            test_net_metrics = summarize_forward_returns([
+                {"forward_return": trade["net_forward_return"]} for trade in test_trades
+            ])
+
+    if selected is None:
+        status = "INSUFFICIENT_VALIDATION_TRADES"
+    elif (
+        len(test_trades) >= min_test_trades
+        and test_net_metrics is not None
+        and isinstance(test_net_metrics["mean_forward_return"], (int, float))
+        and test_net_metrics["mean_forward_return"] > 0
+        and test_classification["balanced_accuracy"] is not None
+        and float(test_classification["balanced_accuracy"]) > 0.5
+    ):
+        status = "RESEARCH_CANDIDATE"
+    else:
+        status = "NOT_PROMOTED"
+
+    return {
+        "model": "STANDARDIZED_LOGISTIC_REGRESSION",
+        "status": status,
+        "method": "TRAIN_ONLY_FIT_VALIDATION_THRESHOLD_UNTOUCHED_TEST",
+        "feature_names": model["feature_names"],
+        "feature_count": len(model["feature_names"]),
+        "training": {
+            "sample_count": len(partitions["train"]),
+            "positive_label_fraction": model["training_positive_fraction"],
+            "epochs": model["epochs"],
+            "l2": model["l2"],
+        },
+        "validation": {
+            "sample_count": len(partitions["validation"]),
+            "threshold_candidates": threshold_results,
+            "selected_confidence_threshold": (
+                selected["confidence_threshold"] if selected is not None else None
+            ),
+            "selection_rule": (
+                "Highest validation non-overlapping mean net return among thresholds "
+                "with the required minimum trade count; test data is not used."
+            ),
+        },
+        "test": {
+            "sample_count": len(partitions["test"]),
+            "classification": test_classification,
+            "selected_threshold_trade_count": len(test_trades),
+            "gross_trade_metrics": gross_metrics,
+            "net_trade_metrics": test_net_metrics,
+            "trades": test_trades,
+        },
+        "split": {
+            "train_fraction": train_fraction,
+            "validation_fraction": validation_fraction,
+            "embargo_bars": embargo_bars,
+            "train_end_time": partitions["train"][-1]["time"],
+            "validation_start_time": partitions["validation"][0]["time"],
+            "validation_end_time": partitions["validation"][-1]["time"],
+            "test_start_time": partitions["test"][0]["time"],
+            "test_end_time": partitions["test"][-1]["time"],
+        },
+        "cost_assumptions_bps": {
+            "spread_round_trip": spread_bps_round_trip,
+            "commission_round_trip": commission_bps_round_trip,
+            "slippage_per_side": slippage_bps_per_side,
+            "total_round_trip": total_cost_bps,
+        },
+        "promotion_gate": {
+            "minimum_test_trades": min_test_trades,
+            "requires_positive_net_mean": True,
+            "requires_balanced_accuracy_above_50_percent": True,
+            "execution_authorized": False,
+        },
+        "interpretation": (
+            "This is a transparent linear classification baseline, not a production "
+            "trading model. Scaling and fitting use training data only; threshold "
+            "selection uses validation data only; final metrics use the untouched "
+            "chronological test partition. Trade returns are non-overlapping and "
+            "subtract the supplied approximate round-trip costs. A RESEARCH_CANDIDATE "
+            "status is not proof of durable edge and never authorizes execution."
+        ),
+    }

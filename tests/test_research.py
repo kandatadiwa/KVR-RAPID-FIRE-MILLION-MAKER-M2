@@ -11,6 +11,7 @@ from kvr_rapid_fire.research import (
     evaluate_cost_adjusted_out_of_sample,
     evaluate_ema_parameter_stability,
     evaluate_out_of_sample,
+    evaluate_predictive_model,
     run_ema_backtest,
     summarize_directional_trade_metrics,
     summarize_forward_returns,
@@ -495,3 +496,126 @@ def test_causal_feature_dataset_rejects_bad_horizon_and_non_finite_prices():
         invalid = make_feature_bars(120)
         invalid[70]["close"] = float("nan")
         build_causal_feature_dataset(invalid)
+
+
+
+def make_model_records(count=1000):
+    records = []
+    for index in range(count):
+        direction = 1.0 if index % 10 < 5 else -1.0
+        noise = ((index * 17) % 11 - 5) * 0.0002
+        records.append({
+            "time": (index + 1) * 60,
+            "label_end_time": (index + 6) * 60,
+            "horizon_bars": 5,
+            "forward_return": direction * 0.004 + noise,
+            "features": {
+                "momentum": direction,
+                "volatility": (index % 7) / 10.0,
+            },
+        })
+    return records
+
+
+def test_predictive_model_fits_train_only_and_reports_untouched_test_metrics():
+    records = make_model_records()
+    report = evaluate_predictive_model(
+        records,
+        spread_bps_round_trip=1.0,
+        commission_bps_round_trip=0.5,
+        slippage_bps_per_side=0.5,
+        embargo_bars=5,
+        min_validation_trades=5,
+        min_test_trades=5,
+    )
+    assert report["model"] == "STANDARDIZED_LOGISTIC_REGRESSION"
+    assert report["method"] == "TRAIN_ONLY_FIT_VALIDATION_THRESHOLD_UNTOUCHED_TEST"
+    assert report["training"]["sample_count"] > report["validation"]["sample_count"]
+    assert report["validation"]["selected_confidence_threshold"] is not None
+    assert report["test"]["classification"]["sample_count"] == (
+        report["split"]["test_end_time"] // 60
+        - report["split"]["test_start_time"] // 60
+        + 1
+    )
+    assert report["test"]["selected_threshold_trade_count"] >= 5
+    assert report["test"]["net_trade_metrics"]["mean_forward_return"] > 0
+    assert report["promotion_gate"]["execution_authorized"] is False
+    assert all(
+        trade["label_end_time"] > trade["time"]
+        for trade in report["test"]["trades"]
+    )
+    for previous, current in zip(
+        report["test"]["trades"], report["test"]["trades"][1:], strict=False
+    ):
+        assert previous["label_end_time"] <= current["time"]
+
+
+def test_predictive_model_test_labels_do_not_change_validation_threshold():
+    records = make_model_records()
+    original = evaluate_predictive_model(
+        records,
+        spread_bps_round_trip=0,
+        commission_bps_round_trip=0,
+        slippage_bps_per_side=0,
+        embargo_bars=5,
+        min_validation_trades=5,
+        min_test_trades=5,
+    )
+    changed = [dict(row, features=dict(row["features"])) for row in records]
+    test_start = original["split"]["test_start_time"]
+    for row in changed:
+        if row["time"] >= test_start:
+            row["forward_return"] *= -1
+    revised = evaluate_predictive_model(
+        changed,
+        spread_bps_round_trip=0,
+        commission_bps_round_trip=0,
+        slippage_bps_per_side=0,
+        embargo_bars=5,
+        min_validation_trades=5,
+        min_test_trades=5,
+    )
+    assert revised["validation"]["selected_confidence_threshold"] == (
+        original["validation"]["selected_confidence_threshold"]
+    )
+
+
+def test_predictive_model_rejects_bad_labels_features_and_overlapping_embargo():
+    records = make_model_records(300)
+    with pytest.raises(ValueError, match="embargo"):
+        evaluate_predictive_model(
+            records,
+            spread_bps_round_trip=0,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+            embargo_bars=1,
+        )
+    invalid = make_model_records(300)
+    invalid[10]["features"]["momentum"] = float("nan")
+    with pytest.raises(ValueError, match="finite"):
+        evaluate_predictive_model(
+            invalid,
+            spread_bps_round_trip=0,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+            embargo_bars=5,
+        )
+    with pytest.raises(ValueError, match="spread_bps_round_trip"):
+        evaluate_predictive_model(
+            records,
+            spread_bps_round_trip=-1,
+            commission_bps_round_trip=2,
+            slippage_bps_per_side=0,
+            embargo_bars=5,
+        )
+    one_class = make_model_records(300)
+    for row in one_class:
+        row["forward_return"] = abs(row["forward_return"])
+    with pytest.raises(ValueError, match="both positive and negative"):
+        evaluate_predictive_model(
+            one_class,
+            spread_bps_round_trip=0,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+            embargo_bars=5,
+        )

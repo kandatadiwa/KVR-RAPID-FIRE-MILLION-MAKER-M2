@@ -64,6 +64,21 @@ type FeatureDatasetReport = {
   symbol: string; dataset_count: number; rows: FeatureRow[];
   interpretation: string;
 };
+type PredictiveReport = {
+  symbol: string;
+  history: { requested_bars: number; received_bars: number; feature_rows: number; request_fulfilled: boolean };
+  report: {
+    model: string; status: string; feature_count: number;
+    training: { sample_count: number; positive_label_fraction: number };
+    validation: { sample_count: number; selected_confidence_threshold: number | null };
+    test: {
+      sample_count: number; selected_threshold_trade_count: number;
+      classification: { accuracy: number; majority_class_baseline_accuracy: number; balanced_accuracy: number | null; brier_score: number; log_loss: number };
+      gross_trade_metrics: BacktestMetric | null; net_trade_metrics: BacktestMetric | null;
+    };
+    interpretation: string;
+  };
+};
 
 const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
@@ -93,6 +108,9 @@ export default function App() {
   const [featureHorizon, setFeatureHorizon] = useState("5");
   const [featureLoading, setFeatureLoading] = useState(false);
   const [featureMessage, setFeatureMessage] = useState("");
+  const [modelLoading, setModelLoading] = useState(false);
+  const [modelMessage, setModelMessage] = useState("");
+  const [modelReport, setModelReport] = useState<PredictiveReport | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -194,6 +212,45 @@ export default function App() {
       setFeatureMessage(error instanceof Error ? error.message : "Feature export failed");
     } finally {
       setFeatureLoading(false);
+    }
+  };
+
+  const runPredictiveModel = async () => {
+    const symbol = researchSymbol || data.ranked[0]?.symbol;
+    if (!symbol) return;
+    const costs = {
+      spread_bps_round_trip: Number(spreadBps),
+      commission_bps_round_trip: Number(commissionBps),
+      slippage_bps_per_side: Number(slippageBps)
+    };
+    if (![costs.spread_bps_round_trip, costs.commission_bps_round_trip, costs.slippage_bps_per_side]
+      .every(value => Number.isFinite(value) && value >= 0)) {
+      setModelMessage("Enter finite, non-negative spread, commission and slippage assumptions.");
+      return;
+    }
+    const horizon = Math.max(1, Math.min(500, Math.floor(Number(featureHorizon) || 5)));
+    setModelLoading(true);
+    setModelMessage("Training on the chronological training window, selecting confidence on validation, then evaluating untouched test data…");
+    setModelReport(null);
+    try {
+      const params = new URLSearchParams({
+        horizon_bars: String(horizon),
+        embargo_bars: String(horizon),
+        bars_count: "50000"
+      });
+      const response = await fetch(
+        `/api/research/model/${encodeURIComponent(symbol)}?${params.toString()}`,
+        { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(costs) }
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Predictive research failed (${response.status})`);
+      const result = body as PredictiveReport;
+      setModelReport(result);
+      setModelMessage(`Completed ${symbol}: ${result.report.status}. ${result.history.feature_rows} feature rows from ${result.history.received_bars} M1 bars.`);
+    } catch (error) {
+      setModelMessage(error instanceof Error ? error.message : "Predictive research failed");
+    } finally {
+      setModelLoading(false);
     }
   };
 
@@ -340,9 +397,28 @@ export default function App() {
         <button className="secondary" onClick={() => void exportFeatureDataset()} disabled={!connected || !data.ranked.length || featureLoading}>
           {featureLoading ? "Building dataset…" : "Export causal feature dataset"}
         </button>
+        <button onClick={() => void runPredictiveModel()} disabled={!connected || !data.ranked.length || modelLoading}>
+          {modelLoading ? "Training / validating…" : "Train predictive baseline"}
+        </button>
       </div>
       <p className="muted">Default model: EMA 9/21/50, five-bar holding period, 5,000-bar request (terminal history may return fewer). Only the final 30% is evaluated; earlier candles warm the indicators.</p>
       {featureMessage && <div className="notice">{featureMessage}</div>}
+      {modelMessage && <div className="notice">{modelMessage}</div>}
+      {modelReport && <div className="research-results">
+        <div className="research-heading">
+          <div><h3>Predictive model · {modelReport.symbol}</h3>
+            <p className="muted">{modelReport.report.model} · {modelReport.report.feature_count} causal features · {modelReport.report.status}</p></div>
+          <span className="research-tag">RESEARCH ONLY</span>
+        </div>
+        <div className="research-metrics">
+          <Metric label="Training rows" value={String(modelReport.report.training.sample_count)} sub="Model fit and scaling only" />
+          <Metric label="Validation threshold" value={modelReport.report.validation.selected_confidence_threshold?.toFixed(2) ?? "Unavailable"} sub="Selected on validation only" />
+          <Metric label="Test balanced accuracy" value={modelReport.report.test.classification.balanced_accuracy == null ? "—" : formatPercent(modelReport.report.test.classification.balanced_accuracy)} sub={`Accuracy ${formatPercent(modelReport.report.test.classification.accuracy)} · baseline ${formatPercent(modelReport.report.test.classification.majority_class_baseline_accuracy)}`} />
+          <Metric label="Test net mean" value={modelReport.report.test.net_trade_metrics ? formatPercent(modelReport.report.test.net_trade_metrics.mean_forward_return) : "—"} sub={`${modelReport.report.test.selected_threshold_trade_count} non-overlapping test trades`} />
+        </div>
+        <p className="muted">Test Brier score: {fmt(modelReport.report.test.classification.brier_score,4)} · Log loss: {fmt(modelReport.report.test.classification.log_loss,4)} · Net win rate: {modelReport.report.test.net_trade_metrics ? formatPercent(modelReport.report.test.net_trade_metrics.win_rate) : "—"}</p>
+        <p className="research-disclaimer">{modelReport.report.interpretation}</p>
+      </div>}
       <p className="muted">Feature export creates time-aligned predictors from current and earlier completed candles, plus a future close-to-close target. Target columns are labels only, never live inputs.</p>
       <div className="multi-research">
         <h3>Full Market Watch empirical validation</h3>
