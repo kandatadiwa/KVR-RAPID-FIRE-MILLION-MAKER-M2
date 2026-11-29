@@ -206,3 +206,26 @@ a research gate requiring sufficient test trades, positive mean net return,
 and balanced accuracy above 50%. It is not proof of a durable edge and never
 authorizes order execution. The endpoint is DEMO-only and read-only:
 `POST /api/research/model/{symbol}`.
+
+
+## Full Market Watch predictive intelligence batch
+
+The dashboard's **Run full Market Watch predictive batch** action calls
+`POST /api/research/model-all`. It enumerates every currently visible MT5
+Market Watch instrument and independently builds causal M1 features, fits a
+standardized logistic baseline, selects a confidence threshold on that
+instrument's validation partition, and evaluates the selected threshold on
+its untouched chronological test partition.
+
+Supply spread, commission, and slippage assumptions in the existing per-symbol
+cost table. No assumptions are copied between instruments. Instruments without
+all three explicit cost values are reported as `SKIPPED`; an instrument's
+history or model failure is reported as `FAILED` without aborting the remaining
+universe. The response includes universe, completed, research-candidate,
+skipped, and failed counts plus per-symbol classification and cost-adjusted
+trade metrics.
+
+The batch is sequential against the local MT5 adapter to avoid concurrent
+terminal history requests. It is DEMO-only and READ-ONLY; it does not place,
+modify, or close orders. A research candidate is not a live trading signal or
+proof of durable profitability.
