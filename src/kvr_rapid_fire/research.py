@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from math import isfinite
-from statistics import fmean
+from statistics import fmean, pstdev
 from typing import Any
 
 
@@ -785,3 +785,131 @@ def evaluate_walk_forward(
             "forward returns and exclude transaction costs and position sizing."
         ),
     }
+
+
+
+def build_causal_feature_dataset(
+    bars: list[dict[str, Any]],
+    *,
+    horizon_bars: int = 5,
+    min_history_bars: int = 50,
+) -> list[dict[str, Any]]:
+    """Build causal M1 features and future-return targets from completed OHLC bars.
+
+    Every feature at time t uses bars at or before t only. The target is the
+    close-to-close long return from t to t + horizon_bars and is intentionally
+    future-dependent. Rows without a complete feature warm-up or target horizon
+    are omitted. Targets exclude all trading costs and are not live features.
+    """
+    if (
+        not isinstance(horizon_bars, int)
+        or isinstance(horizon_bars, bool)
+        or horizon_bars < 1
+    ):
+        raise ValueError("horizon_bars must be a positive integer")
+    if (
+        not isinstance(min_history_bars, int)
+        or isinstance(min_history_bars, bool)
+        or min_history_bars < 50
+    ):
+        raise ValueError("min_history_bars must be an integer of at least 50")
+
+    normalized: list[dict[str, float | int]] = []
+    previous_time: int | None = None
+    for bar in bars:
+        try:
+            timestamp = int(bar["time"])
+            open_price = float(bar["open"])
+            high = float(bar["high"])
+            low = float(bar["low"])
+            close = float(bar["close"])
+        except (KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise ValueError(
+                "every bar must contain time, open, high, low, and close values"
+            ) from exc
+        prices = (open_price, high, low, close)
+        if (
+            timestamp <= 0
+            or (previous_time is not None and timestamp <= previous_time)
+            or any(not isfinite(value) or value <= 0 for value in prices)
+            or high < max(open_price, close)
+            or low > min(open_price, close)
+            or high < low
+        ):
+            raise ValueError("bars must contain valid, strictly ordered OHLC data")
+        normalized.append({
+            "time": timestamp,
+            "open": open_price,
+            "high": high,
+            "low": low,
+            "close": close,
+        })
+        previous_time = timestamp
+
+    if len(normalized) < min_history_bars + horizon_bars:
+        raise ValueError(
+            "not enough bars for the requested feature warm-up and future horizon"
+        )
+
+    opens = [float(bar["open"]) for bar in normalized]
+    highs = [float(bar["high"]) for bar in normalized]
+    lows = [float(bar["low"]) for bar in normalized]
+    closes = [float(bar["close"]) for bar in normalized]
+    timestamps = [int(bar["time"]) for bar in normalized]
+    ema9 = _ema_series(closes, 9)
+    ema21 = _ema_series(closes, 21)
+    ema50 = _ema_series(closes, 50)
+
+    true_ranges: list[float] = []
+    returns: list[float] = [0.0]
+    for index in range(len(normalized)):
+        previous_close = closes[index - 1] if index else closes[index]
+        true_ranges.append(max(
+            highs[index] - lows[index],
+            abs(highs[index] - previous_close),
+            abs(lows[index] - previous_close),
+        ))
+        if index:
+            returns.append(closes[index] / previous_close - 1.0)
+
+    records: list[dict[str, Any]] = []
+    final_feature_index = len(normalized) - horizon_bars - 1
+    for index in range(min_history_bars - 1, final_feature_index + 1):
+        close = closes[index]
+        candle_range = highs[index] - lows[index]
+        atr14 = fmean(true_ranges[index - 13:index + 1])
+        volatility20 = pstdev(returns[index - 19:index + 1])
+        if candle_range <= 0 or atr14 <= 0:
+            continue
+
+        body_top = max(opens[index], close)
+        body_bottom = min(opens[index], close)
+        features = {
+            "return_1": returns[index],
+            "return_5": close / closes[index - 5] - 1.0,
+            "return_15": close / closes[index - 15] - 1.0,
+            "ema9_distance": close / ema9[index] - 1.0,
+            "ema21_distance": close / ema21[index] - 1.0,
+            "ema50_distance": close / ema50[index] - 1.0,
+            "ema9_21_spread": (ema9[index] - ema21[index]) / close,
+            "ema21_50_spread": (ema21[index] - ema50[index]) / close,
+            "atr14_fraction": atr14 / close,
+            "volatility20": volatility20,
+            "candle_body_fraction": (close - opens[index]) / candle_range,
+            "upper_wick_fraction": (highs[index] - body_top) / candle_range,
+            "lower_wick_fraction": (body_bottom - lows[index]) / candle_range,
+            "range_atr": candle_range / atr14,
+        }
+        if any(not isfinite(value) for value in features.values()):
+            raise ValueError("feature calculation produced a non-finite value")
+
+        future_index = index + horizon_bars
+        records.append({
+            "time": timestamps[index],
+            "label_end_time": timestamps[future_index],
+            "horizon_bars": horizon_bars,
+            "forward_return": closes[future_index] / close - 1.0,
+            "features": features,
+        })
+
+    return records
