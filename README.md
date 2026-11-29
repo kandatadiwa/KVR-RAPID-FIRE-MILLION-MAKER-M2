@@ -84,3 +84,24 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 ## M2 Browser Control Center
 
 See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. The service remains read-only.
+
+
+## Multi-asset historical research
+
+The API and browser dashboard support a full-universe research run through
+`POST /api/research/backtest-all`. The service enumerates every visible Market
+Watch symbol and evaluates each independently using the same EMA 9/21/50,
+five-bar, next-bar-open methodology and chronological 70% warm-up / final 30%
+test window.
+
+**Transaction costs must be supplied separately for each symbol** as
+`spread_bps_round_trip`, `commission_bps_round_trip`, and
+`slippage_bps_per_side`. The dashboard deliberately leaves these fields blank:
+do not copy Gold assumptions to FX, crypto, indices, or other instruments.
+Symbols without complete cost assumptions are skipped. A history or validation
+failure for one symbol is isolated and does not stop the remaining batch.
+
+The consolidated response reports completed, skipped, and failed counts plus
+per-symbol gross/net metrics and the exact cost assumptions used. Results remain
+simplified OHLC research, not broker fill simulation. The batch endpoint remains
+DEMO-only and READ-ONLY.
