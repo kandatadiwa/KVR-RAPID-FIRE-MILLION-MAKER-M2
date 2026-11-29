@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from kvr_rapid_fire.execution import DemoExecutionEngine
@@ -25,7 +27,7 @@ class FakeExecutionAdapter:
         }
 
     def tick(self, symbol):
-        return {"ask": 100.01, "bid": 100.00, "time_msc": 1}
+        return {"ask": 100.01, "bid": 100.00, "time_msc": int(time.time() * 1000)}
 
     def calculate_profit(self, direction, symbol, volume, entry, stop):
         return -abs(entry - stop) * volume * 10.0
@@ -40,12 +42,12 @@ def candidate(symbol, direction="BUY", signal_time=100):
         return {
             "symbol": symbol, "setup": True, "direction": direction,
             "signal_bar_time": signal_time, "entry_price": 100.01,
-            "stop_loss": 99.50, "take_profit": 101.03,
+            "stop_loss": 99.50, "take_profit": 101.03, "trigger_price": 99.90,
         }
     return {
         "symbol": symbol, "setup": True, "direction": direction,
         "signal_bar_time": signal_time, "entry_price": 100.00,
-        "stop_loss": 100.50, "take_profit": 99.00,
+        "stop_loss": 100.50, "take_profit": 99.00, "trigger_price": 100.10,
     }
 
 
