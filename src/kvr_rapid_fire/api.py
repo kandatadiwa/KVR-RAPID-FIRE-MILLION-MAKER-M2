@@ -274,6 +274,7 @@ async def research_backtest_all(
     symbols = await asyncio.to_thread(adapter.market_watch_symbols)
     results: list[dict[str, Any]] = []
     for symbol in symbols:
+        quality: dict[str, Any] | None = None
         assumptions = costs_by_symbol.get(symbol)
         if assumptions is None:
             results.append({
@@ -475,7 +476,7 @@ async def research_validate_all(
                 "symbol": symbol,
                 "status": "FAILED",
                 "error": str(exc),
-                "history_quality": locals().get("quality"),
+                "history_quality": quality,
             })
 
     completed = [item for item in results if item["status"] == "COMPLETED"]
