@@ -172,7 +172,7 @@ export default function App() {
       const columns = ["time", "label_end_time", "horizon_bars", "forward_return", ...featureNames];
       const escapeCsv = (value: string | number) => {
         const text = String(value);
-        return /[",\\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
       };
       const csv = [
         columns.map(escapeCsv).join(","),
@@ -180,7 +180,7 @@ export default function App() {
           row.time, row.label_end_time, row.horizon_bars, row.forward_return,
           ...featureNames.map(name => row.features[name])
         ].map(escapeCsv).join(","))
-      ].join("\\n");
+      ].join("\n");
       const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
       const anchor = document.createElement("a");
       anchor.href = url;
