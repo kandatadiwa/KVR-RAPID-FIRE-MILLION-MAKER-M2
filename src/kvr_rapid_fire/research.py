@@ -1174,15 +1174,15 @@ def evaluate_predictive_model(
         )
         if len(trades) < min_validation_trades:
             continue
-        net_metrics = summarize_forward_returns([
+        validation_net_metrics = summarize_forward_returns([
             {"forward_return": trade["net_forward_return"]} for trade in trades
         ])
         threshold_results.append({
             "confidence_threshold": threshold,
             "trade_count": len(trades),
-            "net_mean_return": net_metrics["mean_forward_return"],
-            "net_compounded_return": net_metrics["compounded_return"],
-            "net_win_rate": net_metrics["win_rate"],
+            "net_mean_return": validation_net_metrics["mean_forward_return"],
+            "net_compounded_return": validation_net_metrics["compounded_return"],
+            "net_win_rate": validation_net_metrics["win_rate"],
         })
 
     selected = max(
@@ -1196,7 +1196,7 @@ def evaluate_predictive_model(
 
     test_trades: list[dict[str, Any]] = []
     gross_metrics: dict[str, Any] | None = None
-    net_metrics: dict[str, Any] | None = None
+    test_net_metrics: dict[str, Any] | None = None
     if selected is not None:
         test_trades = _non_overlapping_model_trades(
             partitions["test"],
@@ -1208,7 +1208,7 @@ def evaluate_predictive_model(
             gross_metrics = summarize_forward_returns([
                 {"forward_return": trade["gross_forward_return"]} for trade in test_trades
             ])
-            net_metrics = summarize_forward_returns([
+            test_net_metrics = summarize_forward_returns([
                 {"forward_return": trade["net_forward_return"]} for trade in test_trades
             ])
 
@@ -1216,8 +1216,9 @@ def evaluate_predictive_model(
         status = "INSUFFICIENT_VALIDATION_TRADES"
     elif (
         len(test_trades) >= min_test_trades
-        and net_metrics is not None
-        and float(net_metrics["mean_forward_return"]) > 0
+        and test_net_metrics is not None
+        and isinstance(test_net_metrics["mean_forward_return"], (int, float))
+        and test_net_metrics["mean_forward_return"] > 0
         and test_classification["balanced_accuracy"] is not None
         and float(test_classification["balanced_accuracy"]) > 0.5
     ):
@@ -1253,7 +1254,7 @@ def evaluate_predictive_model(
             "classification": test_classification,
             "selected_threshold_trade_count": len(test_trades),
             "gross_trade_metrics": gross_metrics,
-            "net_trade_metrics": net_metrics,
+            "net_trade_metrics": test_net_metrics,
             "trades": test_trades,
         },
         "split": {
