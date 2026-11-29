@@ -10,7 +10,10 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 
 from kvr_rapid_fire.config import get_settings
-from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
+from kvr_rapid_fire.cross_asset import (
+    build_cross_asset_intelligence,
+    build_walk_forward_portfolio,
+)
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
@@ -557,6 +560,7 @@ async def research_predictive_model_all(
         "cross_asset_intelligence": cross_asset,
         "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
         "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "walk_forward_portfolio": walk_forward_portfolio,
         "parameters": {
             "bars_count": bars_count,
             "horizon_bars": horizon_bars,
@@ -671,6 +675,18 @@ async def research_predictive_walk_forward_all(
             })
 
     completed = [item for item in results if item["status"] == "COMPLETED"]
+    walk_forward_portfolio = build_walk_forward_portfolio(
+        results,
+        universe_count=len(symbols),
+        virtual_capital=100.0,
+    )
+    # Keep detailed event journals internal to the synchronized portfolio replay.
+    for item in results:
+        report = item.get("report")
+        if isinstance(report, dict):
+            for fold in report.get("folds", []):
+                if isinstance(fold, dict):
+                    fold.pop("test_trades", None)
     return {
         "account_mode": "DEMO",
         "execution_mode": "READ_ONLY",
