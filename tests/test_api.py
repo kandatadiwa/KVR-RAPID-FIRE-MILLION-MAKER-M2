@@ -535,6 +535,11 @@ def test_predictive_walk_forward_all_runs_visible_demo_universe(monkeypatch):
     assert body["universe_count"] == 2
     assert body["completed_count"] == 1
     assert body["skipped_count"] == 1
+    robustness = body["cross_asset_robustness"]
+    assert robustness["method"] == "CROSS_ASSET_WALK_FORWARD_CONSISTENCY_AND_COST_RESILIENCE"
+    assert robustness["instrument_count"] == 1
+    assert robustness["skipped_count"] == 1
+    assert robustness["ranking"][0]["symbol"] == "XAUUSD"
     by_symbol = {item["symbol"]: item for item in body["results"]}
     assert by_symbol["XAUUSD"]["status"] == "COMPLETED"
     walk_forward = by_symbol["XAUUSD"]["report"]

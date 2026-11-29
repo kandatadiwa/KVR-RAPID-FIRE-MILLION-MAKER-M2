@@ -127,8 +127,22 @@ type PredictiveBatchReport = {
   }>;
   interpretation: string;
 };
+type CrossAssetRobustnessReport = {
+  method: string; instrument_count: number; skipped_count: number; failed_count: number;
+  ranking: Array<{
+    symbol: string; fold_count: number; qualified_fold_count: number;
+    positive_net_fold_count: number; positive_net_fold_fraction: number | null;
+    total_qualified_test_trades: number; robustness_tier: string;
+    cost_stress: Array<{
+      cost_multiplier: number; positive_net_fold_fraction: number | null;
+      pooled_net_mean_return: number | null; survives_positive_net_mean: boolean;
+    }>;
+  }>;
+  interpretation: string; guardrails: string[];
+};
 type PredictiveWalkForwardBatchReport = {
   universe_count: number; completed_count: number; skipped_count: number; failed_count: number;
+  cross_asset_robustness: CrossAssetRobustnessReport;
   results: Array<{
     symbol: string; status: string; error?: string;
     report?: {
@@ -651,6 +665,23 @@ export default function App() {
             <td>{item.report?.pooled_net_test_metrics ? formatPercent(item.report.pooled_net_test_metrics.compounded_return) : "—"}</td>
           </tr>)}</tbody></table></div>
           <p className="research-disclaimer">{walkForwardReport.interpretation}</p>
+          <section className="research-results">
+            <h3>Cross-asset robustness · walk-forward consistency</h3>
+            <p className="research-disclaimer">{walkForwardReport.cross_asset_robustness.interpretation}</p>
+            <div className="table-wrap"><table><thead><tr>
+              <th>Instrument</th><th>Qualified folds</th><th>Positive net folds</th><th>1.5× cost net mean</th><th>Robustness tier</th>
+            </tr></thead><tbody>{walkForwardReport.cross_asset_robustness.ranking.map(row => {
+              const stress = row.cost_stress.find(item => item.cost_multiplier === 1.5);
+              return <tr key={row.symbol}>
+                <td className="symbol">{row.symbol}</td>
+                <td>{row.qualified_fold_count}</td>
+                <td>{row.positive_net_fold_fraction == null ? "—" : formatPercent(row.positive_net_fold_fraction)}</td>
+                <td>{stress?.pooled_net_mean_return == null ? "—" : formatPercent(stress.pooled_net_mean_return)}</td>
+                <td>{row.robustness_tier.replace(/_/g, " ")}</td>
+              </tr>;
+            })}</tbody></table></div>
+            <p className="research-disclaimer">{walkForwardReport.cross_asset_robustness.guardrails.join(" ")}</p>
+          </section>
           {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <div key={item.symbol}>
             <h4>{item.symbol} · Transaction-cost stress</h4>
             <div className="table-wrap"><table><thead><tr><th>Cost multiplier</th><th>Total round-trip bps</th><th>Held-out trades</th><th>Qualified folds</th><th>Positive folds</th><th>Pooled net mean</th><th>Pooled compounded</th><th>Positive net mean?</th></tr></thead>

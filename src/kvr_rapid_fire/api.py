@@ -14,6 +14,7 @@ from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
+from kvr_rapid_fire.portfolio_robustness import build_walk_forward_robustness
 from kvr_rapid_fire.research import (
     audit_ohlc_history,
     build_causal_feature_dataset,
@@ -671,6 +672,7 @@ async def research_predictive_walk_forward_all(
             })
 
     completed = [item for item in results if item["status"] == "COMPLETED"]
+    cross_asset_robustness = build_walk_forward_robustness(results)
     return {
         "account_mode": "DEMO",
         "execution_mode": "READ_ONLY",
@@ -679,6 +681,7 @@ async def research_predictive_walk_forward_all(
         "completed_count": len(completed),
         "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
         "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "cross_asset_robustness": cross_asset_robustness,
         "parameters": {
             "bars_count": bars_count,
             "horizon_bars": horizon_bars,
