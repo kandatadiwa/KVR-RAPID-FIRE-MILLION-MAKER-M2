@@ -36,6 +36,9 @@ type MultiAssetItem = {
     bar_count: number; gap_count: number; invalid_ohlc_count: number;
     duplicate_timestamp_count: number; out_of_order_timestamp_count: number;
   };
+  history_window?: {
+    requested_bars: number; received_bars: number; span_days: number; request_fulfilled: boolean;
+  };
   baseline?: {
     trade_count: number; gross_metrics: BacktestMetric | null; net_metrics: BacktestMetric | null;
     directional_metrics: { BUY: DirectionalMetrics; SELL: DirectionalMetrics };
@@ -168,7 +171,7 @@ export default function App() {
     }
     setMultiLoading(true); setMultiMessage("Running data audits, directional backtests, EMA stability and walk-forward validation across Market Watch…"); setMultiReport(null);
     try {
-      const params = new URLSearchParams({ holding_bars: "5", bars_count: "5000", test_start_fraction: "0.70" });
+      const params = new URLSearchParams({ holding_bars: "5", bars_count: "50000", test_start_fraction: "0.70" });
       const response = await fetch(`/api/research/validate-all?${params.toString()}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(costsBySymbol)
       });
@@ -296,9 +299,9 @@ export default function App() {
           <Metric label="Skipped" value={String(multiReport.skipped_count)} sub="Missing explicit costs or assumptions" />
           <Metric label="Failed" value={String(multiReport.failed_count)} sub="Instrument-level errors" />
         </div>
-        <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Status</th><th>Bars</th><th>Gaps</th><th>Trades</th><th>BUY</th><th>SELL</th><th>Gross mean</th><th>Net mean</th><th>Net win rate</th><th>Stable configs</th><th>Details</th></tr></thead>
+        <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Status</th><th>Bars received/requested</th><th>History days</th><th>Gaps</th><th>Trades</th><th>BUY</th><th>SELL</th><th>Gross mean</th><th>Net mean</th><th>Net win rate</th><th>Stable configs</th><th>Details</th></tr></thead>
           <tbody>{multiReport.results.map(item => <tr key={item.symbol}><td className="symbol">{item.symbol}</td><td>{item.status}</td>
-            <td>{item.history_quality?.bar_count ?? "—"}</td><td>{item.history_quality?.gap_count ?? "—"}</td>
+            <td>{item.history_window ? `${item.history_window.received_bars}/${item.history_window.requested_bars}` : item.history_quality?.bar_count ?? "—"}</td><td>{item.history_window?.span_days.toFixed(2) ?? "—"}</td><td>{item.history_quality?.gap_count ?? "—"}</td>
             <td>{item.baseline?.trade_count ?? "—"}</td>
             <td>{item.baseline?.directional_metrics.BUY.trade_count ?? "—"}</td>
             <td>{item.baseline?.directional_metrics.SELL.trade_count ?? "—"}</td>

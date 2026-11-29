@@ -131,3 +131,19 @@ rather than silently omitted. Time gaps are observations and are not automatical
 called missing candles because market sessions and broker schedules differ.
 Estimated transaction costs are not verified fills. The endpoint remains
 DEMO-only and READ-ONLY; it does not place, modify, or close orders.
+
+
+### Historical M1 coverage
+
+Research endpoints request 50,000 closed M1 bars per instrument by default and
+accept up to 100,000. Actual history returned by MT5 is reported separately from
+the requested count, with first/last candle timestamps and elapsed span in days.
+If MT5 returns fewer bars than requested, the validation report raises a warning;
+it does not pretend the requested history was received.
+
+For deeper tests, configure MetaTrader 5 under **Tools → Options → Charts →
+Max bars in chart** to at least 100,000, then ensure the broker has loaded the
+required symbol history. The broker's available history and terminal settings
+still determine how many bars are actually returned. A 50,000-bar M1 sample is
+a starting research window, not a substitute for multi-month or multi-regime
+validation.
