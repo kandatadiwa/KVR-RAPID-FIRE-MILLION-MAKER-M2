@@ -371,7 +371,9 @@ def test_predictive_model_endpoint_returns_demo_read_only_report(monkeypatch):
     assert body["history"]["feature_rows"] > 0
 
 
-def test_predictive_model_endpoint_rejects_real_accounts_unknown_symbols_and_bad_embargo(monkeypatch):
+def test_predictive_model_endpoint_rejects_real_accounts_unknown_symbols_and_bad_embargo(
+    monkeypatch,
+):
     monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
     costs = {
         "spread_bps_round_trip": 2,
