@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import isfinite
+from math import exp, isfinite, log
 from statistics import fmean, pstdev
 from typing import Any
 
@@ -918,8 +918,8 @@ def build_causal_feature_dataset(
 
 def _sigmoid(value: float) -> float:
     if value >= 0:
-        return 1.0 / (1.0 + __import__("math").exp(-value))
-    exp_value = __import__("math").exp(value)
+        return 1.0 / (1.0 + exp(-value))
+    exp_value = exp(value)
     return exp_value / (1.0 + exp_value)
 
 
@@ -1143,12 +1143,6 @@ def evaluate_predictive_model(
     train_majority_fraction = max(
         model["training_positive_fraction"], 1.0 - model["training_positive_fraction"]
     )
-    validation_majority_accuracy = max(
-        sum(float(record["forward_return"]) > 0 for record in partitions["validation"]),
-        sum(float(record["forward_return"]) <= 0 for record in partitions["validation"]),
-    ) / len(partitions["validation"])
-    del validation_majority_accuracy
-
     total_cost_bps = (
         spread_bps_round_trip
         + commission_bps_round_trip
