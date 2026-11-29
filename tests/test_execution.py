@@ -83,17 +83,17 @@ def test_engine_rejects_minimum_volume_when_fixed_dollar_risk_is_exceeded():
     assert adapter.sent == []
 
 
-def test_engine_blocks_duplicate_symbol_positions():
+def test_engine_allows_multiple_positions_on_same_asset_below_per_asset_cap():
     existing = [{
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 99.5, "tp": 101.0,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter)
+    engine = DemoExecutionEngine(adapter, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 0
-    assert report["blocked"][0]["reason"] == "POSITION_ALREADY_OPEN"
+    assert report["submitted"] == 1
+    assert report["orders"][0]["symbol"] == "EURUSD"
 
 
 def test_engine_blocks_account_with_unprotected_open_position():
@@ -142,3 +142,24 @@ def test_engine_rechecks_live_spread_before_order_submission():
     assert report["submitted"] == 0
     assert report["blocked"][0]["reason"] == "LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR"
     assert adapter.sent == []
+
+
+def test_engine_caps_each_asset_at_three_open_positions_independently():
+    existing = [
+        {
+            "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+            "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+        }
+        for _ in range(3)
+    ]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = DemoExecutionEngine(adapter, max_positions_per_asset=3)
+    report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
+
+    assert report["submitted"] == 1
+    assert report["orders"][0]["symbol"] == "XAUUSD"
+    assert any(
+        item["symbol"] == "EURUSD"
+        and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
+        for item in report["blocked"]
+    )
