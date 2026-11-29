@@ -5,7 +5,8 @@ import pytest
 from kvr_rapid_fire.research import (
     apply_transaction_costs,
     audit_ohlc_history,
-    build_causal_feature_dataset,\n    build_forward_return_records,
+    build_causal_feature_dataset,
+    build_forward_return_records,
     chronological_partition,
     evaluate_cost_adjusted_out_of_sample,
     evaluate_ema_parameter_stability,
