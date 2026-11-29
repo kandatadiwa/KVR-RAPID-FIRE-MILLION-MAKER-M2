@@ -297,6 +297,185 @@ def evaluate_cost_adjusted_out_of_sample(
     }
 
 
+def _ema_series(values: list[float], period: int) -> list[float]:
+    if period < 1:
+        raise ValueError("EMA periods must be positive integers")
+    alpha = 2.0 / (period + 1.0)
+    result = [values[0]]
+    for value in values[1:]:
+        result.append(alpha * value + (1.0 - alpha) * result[-1])
+    return result
+
+
+def evaluate_ema_parameter_stability(
+    bars: list[dict[str, Any]],
+    parameter_sets: list[dict[str, int]],
+    *,
+    horizon_bars: int,
+    spread_bps_round_trip: float,
+    commission_bps_round_trip: float,
+    slippage_bps_per_side: float,
+    train_fraction: float = 0.60,
+    validation_fraction: float = 0.20,
+    embargo_bars: int = 1,
+    min_test_samples: int = 10,
+) -> dict[str, Any]:
+    """Compare EMA trend-alignment configurations on one shared chronological test window.
+
+    Signals use only the current completed bar and EMA values calculated through
+    that bar. Labels use future closes. The global bar timeline defines split
+    boundaries so sparse configurations cannot receive different test periods.
+    """
+    if not parameter_sets:
+        raise ValueError("at least one EMA parameter set is required")
+    if not 0.0 < train_fraction < 1.0 or not 0.0 < validation_fraction < 1.0:
+        raise ValueError("train and validation fractions must be between 0 and 1")
+    if train_fraction + validation_fraction >= 1.0:
+        raise ValueError("train and validation fractions must leave a test partition")
+    if embargo_bars < 0 or min_test_samples < 1:
+        raise ValueError("embargo_bars must be non-negative and min_test_samples positive")
+
+    # Reuse the label builder for strict timestamp and close validation.
+    validated_bars = build_forward_return_records(
+        bars, {}, horizon_bars=horizon_bars
+    )
+    del validated_bars
+    timestamps = [int(bar["time"]) for bar in bars]
+    closes = [float(bar["close"]) for bar in bars]
+    train_end = int(len(bars) * train_fraction)
+    validation_end = int(len(bars) * (train_fraction + validation_fraction))
+    validation_start = train_end + embargo_bars
+    test_start = validation_end + embargo_bars
+    if (
+        train_end < 1
+        or validation_start >= validation_end
+        or test_start >= len(bars)
+    ):
+        raise ValueError("not enough bars after applying split fractions and embargo")
+
+    validation_start_time = timestamps[validation_start]
+    validation_end_time = timestamps[validation_end - 1]
+    test_start_time = timestamps[test_start]
+    seen: set[tuple[int, int, int]] = set()
+    results: list[dict[str, Any]] = []
+
+    for params in parameter_sets:
+        try:
+            fast_period = params["fast_period"]
+            medium_period = params["medium_period"]
+            slow_period = params["slow_period"]
+        except (KeyError, TypeError) as exc:
+            raise ValueError(
+                "each parameter set needs fast_period, medium_period, and slow_period"
+            ) from exc
+        periods = (fast_period, medium_period, slow_period)
+        if any(not isinstance(period, int) or isinstance(period, bool) or period < 2
+               for period in periods):
+            raise ValueError("EMA periods must be integers of at least 2")
+        if not fast_period < medium_period < slow_period:
+            raise ValueError("EMA periods must satisfy fast < medium < slow")
+        if periods in seen:
+            raise ValueError("duplicate EMA parameter sets are not allowed")
+        seen.add(periods)
+
+        fast_values = _ema_series(closes, fast_period)
+        medium_values = _ema_series(closes, medium_period)
+        slow_values = _ema_series(closes, slow_period)
+        signals: dict[int, str] = {}
+        for index, timestamp in enumerate(timestamps):
+            if index + 1 < slow_period:
+                continue
+            if (
+                fast_values[index] > medium_values[index] > slow_values[index]
+                and closes[index] > fast_values[index]
+            ):
+                signals[timestamp] = "BUY"
+            elif (
+                fast_values[index] < medium_values[index] < slow_values[index]
+                and closes[index] < fast_values[index]
+            ):
+                signals[timestamp] = "SELL"
+
+        labels = build_forward_return_records(
+            bars, signals, horizon_bars=horizon_bars
+        )
+        train_count = sum(
+            record["time"] < validation_start_time
+            and record["label_end_time"] < validation_start_time
+            for record in labels
+        )
+        validation_count = sum(
+            validation_start_time <= record["time"] <= validation_end_time
+            and record["label_end_time"] < test_start_time
+            for record in labels
+        )
+        test_labels = [
+            record for record in labels if record["time"] >= test_start_time
+        ]
+        adjusted = apply_transaction_costs(
+            test_labels,
+            spread_bps_round_trip=spread_bps_round_trip,
+            commission_bps_round_trip=commission_bps_round_trip,
+            slippage_bps_per_side=slippage_bps_per_side,
+        )
+        net_records = [
+            {"forward_return": record["net_forward_return"]}
+            for record in adjusted
+        ]
+        sufficient = len(net_records) >= min_test_samples
+        results.append({
+            "parameters": {
+                "fast_period": fast_period,
+                "medium_period": medium_period,
+                "slow_period": slow_period,
+            },
+            "train_signal_count": train_count,
+            "validation_signal_count": validation_count,
+            "test_signal_count": len(test_labels),
+            "sufficient_test_sample": sufficient,
+            "net_test_metrics": (
+                summarize_forward_returns(net_records) if net_records else None
+            ),
+        })
+
+    qualified = [
+        item for item in results
+        if item["sufficient_test_sample"] and item["net_test_metrics"] is not None
+    ]
+    positive_count = sum(
+        item["net_test_metrics"]["mean_forward_return"] > 0 for item in qualified
+    )
+    return {
+        "method": "EMA_PARAMETER_STABILITY_SHARED_CHRONOLOGICAL_TEST",
+        "signal_rule": "EMA fast > medium > slow and close > fast for BUY; inverse for SELL",
+        "horizon_bars": horizon_bars,
+        "train_end_time": timestamps[train_end - 1],
+        "validation_start_time": validation_start_time,
+        "validation_end_time": validation_end_time,
+        "test_start_time": test_start_time,
+        "embargo_bars": embargo_bars,
+        "min_test_samples": min_test_samples,
+        "cost_assumptions_bps": {
+            "spread_bps_round_trip": spread_bps_round_trip,
+            "commission_bps_round_trip": commission_bps_round_trip,
+            "slippage_bps_per_side": slippage_bps_per_side,
+        },
+        "configuration_count": len(results),
+        "qualified_configuration_count": len(qualified),
+        "positive_net_configuration_fraction": (
+            positive_count / len(qualified) if qualified else None
+        ),
+        "configurations": results,
+        "interpretation": (
+            "All configurations use the same bar-time test window. Only completed-bar "
+            "EMA trend-alignment signals are evaluated. Net returns subtract the stated "
+            "approximate costs. Configurations below the minimum test sample are not "
+            "included in the stability fraction. This is sensitivity analysis, not proof "
+            "of profitability or an instruction to select the best-performing parameters."
+        ),
+    }
+
+
 def audit_ohlc_history(
     bars: list[dict[str, Any]],
     *,
