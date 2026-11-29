@@ -129,3 +129,16 @@ def test_pending_orders_block_new_automated_entries():
     assert report["submitted"] == 0
     assert report["pending_orders"] == 1
     assert report["blocked"][0]["reason"] == "PENDING_ORDERS_PRESENT_UNASSESSED"
+
+
+def test_engine_rechecks_live_spread_before_order_submission():
+    adapter = FakeExecutionAdapter()
+    adapter.tick = lambda symbol: {
+        "ask": 101.0, "bid": 100.0, "time_msc": int(time.time() * 1000)
+    }
+    engine = DemoExecutionEngine(adapter, max_spread_atr_fraction=0.15)
+    report = engine.process([candidate("EURUSD")])
+
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == "LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR"
+    assert adapter.sent == []
