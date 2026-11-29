@@ -187,7 +187,7 @@ def _portfolio_test(
 
     final_equity = equity
     return {
-        "status": "COMPLETED",
+        "status": "COMPLETED" if all_trades else "NO_TEST_TRADES",
         "accounting_model": "FIXED_EQUAL_PER_SYMBOL_SLEEVES_COMPOUNDED_PER_SYMBOL",
         "initial_virtual_capital": virtual_capital,
         "final_virtual_equity": final_equity,
