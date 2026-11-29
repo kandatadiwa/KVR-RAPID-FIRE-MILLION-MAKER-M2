@@ -27,6 +27,17 @@ type BacktestReport = {
   gross_metrics: BacktestMetric | null; net_metrics: BacktestMetric | null;
   trades: BacktestTrade[]; interpretation: string;
 };
+type MultiAssetItem = {
+  symbol: string; status: "COMPLETED" | "SKIPPED" | "FAILED"; error?: string;
+  trade_count?: number; gross_metrics?: BacktestMetric | null; net_metrics?: BacktestMetric | null;
+  cost_assumptions_bps?: Record<string, number>;
+};
+type MultiAssetReport = {
+  universe_count: number; completed_count: number; skipped_count: number;
+  failed_count: number; results: MultiAssetItem[]; interpretation: string;
+};
+type CostInputs = { spread: string; commission: string; slippage: string };
+
 const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY",
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
@@ -47,7 +58,8 @@ export default function App() {
   const [backtest, setBacktest] = useState<BacktestReport | null>(null);
   const [spreadBps, setSpreadBps] = useState("2");
   const [commissionBps, setCommissionBps] = useState("0");
-  const [slippageBps, setSlippageBps] = useState("1");\n  const [multiCosts, setMultiCosts] = useState<Record<string, CostInputs>>({});\n  const [multiLoading, setMultiLoading] = useState(false);\n  const [multiMessage, setMultiMessage] = useState("");\n  const [multiReport, setMultiReport] = useState<MultiAssetReport | null>(null);
+  const [slippageBps, setSlippageBps] = useState("1");
+  const [multiCosts, setMultiCosts] = useState<Record<string, CostInputs>>({});\n  const [multiLoading, setMultiLoading] = useState(false);\n  const [multiMessage, setMultiMessage] = useState("");\n  const [multiReport, setMultiReport] = useState<MultiAssetReport | null>(null);
 
   const refresh = useCallback(async () => {
     try {
