@@ -476,6 +476,132 @@ def evaluate_ema_parameter_stability(
     }
 
 
+def run_ema_backtest(
+    bars: list[dict[str, Any]],
+    *,
+    fast_period: int,
+    medium_period: int,
+    slow_period: int,
+    holding_bars: int,
+    spread_bps_round_trip: float,
+    commission_bps_round_trip: float,
+    slippage_bps_per_side: float,
+    test_start_fraction: float = 0.70,
+) -> dict[str, Any]:
+    """Run a deterministic, read-only EMA backtest on completed OHLC bars.
+
+    A signal is formed at a completed bar close. Entry occurs at the next bar
+    open; exit occurs at the close after holding_bars full bars. Trades do not
+    overlap. The initial test fraction is used only to warm indicators; only
+    signals at or after the test boundary contribute to reported metrics.
+    """
+    periods = (fast_period, medium_period, slow_period)
+    if any(not isinstance(period, int) or isinstance(period, bool) or period < 2
+           for period in periods):
+        raise ValueError("EMA periods must be integers of at least 2")
+    if not fast_period < medium_period < slow_period:
+        raise ValueError("EMA periods must satisfy fast < medium < slow")
+    if not isinstance(holding_bars, int) or isinstance(holding_bars, bool) or holding_bars < 1:
+        raise ValueError("holding_bars must be a positive integer")
+    if not 0.0 < test_start_fraction < 1.0:
+        raise ValueError("test_start_fraction must be between 0 and 1")
+
+    quality = audit_ohlc_history(bars)
+    if not bars or quality["invalid_ohlc_count"] or quality["duplicate_timestamp_count"] or quality["out_of_order_timestamp_count"]:
+        raise ValueError("backtest requires non-empty, valid, strictly ordered OHLC history")
+    timestamps = [int(bar["time"]) for bar in bars]
+    opens = [float(bar["open"]) for bar in bars]
+    closes = [float(bar["close"]) for bar in bars]
+    if any(not isfinite(value) or value <= 0 for value in opens + closes):
+        raise ValueError("backtest open and close prices must be finite and positive")
+    test_start_index = int(len(bars) * test_start_fraction)
+    if test_start_index < slow_period or test_start_index + holding_bars >= len(bars):
+        raise ValueError("not enough bars for EMA warm-up and the requested test period")
+
+    fast_values = _ema_series(closes, fast_period)
+    medium_values = _ema_series(closes, medium_period)
+    slow_values = _ema_series(closes, slow_period)
+    raw_trades: list[dict[str, Any]] = []
+    next_available_signal_index = test_start_index
+
+    for signal_index in range(max(slow_period - 1, test_start_index), len(bars) - holding_bars):
+        if signal_index < next_available_signal_index:
+            continue
+        if (
+            fast_values[signal_index] > medium_values[signal_index] > slow_values[signal_index]
+            and closes[signal_index] > fast_values[signal_index]
+        ):
+            direction = "BUY"
+        elif (
+            fast_values[signal_index] < medium_values[signal_index] < slow_values[signal_index]
+            and closes[signal_index] < fast_values[signal_index]
+        ):
+            direction = "SELL"
+        else:
+            continue
+
+        entry_index = signal_index + 1
+        exit_index = entry_index + holding_bars - 1
+        if exit_index >= len(bars):
+            continue
+        entry_price = opens[entry_index]
+        exit_price = closes[exit_index]
+        gross_return = (
+            exit_price / entry_price - 1.0
+            if direction == "BUY"
+            else entry_price / exit_price - 1.0
+        )
+        raw_trades.append({
+            "signal_time": timestamps[signal_index],
+            "entry_time": timestamps[entry_index],
+            "exit_time": timestamps[exit_index],
+            "direction": direction,
+            "entry_price": entry_price,
+            "exit_price": exit_price,
+            "forward_return": gross_return,
+        })
+        next_available_signal_index = exit_index
+
+    adjusted = apply_transaction_costs(
+        raw_trades,
+        spread_bps_round_trip=spread_bps_round_trip,
+        commission_bps_round_trip=commission_bps_round_trip,
+        slippage_bps_per_side=slippage_bps_per_side,
+    )
+    net_records = [
+        {"forward_return": trade["net_forward_return"]}
+        for trade in adjusted
+    ]
+    return {
+        "method": "NEXT_BAR_OPEN_FIXED_HORIZON_NON_OVERLAPPING_EMA_BACKTEST",
+        "parameters": {
+            "fast_period": fast_period,
+            "medium_period": medium_period,
+            "slow_period": slow_period,
+            "holding_bars": holding_bars,
+        },
+        "test_start_time": timestamps[test_start_index],
+        "trade_count": len(adjusted),
+        "cost_assumptions_bps": {
+            "spread_bps_round_trip": spread_bps_round_trip,
+            "commission_bps_round_trip": commission_bps_round_trip,
+            "slippage_bps_per_side": slippage_bps_per_side,
+        },
+        "gross_metrics": summarize_forward_returns(raw_trades) if raw_trades else None,
+        "net_metrics": summarize_forward_returns(net_records) if net_records else None,
+        "trades": adjusted,
+        "history_quality": quality,
+        "interpretation": (
+            "Signals use completed bars only; entries occur at the next bar open and "
+            "exits at the close after the configured holding period. Trades are "
+            "non-overlapping. Net returns subtract stated approximate costs. This "
+            "does not model broker fills, bid/ask path, stops, take-profits, financing, "
+            "market impact, latency, leverage, or position sizing. Historical results "
+            "do not establish future profitability."
+        ),
+    }
+
+
 def audit_ohlc_history(
     bars: list[dict[str, Any]],
     *,
