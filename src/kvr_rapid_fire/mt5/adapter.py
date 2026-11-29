@@ -126,6 +126,72 @@ class MT5Adapter:
             "volume": float(tick.volume),
         }
 
+
+    def positions(self) -> list[dict[str, Any]]:
+        self._require_connection()
+        rows = self._mt5.positions_get()
+        if rows is None:
+            raise RuntimeError(f"MT5 positions_get failed: {self._mt5.last_error()}")
+        return [{
+            "ticket": int(row.ticket),
+            "symbol": str(row.symbol),
+            "type": "BUY" if int(row.type) == int(self._mt5.POSITION_TYPE_BUY) else "SELL",
+            "volume": float(row.volume),
+            "price_open": float(row.price_open),
+            "sl": float(row.sl),
+            "tp": float(row.tp),
+            "magic": int(row.magic),
+        } for row in rows]
+
+    def calculate_profit(
+        self, direction: str, symbol: str, volume: float, entry: float, exit_price: float
+    ) -> float | None:
+        self._require_connection()
+        order_type = self._mt5.ORDER_TYPE_BUY if direction == "BUY" else self._mt5.ORDER_TYPE_SELL
+        result = self._mt5.order_calc_profit(order_type, symbol, volume, entry, exit_price)
+        return float(result) if result is not None else None
+
+    def submit_market_order(
+        self, *, symbol: str, direction: str, volume: float,
+        stop_loss: float, take_profit: float, magic: int
+    ) -> dict[str, Any]:
+        self._require_connection()
+        account = self.account_snapshot()
+        if account.get("trade_mode") != "DEMO":
+            raise RuntimeError("Order submission blocked: MT5 account is not DEMO.")
+        info = self._mt5.symbol_info(symbol)
+        tick = self._mt5.symbol_info_tick(symbol)
+        if info is None or tick is None or not info.visible:
+            return {"success": False, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
+        order_type = self._mt5.ORDER_TYPE_BUY if direction == "BUY" else self._mt5.ORDER_TYPE_SELL
+        price = float(tick.ask if direction == "BUY" else tick.bid)
+        request = {
+            "action": self._mt5.TRADE_ACTION_DEAL,
+            "symbol": symbol,
+            "volume": volume,
+            "type": order_type,
+            "price": price,
+            "sl": stop_loss,
+            "tp": take_profit,
+            "deviation": 20,
+            "magic": magic,
+            "comment": "KVR-M2-DEMO",
+            "type_time": self._mt5.ORDER_TIME_GTC,
+            "type_filling": self._mt5.ORDER_FILLING_IOC,
+        }
+        check = self._mt5.order_check(request)
+        if check is None or int(check.retcode) != 0:
+            detail = self._mt5.last_error() if check is None else getattr(check, "comment", str(check.retcode))
+            return {"success": False, "error": f"ORDER_CHECK_FAILED: {detail}"}
+        result = self._mt5.order_send(request)
+        if result is None:
+            return {"success": False, "error": f"ORDER_SEND_FAILED: {self._mt5.last_error()}"}
+        done = int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009))
+        placed = int(getattr(self._mt5, "TRADE_RETCODE_PLACED", 10008))
+        if int(result.retcode) not in {done, placed}:
+            return {"success": False, "error": f"ORDER_REJECTED: {result.retcode} {result.comment}"}
+        return {"success": True, "ticket": int(getattr(result, "order", 0) or getattr(result, "deal", 0))}
+
     def shutdown(self) -> None:
         if self._connected and self._mt5 is not None:
             self._mt5.shutdown()
