@@ -12,7 +12,13 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
-from kvr_rapid_fire.research import (\n    audit_ohlc_history,\n    evaluate_ema_parameter_stability,\n    evaluate_walk_forward,\n    run_ema_backtest,\n    summarize_directional_trade_metrics,\n)
+from kvr_rapid_fire.research import (
+    audit_ohlc_history,
+    evaluate_ema_parameter_stability,
+    evaluate_walk_forward,
+    run_ema_backtest,
+    summarize_directional_trade_metrics,
+)
 from kvr_rapid_fire.safety import assert_read_only_demo
 from kvr_rapid_fire.scanner import MarketScanner
 
