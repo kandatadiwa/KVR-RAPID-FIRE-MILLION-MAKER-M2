@@ -5,6 +5,7 @@ from typing import Any
 
 from kvr_rapid_fire.intelligence import MarketAssessment, assess_symbol, rank_assessments
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
+from kvr_rapid_fire.research import audit_ohlc_history
 
 
 class MarketScanner:
@@ -28,11 +29,13 @@ class MarketScanner:
         symbols = self.adapter.market_watch_symbols()
         assessments: list[MarketAssessment] = []
         errors: list[dict[str, str]] = []
+        history_quality: dict[str, dict[str, Any]] = {}
         for symbol in symbols:
             try:
                 info = self.adapter.symbol_info(symbol)
                 tick = self.adapter.tick(symbol)
                 history = self.adapter.m1_rates(symbol, self.bars)
+                history_quality[symbol] = audit_ohlc_history(history)
                 assessments.append(assess_symbol(
                     symbol, info, tick, history,
                     max_spread_atr_fraction=self.max_spread_atr_fraction,
@@ -50,5 +53,6 @@ class MarketScanner:
             "assessed_count": len(assessments),
             "eligible_count": sum(item.eligible for item in assessments),
             "errors": errors,
+            "history_quality": history_quality,
             "ranked": [item.to_dict() for item in ranked],
         }
