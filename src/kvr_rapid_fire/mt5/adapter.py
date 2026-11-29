@@ -143,6 +143,21 @@ class MT5Adapter:
             "magic": int(row.magic),
         } for row in rows]
 
+    def pending_orders(self) -> list[dict[str, Any]]:
+        self._require_connection()
+        rows = self._mt5.orders_get()
+        if rows is None:
+            raise RuntimeError(f"MT5 orders_get failed: {self._mt5.last_error()}")
+        return [{
+            "ticket": int(row.ticket),
+            "symbol": str(row.symbol),
+            "type": int(row.type),
+            "volume_initial": float(row.volume_initial),
+            "price_open": float(row.price_open),
+            "sl": float(row.sl),
+            "tp": float(row.tp),
+        } for row in rows]
+
     def calculate_profit(
         self, direction: str, symbol: str, volume: float, entry: float, exit_price: float
     ) -> float | None:
