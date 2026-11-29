@@ -8,9 +8,10 @@ from kvr_rapid_fire.execution import DemoExecutionEngine
 
 
 class FakeExecutionAdapter:
-    def __init__(self, mode="DEMO", positions=None):
+    def __init__(self, mode="DEMO", positions=None, fail_tick_symbols=None):
         self.mode = mode
         self.open_positions = positions or []
+        self.fail_tick_symbols = set(fail_tick_symbols or [])
         self.sent = []
 
     def account_snapshot(self):
@@ -27,6 +28,8 @@ class FakeExecutionAdapter:
         }
 
     def tick(self, symbol):
+        if symbol in self.fail_tick_symbols:
+            raise RuntimeError("simulated tick failure")
         return {"ask": 100.01, "bid": 100.00, "time_msc": int(time.time() * 1000)}
 
     def calculate_profit(self, direction, symbol, volume, entry, stop):
@@ -100,3 +103,15 @@ def test_engine_blocks_account_with_unprotected_open_position():
 
     assert report["submitted"] == 0
     assert report["blocked"][0]["reason"] == "OPEN_POSITION_HAS_NO_VERIFIABLE_STOP"
+
+
+
+def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
+    adapter = FakeExecutionAdapter(fail_tick_symbols={"BROKEN"})
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([candidate("BROKEN"), candidate("HEALTHY")])
+
+    assert report["submitted"] == 1
+    assert report["orders"][0]["symbol"] == "HEALTHY"
+    assert report["blocked"][0]["symbol"] == "BROKEN"
+    assert "simulated tick failure" in report["blocked"][0]["reason"]
