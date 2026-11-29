@@ -4,8 +4,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 from kvr_rapid_fire.intelligence import MarketAssessment, assess_symbol, rank_assessments
-from kvr_rapid_fire.research import audit_ohlc_history
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
+from kvr_rapid_fire.research import audit_ohlc_history
 
 
 class MarketScanner:
