@@ -57,6 +57,19 @@ def _portfolio_test(
         if window is not None:
             completed.append((symbol, report, window))
 
+    if universe_count == 0:
+        return {
+            "status": "EMPTY_UNIVERSE",
+            "initial_virtual_capital": virtual_capital,
+            "universe_count": 0,
+            "included_symbols": [],
+            "trade_count": 0,
+            "interpretation": "Market Watch returned no instruments.",
+        }
+    if len(completed) > universe_count:
+        raise ValueError("completed symbol count cannot exceed the visible universe count")
+    if len({symbol for symbol, _, _ in completed}) != len(completed):
+        raise ValueError("duplicate completed symbols are not allowed")
     if not completed:
         return {
             "status": "INSUFFICIENT_COMMON_TEST_WINDOW",
@@ -165,9 +178,8 @@ def _portfolio_test(
             elif pnl < 0:
                 gross_loss_dollars += abs(pnl)
             symbol_trade_counts[symbol] += 1
-        equity = virtual_capital - sum(
-            sleeve_allocation for _ in range(universe_count - len(included_symbols))
-        ) + sum(sleeves.values())
+        idle_cash = virtual_capital - sleeve_allocation * len(included_symbols)
+        equity = idle_cash + sum(sleeves.values())
         peak = max(peak, equity)
         if peak > 0:
             max_drawdown = max(max_drawdown, (peak - equity) / peak)
@@ -245,12 +257,17 @@ def build_cross_asset_intelligence(
         raise ValueError("redundancy_threshold must be in (0, 1]")
     if min_correlation_observations < 3:
         raise ValueError("min_correlation_observations must be at least 3")
-    if not isinstance(virtual_capital, (int, float)) or not isfinite(virtual_capital) or virtual_capital <= 0:
+    if (
+        not isinstance(virtual_capital, (int, float))
+        or isinstance(virtual_capital, bool)
+        or not isfinite(virtual_capital)
+        or virtual_capital <= 0
+    ):
         raise ValueError("virtual_capital must be finite and positive")
     if universe_count is None:
         universe_count = len(results)
-    if not isinstance(universe_count, int) or isinstance(universe_count, bool) or universe_count < 1:
-        raise ValueError("universe_count must be a positive integer")
+    if not isinstance(universe_count, int) or isinstance(universe_count, bool) or universe_count < 0:
+        raise ValueError("universe_count must be a non-negative integer")
 
     ranked: list[dict[str, Any]] = []
     test_returns: dict[str, dict[int, float]] = {}
