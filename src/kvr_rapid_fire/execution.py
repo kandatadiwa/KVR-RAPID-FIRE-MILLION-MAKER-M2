@@ -1,7 +1,7 @@
 from __future__ import annotations
 
-from typing import Any
 import time
+from typing import Any
 
 
 class DemoExecutionEngine:
@@ -98,9 +98,15 @@ class DemoExecutionEngine:
                 continue
             risk_distance = entry - stop if direction == "BUY" else stop - entry
             if risk_distance <= 0:
-                report["blocked"].append({"symbol": symbol, "reason": "PRICE_ALREADY_INVALIDATED_STOP"})
+                report["blocked"].append({
+                    "symbol": symbol, "reason": "PRICE_ALREADY_INVALIDATED_STOP"
+                })
                 continue
-            target = entry + 2.0 * risk_distance if direction == "BUY" else entry - 2.0 * risk_distance
+            target = (
+                entry + 2.0 * risk_distance
+                if direction == "BUY"
+                else entry - 2.0 * risk_distance
+            )
             if direction not in {"BUY", "SELL"} or (
                 direction == "BUY" and not (0 < stop < entry < target)
             ) or (direction == "SELL" and not (0 < target < entry < stop)):
