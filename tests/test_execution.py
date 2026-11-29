@@ -20,6 +20,9 @@ class FakeExecutionAdapter:
     def positions(self):
         return list(self.open_positions)
 
+    def pending_orders(self):
+        return []
+
     def symbol_info(self, symbol):
         return {
             "visible": True, "trade_allowed": True,
@@ -115,3 +118,14 @@ def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
     assert report["orders"][0]["symbol"] == "HEALTHY"
     assert report["blocked"][0]["symbol"] == "BROKEN"
     assert "simulated tick failure" in report["blocked"][0]["reason"]
+
+
+def test_pending_orders_block_new_automated_entries():
+    adapter = FakeExecutionAdapter()
+    adapter.pending_orders = lambda: [{"symbol": "GBPUSD", "ticket": 55}]
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([candidate("EURUSD")])
+
+    assert report["submitted"] == 0
+    assert report["pending_orders"] == 1
+    assert report["blocked"][0]["reason"] == "PENDING_ORDERS_PRESENT_UNASSESSED"
