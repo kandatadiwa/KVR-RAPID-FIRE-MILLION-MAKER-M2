@@ -1143,13 +1143,24 @@ def evaluate_predictive_model(
     train_majority_fraction = max(
         model["training_positive_fraction"], 1.0 - model["training_positive_fraction"]
     )
+    cost_inputs = {
+        "spread_bps_round_trip": spread_bps_round_trip,
+        "commission_bps_round_trip": commission_bps_round_trip,
+        "slippage_bps_per_side": slippage_bps_per_side,
+    }
+    for name, value in cost_inputs.items():
+        if (
+            not isinstance(value, (int, float))
+            or isinstance(value, bool)
+            or not isfinite(value)
+            or value < 0
+        ):
+            raise ValueError(f"{name} must be finite and non-negative")
     total_cost_bps = (
         spread_bps_round_trip
         + commission_bps_round_trip
         + 2.0 * slippage_bps_per_side
     )
-    if not isfinite(total_cost_bps) or total_cost_bps < 0:
-        raise ValueError("transaction costs must be finite and non-negative")
     cost_return = total_cost_bps / 10_000.0
 
     candidate_thresholds = (0.52, 0.55, 0.58, 0.60, 0.62, 0.65, 0.70)
