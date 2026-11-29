@@ -1,6 +1,12 @@
 from datetime import UTC, datetime
 
-from kvr_rapid_fire.intelligence import assess_symbol, atr, ema, rank_assessments
+from kvr_rapid_fire.intelligence import (
+    assess_symbol,
+    atr,
+    ema,
+    rank_assessments,
+    validate_ohlc_history,
+)
 
 
 def make_bars(count=240, trend=0.08):
@@ -72,3 +78,30 @@ def test_long_only_symbol_rejects_sell_direction():
     assert result.direction == "SELL"
     assert result.eligible is False
     assert result.reason == "DIRECTION_NOT_PERMITTED_BY_BROKER"
+
+
+
+def test_rejects_impossible_ohlc_bar():
+    bars = make_bars()
+    bars[-1] = {**bars[-1], "high": bars[-1]["close"] - 1.0}
+    result = assess_symbol("BAD_OHLC", INFO, TICK, bars)
+    assert result.eligible is False
+    assert result.reason == "INVALID_OHLC_HISTORY"
+
+
+def test_rejects_non_finite_ohlc_value():
+    bars = make_bars()
+    bars[-1] = {**bars[-1], "low": float("nan")}
+    assert validate_ohlc_history(bars) == "INVALID_OHLC_HISTORY"
+
+
+def test_rejects_duplicate_or_out_of_order_bar_timestamps():
+    bars = make_bars()
+    bars[-1] = {**bars[-1], "time": bars[-2]["time"]}
+    result = assess_symbol("DUPLICATE_TIME", INFO, TICK, bars)
+    assert result.eligible is False
+    assert result.reason == "NON_CHRONOLOGICAL_HISTORY"
+
+
+def test_accepts_valid_ordered_ohlc_history():
+    assert validate_ohlc_history(make_bars()) is None
