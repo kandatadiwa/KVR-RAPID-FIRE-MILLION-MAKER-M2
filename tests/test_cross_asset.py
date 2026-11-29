@@ -100,8 +100,9 @@ def test_portfolio_replay_uses_common_window_and_fixed_equal_sleeves() -> None:
     assert portfolio["trade_count"] == 2
     assert portfolio["trades_excluded_outside_common_window"] == 1
     assert portfolio["per_symbol_sleeve_allocation"] == pytest.approx(100 / 3)
-    assert portfolio["cash_reserved_for_skipped_or_failed_symbols"] == pytest.approx(100 / 3)
-    assert portfolio["final_virtual_equity"] == pytest.approx(100 + (100 / 3) * 0.10 - (100 / 3) * 0.05)
+    assert portfolio["cash_reserved_for_excluded_symbols"] == pytest.approx(100 / 3)
+    expected_equity = 100 + (100 / 3) * 0.10 - (100 / 3) * 0.05
+    assert portfolio["final_virtual_equity"] == pytest.approx(expected_equity)
     assert portfolio["max_simultaneous_open_positions"] == 2
 
 
