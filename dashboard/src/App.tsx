@@ -27,10 +27,26 @@ type BacktestReport = {
   gross_metrics: BacktestMetric | null; net_metrics: BacktestMetric | null;
   trades: BacktestTrade[]; interpretation: string;
 };
+type DirectionalMetrics = {
+  trade_count: number; gross_metrics: BacktestMetric | null; net_metrics: BacktestMetric | null;
+};
 type MultiAssetItem = {
   symbol: string; status: "COMPLETED" | "SKIPPED" | "FAILED"; error?: string;
-  trade_count?: number; gross_metrics?: BacktestMetric | null; net_metrics?: BacktestMetric | null;
-  cost_assumptions_bps?: Record<string, number>;
+  history_quality?: {
+    bar_count: number; gap_count: number; invalid_ohlc_count: number;
+    duplicate_timestamp_count: number; out_of_order_timestamp_count: number;
+  };
+  baseline?: {
+    trade_count: number; gross_metrics: BacktestMetric | null; net_metrics: BacktestMetric | null;
+    directional_metrics: { BUY: DirectionalMetrics; SELL: DirectionalMetrics };
+  };
+  validation?: {
+    parameter_stability?: {
+      configuration_count: number; qualified_configuration_count: number;
+      positive_net_configuration_fraction: number | null;
+    } | null;
+    warnings: string[];
+  };
 };
 type MultiAssetReport = {
   universe_count: number; completed_count: number; skipped_count: number;
@@ -150,10 +166,10 @@ export default function App() {
       setMultiMessage("Enter explicit spread, commission, and slippage assumptions for at least one instrument.");
       return;
     }
-    setMultiLoading(true); setMultiMessage("Running independent backtests across the visible Market Watch universe…"); setMultiReport(null);
+    setMultiLoading(true); setMultiMessage("Running data audits, directional backtests, EMA stability and walk-forward validation across Market Watch…"); setMultiReport(null);
     try {
-      const params = new URLSearchParams({ fast_period: "9", medium_period: "21", slow_period: "50", holding_bars: "5", bars_count: "5000", test_start_fraction: "0.70" });
-      const response = await fetch(`/api/research/backtest-all?${params.toString()}`, {
+      const params = new URLSearchParams({ holding_bars: "5", bars_count: "5000", test_start_fraction: "0.70" });
+      const response = await fetch(`/api/research/validate-all?${params.toString()}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(costsBySymbol)
       });
       const body = await response.json();
@@ -259,7 +275,7 @@ export default function App() {
       </div>
       <p className="muted">Default model: EMA 9/21/50, five-bar holding period, 5,000-bar request (terminal history may return fewer). Only the final 30% is evaluated; earlier candles warm the indicators.</p>
       <div className="multi-research">
-        <h3>Full Market Watch research</h3>
+        <h3>Full Market Watch empirical validation</h3>
         <p className="muted">Set costs independently for each instrument. Instruments without all three assumptions are skipped; no Gold assumptions are copied to other markets.</p>
         <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Spread RT (bps)</th><th>Commission RT (bps)</th><th>Slippage / side (bps)</th></tr></thead>
           <tbody>{data.ranked.map(row => {
@@ -271,7 +287,7 @@ export default function App() {
             </tr>;
           })}</tbody></table></div>
         <button onClick={() => void runAllBacktests()} disabled={!connected || !data.ranked.length || multiLoading}>
-          {multiLoading ? "Researching all instruments…" : "Run full Market Watch research"}
+          {multiLoading ? "Researching all instruments…" : "Run full empirical validation"}
         </button>
         {multiMessage && <div className="notice">{multiMessage}</div>}
         {multiReport && <><div className="research-metrics">
@@ -280,11 +296,17 @@ export default function App() {
           <Metric label="Skipped" value={String(multiReport.skipped_count)} sub="Missing explicit costs or assumptions" />
           <Metric label="Failed" value={String(multiReport.failed_count)} sub="Instrument-level errors" />
         </div>
-        <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Status</th><th>Trades</th><th>Gross mean</th><th>Net mean</th><th>Net win rate</th><th>Details</th></tr></thead>
+        <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Status</th><th>Bars</th><th>Gaps</th><th>Trades</th><th>BUY</th><th>SELL</th><th>Gross mean</th><th>Net mean</th><th>Net win rate</th><th>Stable configs</th><th>Details</th></tr></thead>
           <tbody>{multiReport.results.map(item => <tr key={item.symbol}><td className="symbol">{item.symbol}</td><td>{item.status}</td>
-            <td>{item.trade_count ?? "—"}</td><td>{item.gross_metrics ? formatPercent(item.gross_metrics.mean_forward_return) : "—"}</td>
-            <td>{item.net_metrics ? formatPercent(item.net_metrics.mean_forward_return) : "—"}</td>
-            <td>{item.net_metrics ? formatPercent(item.net_metrics.win_rate) : "—"}</td><td className="reason">{item.error ?? "—"}</td></tr>)}</tbody></table></div>
+            <td>{item.history_quality?.bar_count ?? "—"}</td><td>{item.history_quality?.gap_count ?? "—"}</td>
+            <td>{item.baseline?.trade_count ?? "—"}</td>
+            <td>{item.baseline?.directional_metrics.BUY.trade_count ?? "—"}</td>
+            <td>{item.baseline?.directional_metrics.SELL.trade_count ?? "—"}</td>
+            <td>{item.baseline?.gross_metrics ? formatPercent(item.baseline.gross_metrics.mean_forward_return) : "—"}</td>
+            <td>{item.baseline?.net_metrics ? formatPercent(item.baseline.net_metrics.mean_forward_return) : "—"}</td>
+            <td>{item.baseline?.net_metrics ? formatPercent(item.baseline.net_metrics.win_rate) : "—"}</td>
+            <td>{item.validation?.parameter_stability?.positive_net_configuration_fraction != null ? formatPercent(item.validation.parameter_stability.positive_net_configuration_fraction) : "—"}</td>
+            <td className="reason">{item.error ?? item.validation?.warnings.join(" | ") ?? "—"}</td></tr>)}</tbody></table></div>
         <p className="research-disclaimer">{multiReport.interpretation}</p></>}
       </div>
 
