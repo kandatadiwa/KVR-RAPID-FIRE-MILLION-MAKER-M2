@@ -16,6 +16,7 @@ from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import (
     audit_ohlc_history,
     build_causal_feature_dataset,
+    evaluate_predictive_model,
     evaluate_ema_parameter_stability,
     evaluate_walk_forward,
     run_ema_backtest,
@@ -344,6 +345,102 @@ async def research_feature_dataset(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
         logger.exception("M1 feature dataset export failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+
+
+@app.post("/api/research/model/{symbol}")
+async def research_predictive_model(
+    symbol: str,
+    costs: Annotated[dict[str, float], Body()],
+    bars_count: int = Query(default=50000, ge=500, le=100000),
+    horizon_bars: int = Query(default=5, ge=1, le=500),
+    embargo_bars: int = Query(default=5, ge=0, le=1000),
+    min_validation_trades: int = Query(default=10, ge=1, le=1000),
+    min_test_trades: int = Query(default=30, ge=1, le=5000),
+) -> dict[str, Any]:
+    """Train and evaluate a causal logistic baseline on one visible DEMO instrument."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    required_costs = (
+        "spread_bps_round_trip",
+        "commission_bps_round_trip",
+        "slippage_bps_per_side",
+    )
+    missing = [key for key in required_costs if key not in costs]
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Missing explicit transaction-cost assumptions: {', '.join(missing)}",
+        )
+    if embargo_bars < horizon_bars:
+        raise HTTPException(
+            status_code=422,
+            detail="embargo_bars must be at least horizon_bars to prevent label overlap.",
+        )
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: predictive research requires a DEMO account.",
+        )
+    visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    if symbol not in visible_symbols:
+        raise HTTPException(
+            status_code=404,
+            detail="Symbol is not present in the visible Market Watch universe.",
+        )
+    try:
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        quality = audit_ohlc_history(history)
+        records = await asyncio.to_thread(
+            build_causal_feature_dataset,
+            history,
+            horizon_bars=horizon_bars,
+            min_history_bars=50,
+        )
+        report = await asyncio.to_thread(
+            evaluate_predictive_model,
+            records,
+            spread_bps_round_trip=costs["spread_bps_round_trip"],
+            commission_bps_round_trip=costs["commission_bps_round_trip"],
+            slippage_bps_per_side=costs["slippage_bps_per_side"],
+            embargo_bars=embargo_bars,
+            min_validation_trades=min_validation_trades,
+            min_test_trades=min_test_trades,
+        )
+        first_time = int(history[0]["time"]) if history else None
+        last_time = int(history[-1]["time"]) if history else None
+        return {
+            "symbol": symbol,
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY",
+            "generated_at": datetime.now(UTC).isoformat(),
+            "history": {
+                "requested_bars": bars_count,
+                "received_bars": len(history),
+                "feature_rows": len(records),
+                "first_bar_time": first_time,
+                "last_bar_time": last_time,
+                "request_fulfilled": len(history) >= bars_count,
+                "quality": quality,
+            },
+            "parameters": {
+                "horizon_bars": horizon_bars,
+                "embargo_bars": embargo_bars,
+                "minimum_validation_trades": min_validation_trades,
+                "minimum_test_trades": min_test_trades,
+            },
+            "report": report,
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Predictive model research failed for %s", symbol)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
