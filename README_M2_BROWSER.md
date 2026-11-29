@@ -98,3 +98,17 @@ The system continues to scan the entire visible Market Watch universe. When expl
 Execution is off unless all three are set and the application is restarted: ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, EXECUTION_ARMED=true.
 
 Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, and a maximum of three concurrent positions per instrument. These are loss-at-stop ceilings, not rules to close a position after a small adverse move; the structurally justified stop remains in place. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission. This is experimental DEMO automation, not evidence of a profitable edge; verify risk amounts and broker contract calculations in your DEMO terminal before arming.
+
+
+## Causal M1 feature dataset export
+
+In the Historical M1 Research Backtest panel, select a Market Watch instrument,
+set the target horizon in M1 bars, and choose **Export causal feature dataset**.
+The dashboard downloads a CSV containing causal predictors and future-return
+labels for downstream research.
+
+Predictors use only completed candles at or before the row timestamp. The
+`forward_return` and `label_end_time` columns describe a future outcome and
+must not be used as live predictors. The default warm-up is 50 bars and the
+default target horizon is five bars. This export is read-only and requires a
+connected DEMO account and a symbol visible in Market Watch.
