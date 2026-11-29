@@ -30,7 +30,9 @@ def build_forward_return_records(
             timestamp = int(bar["time"])
             close = float(bar["close"])
         except (KeyError, TypeError, ValueError, OverflowError) as exc:
-            raise ValueError("every bar must contain an integer-like time and numeric close") from exc
+            raise ValueError(
+                "every bar must contain an integer-like time and numeric close"
+            ) from exc
         if timestamp <= 0 or (previous_time is not None and timestamp <= previous_time):
             raise ValueError("bars must have strictly increasing positive timestamps")
         if not isfinite(close) or close <= 0:
@@ -132,9 +134,13 @@ def chronological_partition(
                 raise ValueError("label_end_time cannot precede its observation time")
             record["label_end_time"] = label_end_time
         if any(record["label_end_time"] >= validation[0]["time"] for record in train):
-            raise ValueError("training labels overlap the validation time boundary; increase embargo")
+            raise ValueError(
+                "training labels overlap the validation time boundary; increase embargo"
+            )
         if any(record["label_end_time"] >= test[0]["time"] for record in validation):
-            raise ValueError("validation labels overlap the test time boundary; increase embargo")
+            raise ValueError(
+                "validation labels overlap the test time boundary; increase embargo"
+            )
     return {"train": train, "validation": validation, "test": test}
 
 
