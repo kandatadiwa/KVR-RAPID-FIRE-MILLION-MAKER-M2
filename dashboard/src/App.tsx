@@ -59,7 +59,10 @@ export default function App() {
   const [spreadBps, setSpreadBps] = useState("2");
   const [commissionBps, setCommissionBps] = useState("0");
   const [slippageBps, setSlippageBps] = useState("1");
-  const [multiCosts, setMultiCosts] = useState<Record<string, CostInputs>>({});\n  const [multiLoading, setMultiLoading] = useState(false);\n  const [multiMessage, setMultiMessage] = useState("");\n  const [multiReport, setMultiReport] = useState<MultiAssetReport | null>(null);
+  const [multiCosts, setMultiCosts] = useState<Record<string, CostInputs>>({});
+  const [multiLoading, setMultiLoading] = useState(false);
+  const [multiMessage, setMultiMessage] = useState("");
+  const [multiReport, setMultiReport] = useState<MultiAssetReport | null>(null);
 
   const refresh = useCallback(async () => {
     try {
