@@ -229,3 +229,21 @@ The batch is sequential against the local MT5 adapter to avoid concurrent
 terminal history requests. It is DEMO-only and READ-ONLY; it does not place,
 modify, or close orders. A research candidate is not a live trading signal or
 proof of durable profitability.
+
+
+## Cross-asset walk-forward robustness
+
+The **Run predictive walk-forward across Market Watch** report now includes a
+cross-asset robustness comparison. It summarizes each instrument's successive
+held-out test folds, counting qualified folds with positive net mean returns,
+and shows whether pooled net mean remains positive under the 1.5x, 2x, and 3x
+transaction-cost stress scenarios already calculated by the fold evaluator.
+
+The descriptive resilience tier requires at least three qualified folds, at
+least 70% positive net folds, and a positive pooled net mean at 1.5x assumed
+transaction costs. Other tiers distinguish mixed, weak/negative, and
+insufficient-fold evidence. These thresholds are explicit research diagnostics,
+not significance tests, confidence intervals, or proof of an edge. The summary
+does not change a model, threshold, trade, or portfolio allocation. It uses
+only the already frozen held-out walk-forward test-fold outputs and remains
+DEMO-only and READ-ONLY.
