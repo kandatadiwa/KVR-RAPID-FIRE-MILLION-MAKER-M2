@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import pytest
 
-from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
+from kvr_rapid_fire.cross_asset import (
+    build_cross_asset_intelligence,
+    build_walk_forward_portfolio,
+)
 
 
 def _trade(index: int, value: float, *, end_offset: int = 300) -> dict:
@@ -144,3 +147,74 @@ def test_skipped_and_failed_symbols_remain_cash() -> None:
 def test_invalid_configuration_is_rejected(kwargs: dict) -> None:
     with pytest.raises(ValueError):
         build_cross_asset_intelligence([], **kwargs)
+
+
+def _walk_forward_item(symbol: str, folds: list[dict]) -> dict:
+    return {
+        "symbol": symbol,
+        "status": "COMPLETED",
+        "report": {"folds": folds},
+    }
+
+
+def _wf_fold(number: int, start: int, end: int, trades: list[dict]) -> dict:
+    return {
+        "fold": number,
+        "test_start_time": start,
+        "test_end_time": end,
+        "test_trades": trades,
+    }
+
+
+def test_walk_forward_portfolio_replays_only_common_fold_window():
+    first = [
+        {"time": 1_100, "label_end_time": 1_160, "net_forward_return": 0.20},
+        {"time": 1_300, "label_end_time": 1_400, "net_forward_return": 0.10},
+    ]
+    second = [
+        {"time": 1_350, "label_end_time": 1_450, "net_forward_return": -0.05},
+    ]
+    report = build_walk_forward_portfolio([
+        _walk_forward_item("AAA", [_wf_fold(1, 1_000, 2_000, first)]),
+        _walk_forward_item("BBB", [_wf_fold(1, 1_200, 1_900, second)]),
+        {"symbol": "SKIPPED", "status": "SKIPPED"},
+    ], universe_count=3, virtual_capital=100.0)
+    fold = report["folds"][0]
+    assert report["status"] == "COMPLETED"
+    assert fold["common_test_start"] == 1_200
+    assert fold["common_test_end"] == 1_900
+    assert fold["trade_count"] == 2
+    assert fold["trades_excluded_outside_common_window"] == 1
+    assert fold["per_symbol_sleeve_allocation"] == pytest.approx(100 / 3)
+    assert fold["cash_reserved_for_excluded_symbols"] == pytest.approx(100 / 3)
+    expected_equity = 100 + (100 / 3) * 0.10 - (100 / 3) * 0.05
+    assert fold["final_virtual_equity"] == pytest.approx(expected_equity)
+    assert fold["max_simultaneous_open_positions"] == 2
+    assert report["positive_net_fold_fraction"] == 1.0
+
+
+def test_walk_forward_portfolio_refuses_non_overlapping_symbol_windows():
+    report = build_walk_forward_portfolio([
+        _walk_forward_item("AAA", [_wf_fold(1, 100, 200, [])]),
+        _walk_forward_item("BBB", [_wf_fold(1, 300, 400, [])]),
+    ], universe_count=2)
+    assert report["folds"][0]["status"] == "NO_COMMON_TEST_WINDOW"
+    assert report["status"] == "NO_COMPLETED_PORTFOLIO_FOLDS"
+
+
+def test_walk_forward_portfolio_withholds_aggregate_for_overlapping_fold_windows():
+    report = build_walk_forward_portfolio([
+        _walk_forward_item("AAA", [_wf_fold(1, 100, 300, [])]),
+        _walk_forward_item("BBB", [_wf_fold(2, 200, 400, [])]),
+    ], universe_count=2)
+    assert report["status"] == "OVERLAPPING_COMMON_TEST_FOLDS"
+    assert "mean_fold_net_return" not in report
+
+
+def test_walk_forward_portfolio_rejects_loss_beyond_unlevered_capital():
+    bad = [{"time": 1_100, "label_end_time": 1_200, "net_forward_return": -1.01}]
+    report = build_walk_forward_portfolio([
+        _walk_forward_item("AAA", [_wf_fold(1, 1_000, 2_000, bad)]),
+    ], universe_count=1)
+    assert report["folds"][0]["status"] == "INVALID_UNLEVERED_RETURN"
+    assert report["status"] == "NO_COMPLETED_PORTFOLIO_FOLDS"
