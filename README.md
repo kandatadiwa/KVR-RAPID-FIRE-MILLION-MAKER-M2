@@ -263,6 +263,11 @@ the DEMO execution guardrails ($4 maximum stop risk per position and $15 maximum
 aggregate open stop risk), and they do not generate allocation weights, orders,
 or live risk decisions. Results remain DEMO-only and READ-ONLY.
 
+The drawdown-risk helper independently validates its equity curve and trade
+intervals. Non-monotonic timestamps, malformed values, and overlapping trades
+within one symbol raise an error rather than being silently omitted from the
+drawdown or concurrent-loss diagnostics.
+
 The single-window cross-asset portfolio replay also validates every completed
 instrument's test window and trade journal before accounting. Trade timestamps
 must be integer and chronological; trades within one symbol must not overlap,
