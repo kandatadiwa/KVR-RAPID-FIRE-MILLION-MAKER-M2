@@ -270,6 +270,11 @@ because each symbol is represented by one fixed compounding sleeve. Missing or
 malformed rows and overlapping same-symbol positions invalidate the portfolio
 result instead of being silently skipped or compounded against the same sleeve.
 
+The held-out redundancy report reuses this validated trade journal. If any
+completed instrument has malformed or overlapping same-symbol test trades, the
+pairwise correlation report is withheld for the entire family rather than
+computed from a silently reduced set of observations.
+
 
 ## Synchronized walk-forward portfolio replay
 
