@@ -78,3 +78,83 @@ def test_non_finite_fold_metrics_are_ignored() -> None:
     report = build_walk_forward_robustness([result])
     assert report["ranking"][0]["qualified_fold_count"] == 2
     assert report["ranking"][0]["robustness_tier"] == "INSUFFICIENT_FOLD_EVIDENCE"
+
+
+def _walk_forward_item(symbol: str, folds: list[dict]) -> dict:
+    return {"symbol": symbol, "status": "COMPLETED", "report": {"folds": folds}}
+
+
+def _portfolio_fold(number: int, start: int, end: int, trades: list[dict]) -> dict:
+    return {
+        "fold": number,
+        "status": "EVALUATED",
+        "test_start_time": start,
+        "test_end_time": end - 1,
+        "test_window_end_time": end,
+        "test_trade_count": len(trades),
+        "test_trades": trades,
+    }
+
+
+def test_synchronized_walk_forward_portfolio_replays_common_fold_windows() -> None:
+    from kvr_rapid_fire.portfolio_robustness import build_walk_forward_portfolio_replay
+
+    aaa = [
+        _portfolio_fold(1, 100, 200, [
+            {"time": 130, "label_end_time": 140, "net_forward_return": 0.10},
+        ]),
+        _portfolio_fold(2, 300, 400, [
+            {"time": 330, "label_end_time": 340, "net_forward_return": -0.05},
+        ]),
+    ]
+    bbb = [
+        _portfolio_fold(1, 120, 190, [
+            {"time": 145, "label_end_time": 155, "net_forward_return": -0.10},
+        ]),
+        _portfolio_fold(2, 320, 390, [
+            {"time": 350, "label_end_time": 360, "net_forward_return": 0.20},
+        ]),
+    ]
+    report = build_walk_forward_portfolio_replay([
+        _walk_forward_item("AAA", aaa),
+        _walk_forward_item("BBB", bbb),
+        {"symbol": "SKIPPED", "status": "SKIPPED"},
+    ], universe_count=3, virtual_capital=100.0)
+    assert report["status"] == "COMPLETED"
+    assert report["trade_count"] == 4
+    assert report["folds"][0]["common_start"] == 120
+    assert report["folds"][0]["common_end"] == 190
+    assert report["folds"][1]["common_start"] == 320
+    assert report["folds"][1]["common_end"] == 390
+    assert report["per_symbol_sleeve_allocation"] == pytest.approx(100 / 3)
+    assert report["cash_reserved_for_excluded_symbols"] == pytest.approx(100 / 3)
+    assert report["max_simultaneous_open_positions"] == 1
+
+
+def test_synchronized_walk_forward_rejects_overlapping_fold_windows() -> None:
+    from kvr_rapid_fire.portfolio_robustness import build_walk_forward_portfolio_replay
+
+    folds = [
+        _portfolio_fold(1, 100, 250, []),
+        _portfolio_fold(2, 200, 350, []),
+    ]
+    report = build_walk_forward_portfolio_replay(
+        [_walk_forward_item("AAA", folds)],
+        universe_count=1,
+    )
+    assert report["status"] == "OVERLAPPING_COMMON_FOLD_WINDOWS"
+    assert "final_virtual_equity" not in report
+
+
+def test_synchronized_walk_forward_refuses_loss_beyond_unlevered_capital() -> None:
+    from kvr_rapid_fire.portfolio_robustness import build_walk_forward_portfolio_replay
+
+    folds = [_portfolio_fold(1, 100, 200, [
+        {"time": 120, "label_end_time": 130, "net_forward_return": -1.01},
+    ])]
+    report = build_walk_forward_portfolio_replay(
+        [_walk_forward_item("AAA", folds)],
+        universe_count=1,
+    )
+    assert report["status"] == "INVALID_UNLEVERED_RETURN"
+    assert "final_virtual_equity" not in report
