@@ -96,17 +96,6 @@ type PortfolioTestReport = {
   common_test_start?: number;
   common_test_end?: number;
   trades_excluded_outside_common_window?: number;
-  statistical_confidence?: {
-    status: string; observation_count: number; fold_count: number;
-    minimum_observations?: number; minimum_folds?: number;
-    bootstrap_replicates?: number; block_length?: number;
-    observed_net_return?: number; observed_max_drawdown?: number;
-    net_return_ci_95?: { lower: number; upper: number };
-    probability_positive_net_return?: number;
-    bootstrap_max_drawdown_p95?: number;
-    bootstrap_max_drawdown_median?: number;
-    qualification_reasons?: string[]; interpretation: string;
-  };
   risk_diagnostics?: {
     drawdown_episode_count: number; longest_drawdown_seconds: number;
     average_drawdown_depth: number; worst_drawdown_depth: number;
@@ -115,17 +104,6 @@ type PortfolioTestReport = {
   };
   included_symbols?: string[];
   excluded_symbols?: string[];
-  statistical_confidence?: {
-    status: string; observation_count: number; fold_count: number;
-    minimum_observations?: number; minimum_folds?: number;
-    bootstrap_replicates?: number; block_length?: number;
-    observed_net_return?: number; observed_max_drawdown?: number;
-    net_return_ci_95?: { lower: number; upper: number };
-    probability_positive_net_return?: number;
-    bootstrap_max_drawdown_p95?: number;
-    bootstrap_max_drawdown_median?: number;
-    qualification_reasons?: string[]; interpretation: string;
-  };
   interpretation: string;
 };
 type CrossAssetIntelligenceReport = {
@@ -175,6 +153,17 @@ type WalkForwardPortfolioReport = {
   max_simultaneous_open_positions?: number; per_symbol_sleeve_allocation?: number;
   cash_reserved_for_excluded_symbols?: number; included_symbols?: string[];
   excluded_symbols?: string[];
+  statistical_confidence?: {
+    status: string; observation_count: number; fold_count: number;
+    minimum_observations?: number; minimum_folds?: number;
+    bootstrap_replicates?: number; block_length?: number;
+    observed_net_return?: number; observed_max_drawdown?: number;
+    net_return_ci_95?: { lower: number; upper: number };
+    probability_positive_net_return?: number;
+    bootstrap_max_drawdown_p95?: number;
+    bootstrap_max_drawdown_median?: number;
+    qualification_reasons?: string[]; interpretation: string;
+  };
   risk_diagnostics?: {
     drawdown_episode_count: number; longest_drawdown_seconds: number;
     worst_drawdown_depth: number; unrecovered_drawdown_at_test_end: boolean;
