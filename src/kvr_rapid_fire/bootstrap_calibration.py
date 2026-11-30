@@ -225,7 +225,10 @@ def calibrate_studentized_bootstrap_null(
                     for lag_index, hac_lag_count in enumerate(selected_lags):
                         raw_rejections = 0
                         studentized_rejections = 0
-                        config_index = block_index * len(selected_lags) + lag_index
+                        # Keep bootstrap draws paired across HAC bandwidths.
+                        # The raw-mean result must not change when only its
+                        # comparator's studentization bandwidth changes.
+                        config_index = block_index
                         for simulation_index, values in enumerate(null_samples):
                             observed_mean = sum(values) / sample_size
                             centered = [value - observed_mean for value in values]
