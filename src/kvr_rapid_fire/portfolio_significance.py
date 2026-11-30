@@ -54,11 +54,12 @@ def summarize_multiple_testing_edge_significance(
 ) -> dict[str, Any]:
     """Apply per-symbol block-bootstrap mean tests and Holm family-wise correction.
 
-    The test family is the set of completed symbols with sufficient valid held-out
-    trades and active folds. Malformed evidence is reported as invalid, never
-    silently removed from the resampling population. Raw p-values use a centered
-    circular moving-block bootstrap null. Holm correction controls family-wise
-    error only when the individual p-values are valid.
+    The family includes every completed result with a unique symbol, including
+    invalid and underpowered results. Those results receive a conservative p=1
+    placeholder for Holm adjustment only; they are not treated as measured
+    bootstrap p-values. Malformed evidence is reported as invalid, never silently
+    removed from the family. Raw p-values for assessable symbols use a centered
+    circular moving-block bootstrap null.
     """
     if not isinstance(results, list):
         raise ValueError("results must be a list")
@@ -88,8 +89,10 @@ def summarize_multiple_testing_edge_significance(
         raise ValueError("minimum evidence thresholds must be positive integers")
 
     seen: set[str] = set()
+    family_p_values: dict[str, float] = {}
+    family_key_by_symbol: dict[str, str] = {}
     candidates: list[dict[str, Any]] = []
-    unassessed: list[dict[str, str]] = []
+    unassessed: list[dict[str, Any]] = []
     invalid: list[dict[str, Any]] = []
 
     for result_index, item in enumerate(results):
@@ -114,15 +117,23 @@ def summarize_multiple_testing_edge_significance(
         symbol_value = item.get("symbol")
         symbol = symbol_value.strip() if isinstance(symbol_value, str) else ""
         if not symbol:
+            family_key = f"invalid_completed_result:{result_index}"
+            family_p_values[family_key] = 1.0
             invalid.append({
                 "result_index": result_index,
                 "status": "INVALID_RESULT_DATA",
                 "reason": "COMPLETED_RESULT_REQUIRES_SYMBOL",
+                "_holm_family_key": family_key,
             })
             continue
         if symbol in seen:
             raise ValueError(f"duplicate multiple-testing symbol: {symbol}")
         seen.add(symbol)
+        family_key = f"symbol:{symbol}"
+        family_key_by_symbol[symbol] = family_key
+        # Keep every completed hypothesis in the family. Replace this conservative
+        # placeholder only after valid evidence produces an actual bootstrap p-value.
+        family_p_values[family_key] = 1.0
 
         report = item.get("report")
         if not isinstance(report, dict) or not isinstance(report.get("folds"), list):
@@ -130,6 +141,7 @@ def summarize_multiple_testing_edge_significance(
                 "symbol": symbol,
                 "status": "INVALID_EVIDENCE_DATA",
                 "reason": "REPORT_FOLDS_MUST_BE_A_LIST",
+                "_holm_family_key": family_key,
             })
             continue
 
@@ -194,6 +206,7 @@ def summarize_multiple_testing_edge_significance(
                 "symbol": symbol,
                 "status": "INVALID_EVIDENCE_DATA",
                 "reason": invalid_reason,
+                "_holm_family_key": family_key,
             })
             continue
 
@@ -208,6 +221,7 @@ def summarize_multiple_testing_edge_significance(
                 "symbol": symbol,
                 "status": "INSUFFICIENT_EVIDENCE",
                 "reason": ";".join(reasons),
+                "_holm_family_key": family_key,
             })
             continue
 
@@ -219,6 +233,7 @@ def summarize_multiple_testing_edge_significance(
             replicates=bootstrap_replicates,
             seed=stable_seed,
         )
+        family_p_values[family_key] = p_value
         candidates.append({
             "symbol": symbol,
             "observation_count": len(values),
@@ -228,14 +243,11 @@ def summarize_multiple_testing_edge_significance(
             "block_length": block_length,
         })
 
-    family_size = len(candidates)
-    raw_p_values = {
-        row["symbol"]: float(row["raw_one_sided_p_value"])
-        for row in candidates
-    }
-    adjusted = _holm_adjust(raw_p_values)
+    family_size = len(family_p_values)
+    assessable_count = len(candidates)
+    adjusted = _holm_adjust(family_p_values)
     for row in candidates:
-        adjusted_p = adjusted[row["symbol"]]
+        adjusted_p = adjusted[family_key_by_symbol[row["symbol"]]]
         row["holm_adjusted_p_value"] = adjusted_p
         row["family_wise_significant"] = adjusted_p <= alpha
         row["status"] = (
@@ -243,6 +255,14 @@ def summarize_multiple_testing_edge_significance(
             if adjusted_p <= alpha
             else "NOT_SIGNIFICANT_AFTER_HOLM"
         )
+    for group in (unassessed, invalid):
+        for row in group:
+            family_key = row.pop("_holm_family_key", None)
+            if family_key is not None:
+                row["holm_adjusted_p_value"] = adjusted[family_key]
+                row["holm_placeholder_p_value"] = 1.0
+                row["holm_p_value_is_placeholder"] = True
+
     candidates.sort(
         key=lambda row: (
             bool(row["family_wise_significant"]),
@@ -272,6 +292,7 @@ def summarize_multiple_testing_edge_significance(
     return {
         "method": "CENTERED_CIRCULAR_MOVING_BLOCK_BOOTSTRAP_WITH_HOLM_FWER_CORRECTION",
         "family_size": family_size,
+        "assessable_count": assessable_count,
         "unassessed_count": len(unassessed),
         "invalid_count": len(invalid),
         "alpha": alpha,
@@ -290,9 +311,11 @@ def summarize_multiple_testing_edge_significance(
         "interpretation": (
             "Per-symbol one-sided tests compare the held-out mean net return with "
             "a zero-mean null using centered circular moving-block resampling. "
-            "Malformed observations invalidate that symbol's evidence rather than "
-            "being dropped. Holm adjustment controls family-wise error across the "
-            "assessable symbol family if the individual p-values are valid. The "
+            "Malformed and underpowered completed symbols remain in the predeclared "
+            "family with a conservative p=1 placeholder for Holm adjustment only; "
+            "they are not assigned a measured raw p-value. Holm adjustment controls "
+            "family-wise error across all completed hypotheses if the assessable "
+            "individual p-values are valid. The "
             "plus-one bootstrap p-value has finite resolution; when the smallest "
             "attainable Holm-adjusted p-value exceeds alpha, significance cannot "
             "be reached at the current replicate count. Bootstrap p-values are "
