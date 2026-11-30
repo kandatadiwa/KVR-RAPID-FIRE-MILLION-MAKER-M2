@@ -144,3 +144,33 @@ def test_skipped_and_failed_symbols_remain_cash() -> None:
 def test_invalid_configuration_is_rejected(kwargs: dict) -> None:
     with pytest.raises(ValueError):
         build_cross_asset_intelligence([], **kwargs)
+
+
+def test_portfolio_drawdown_episodes_and_recovery_are_reported() -> None:
+    trades = [
+        {"time": 1_100, "label_end_time": 1_160, "net_forward_return": -0.10},
+        {"time": 1_120, "label_end_time": 1_180, "net_forward_return": -0.05},
+        {"time": 1_200, "label_end_time": 1_260, "net_forward_return": 0.30},
+    ]
+    report = build_cross_asset_intelligence([
+        _item("AAA", 0.001, trades),
+    ], universe_count=1, virtual_capital=100.0)
+    risk = report["portfolio_test"]["risk_diagnostics"]
+    assert risk["drawdown_episode_count"] == 1
+    assert risk["drawdown_episodes"][0]["recovered"] == 1
+    assert risk["worst_drawdown_depth"] > 0
+    assert risk["max_simultaneous_losing_positions"] == 2
+    assert risk["unrecovered_drawdown_at_test_end"] is False
+
+
+def test_portfolio_reports_unrecovered_drawdown_and_ignores_nonloss_overlap() -> None:
+    trades = [
+        {"time": 1_100, "label_end_time": 1_160, "net_forward_return": -0.10},
+        {"time": 1_120, "label_end_time": 1_180, "net_forward_return": 0.05},
+    ]
+    report = build_cross_asset_intelligence([
+        _item("AAA", 0.001, trades),
+    ], universe_count=1, virtual_capital=100.0)
+    risk = report["portfolio_test"]["risk_diagnostics"]
+    assert risk["unrecovered_drawdown_at_test_end"] is True
+    assert risk["max_simultaneous_losing_positions"] == 1
