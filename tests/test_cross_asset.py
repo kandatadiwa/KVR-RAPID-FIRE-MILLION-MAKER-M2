@@ -237,3 +237,16 @@ def test_portfolio_rejects_malformed_completed_test_window() -> None:
     assert report["portfolio_test"]["invalid_evidence"][0]["reason"] == (
         "TEST_WINDOW_TIMESTAMPS_MUST_BE_INTEGER"
     )
+
+
+def test_portfolio_excludes_valid_trade_whose_forward_label_exits_after_common_window() -> None:
+    trade = [
+        {"time": 1_100, "label_end_time": 1_300, "net_forward_return": 0.05},
+    ]
+    report = build_cross_asset_intelligence([
+        _item("AAA", 0.001, trade, test_start=1_000, test_end=1_200),
+    ], universe_count=1)
+    portfolio = report["portfolio_test"]
+    assert portfolio["status"] == "NO_TEST_TRADES"
+    assert portfolio["trades_excluded_outside_common_window"] == 1
+    assert "invalid_evidence" not in portfolio
