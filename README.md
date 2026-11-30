@@ -309,12 +309,15 @@ misspecification. The replay remains unlevered and based on realized exit events
 ## Per-instrument significance and multiple-testing control
 
 The cross-asset walk-forward report now adds per-instrument one-sided tests of
-held-out mean net returns. Each test uses a centered circular moving-block
-bootstrap null to preserve local serial ordering. The family is restricted by
+held-out mean net returns. Each assessable test uses a centered circular
+moving-block bootstrap null to preserve local serial ordering. The Holm family
+includes every completed instrument result, not only instruments meeting the
 predeclared minimum evidence requirements of 100 held-out trades and 5 active
-test folds. Raw p-values are adjusted with Holm's step-down procedure at a
-family-wise alpha of 0.05. Instruments below minimum evidence remain explicitly
-unassessed rather than being treated as failures or silently dropped.
+test folds. Invalid or underpowered completed instruments remain explicitly
+reported and receive a conservative p=1 placeholder for Holm adjustment only;
+they are not assigned a measured raw p-value or treated as failed strategies.
+Raw bootstrap p-values for assessable instruments are adjusted with Holm's
+step-down procedure at a family-wise alpha of 0.05.
 
 The report also exposes the finite Monte Carlo p-value resolution: with B
 bootstrap replicates, the smallest raw p-value is 1/(B+1). It calculates the
