@@ -11,7 +11,7 @@ on:
       bootstrap_replicates:
         description: "Bootstrap resamples per simulation (minimum 100)"
         required: true
-        default: "499"
+        default: "999"
         type: string
       sample_sizes:
         description: "Comma-separated sample sizes"
@@ -65,7 +65,7 @@ jobs:
     timeout-minutes: 120
     env:
       SIMULATIONS: ${{ inputs.simulations || '1000' }}
-      BOOTSTRAP_REPLICATES: ${{ inputs.bootstrap_replicates || '499' }}
+      BOOTSTRAP_REPLICATES: ${{ inputs.bootstrap_replicates || '999' }}
       SAMPLE_SIZES: ${{ inputs.sample_sizes || '50,100' }}
       AUTOCORRELATIONS: ${{ inputs.autocorrelations || '0,0.5' }}
       DISTRIBUTIONS: ${{ inputs.distributions || 'GAUSSIAN,STUDENT_T5' }}
