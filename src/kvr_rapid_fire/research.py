@@ -1497,6 +1497,7 @@ def evaluate_predictive_walk_forward(
             "cost_stress": [],
             "status": "INSUFFICIENT_VALIDATION_TRADES",
         }
+        base_test_trades: list[dict[str, Any]] = []
 
         if selected is not None and test_records:
             test_probabilities = [
@@ -1511,7 +1512,6 @@ def evaluate_predictive_walk_forward(
             )
             fold_gross_metrics: dict[str, Any] | None = None
             fold_cost_stress: list[dict[str, Any]] = []
-            base_test_trades: list[dict[str, Any]] = []
             for multiplier in stress_multipliers:
                 scenario_trades = _non_overlapping_model_trades(
                     test_records,
@@ -1573,6 +1573,12 @@ def evaluate_predictive_walk_forward(
                     "trade_count": 0,
                     "net_metrics": None,
                 })
+        fold_result["test_trades"] = base_test_trades
+        fold_result["test_window_end_time"] = (
+            next_test_start_time - 1
+            if next_test_start_time is not None
+            else int(test[-1]["label_end_time"])
+        )
         folds.append(fold_result)
 
     for trades in stress_pooled_trades.values():
