@@ -1,0 +1,118 @@
+name: KVR Synthetic Bootstrap Calibration
+
+on:
+  workflow_dispatch:
+    inputs:
+      simulations:
+        description: "Null simulations per scenario (minimum 100)"
+        required: true
+        default: "100"
+        type: string
+      bootstrap_replicates:
+        description: "Bootstrap resamples per simulation (minimum 100)"
+        required: true
+        default: "199"
+        type: string
+      sample_sizes:
+        description: "Comma-separated sample sizes"
+        required: true
+        default: "50,100"
+        type: string
+      autocorrelations:
+        description: "Comma-separated AR(1) coefficients"
+        required: true
+        default: "0,0.5"
+        type: string
+      distributions:
+        description: "Comma-separated null distributions"
+        required: true
+        default: "GAUSSIAN,STUDENT_T5"
+        type: string
+      block_lengths:
+        description: "Optional comma-separated block lengths; blank uses n^(1/3)"
+        required: false
+        default: ""
+        type: string
+      hac_lags:
+        description: "Optional comma-separated HAC bandwidths; blank uses automatic"
+        required: false
+        default: ""
+        type: string
+      seed:
+        description: "Deterministic random seed"
+        required: true
+        default: "161803"
+        type: string
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/run_bootstrap_calibration.py"
+      - "src/kvr_rapid_fire/bootstrap_calibration.py"
+      - ".github/workflows/bootstrap-calibration.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kvr-bootstrap-calibration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  calibrate:
+    name: Synthetic Type-I error calibration
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      SIMULATIONS: ${{ inputs.simulations || '100' }}
+      BOOTSTRAP_REPLICATES: ${{ inputs.bootstrap_replicates || '199' }}
+      SAMPLE_SIZES: ${{ inputs.sample_sizes || '50,100' }}
+      AUTOCORRELATIONS: ${{ inputs.autocorrelations || '0,0.5' }}
+      DISTRIBUTIONS: ${{ inputs.distributions || 'GAUSSIAN,STUDENT_T5' }}
+      BLOCK_LENGTHS: ${{ inputs.block_lengths || '' }}
+      HAC_LAGS: ${{ inputs.hac_lags || '' }}
+      SEED: ${{ inputs.seed || '161803' }}
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Run deterministic calibration
+        run: |
+          set -euo pipefail
+          args=(
+            --simulations "$SIMULATIONS"
+            --bootstrap-replicates "$BOOTSTRAP_REPLICATES"
+            --sample-sizes "$SAMPLE_SIZES"
+            --autocorrelations "$AUTOCORRELATIONS"
+            --distributions "$DISTRIBUTIONS"
+            --seed "$SEED"
+            --output artifacts/bootstrap-calibration
+          )
+          if [[ -n "$BLOCK_LENGTHS" ]]; then
+            args+=(--block-lengths "$BLOCK_LENGTHS")
+          fi
+          if [[ -n "$HAC_LAGS" ]]; then
+            args+=(--hac-lags "$HAC_LAGS")
+          fi
+          python scripts/run_bootstrap_calibration.py "${args[@]}"
+
+      - name: Upload calibration reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kvr-synthetic-bootstrap-calibration-${{ github.run_id }}
+          path: artifacts/bootstrap-calibration/*
+          if-no-files-found: error
+          retention-days: 30
