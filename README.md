@@ -262,3 +262,25 @@ drawdown, margin utilization, or broker stop-loss exposure. They do not replace
 the DEMO execution guardrails ($4 maximum stop risk per position and $15 maximum
 aggregate open stop risk), and they do not generate allocation weights, orders,
 or live risk decisions. Results remain DEMO-only and READ-ONLY.
+
+
+## Synchronized walk-forward portfolio replay
+
+The full Market Watch walk-forward endpoint now returns a combined virtual
+portfolio replay across common calendar intersections of same-numbered held-out
+folds. Each fold's model and confidence threshold are frozen before its test
+period; the portfolio layer does not tune thresholds or select instruments from
+test outcomes.
+
+The $100 virtual capital is divided into fixed equal sleeves across the entire
+visible Market Watch universe. Skipped and failed instruments remain in cash.
+Each symbol compounds only its own sleeve across sequential folds. A fold is
+included only when participating instruments have a common test-time interval;
+overlapping common windows across adjacent folds are rejected to prevent
+double-counting.
+
+The report includes fold windows, final virtual equity, net return, realized
+exit-event drawdown, trade concurrency, and drawdown duration diagnostics. It
+remains an unlevered research accounting model, not MT5 margin, broker stop-risk,
+intratrade mark-to-market, fill, or execution simulation. It does not generate
+portfolio weights or authorize orders.
