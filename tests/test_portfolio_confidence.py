@@ -61,3 +61,47 @@ def test_invalid_or_non_monotonic_equity_is_rejected() -> None:
 def test_bootstrap_configuration_is_validated() -> None:
     with pytest.raises(ValueError, match="at least 100"):
         summarize_bootstrap_edge_confidence(_curve([0.01] * 10), _folds(5), bootstrap_replicates=50)
+
+
+def _symbol_result(symbol: str, returns: list[float]) -> dict:
+    trades = [
+        {"time": 1000 + index * 10, "net_forward_return": value}
+        for index, value in enumerate(returns)
+    ]
+    folds = [
+        {"fold": fold, "test_trades": trades[fold * 20:(fold + 1) * 20]}
+        for fold in range(5)
+    ]
+    return {"symbol": symbol, "status": "COMPLETED", "report": {"folds": folds}}
+
+
+def test_multiple_testing_applies_holm_adjustment_across_symbols() -> None:
+    from kvr_rapid_fire.portfolio_significance import summarize_multiple_testing_edge_significance
+
+    report = summarize_multiple_testing_edge_significance([
+        _symbol_result("STRONG", [0.02] * 100),
+        _symbol_result("WEAK", [0.001, -0.001] * 50),
+    ], bootstrap_replicates=500)
+    assert report["family_size"] == 2
+    strong = next(row for row in report["results"] if row["symbol"] == "STRONG")
+    assert strong["raw_one_sided_p_value"] <= 0.01
+    assert strong["holm_adjusted_p_value"] >= strong["raw_one_sided_p_value"]
+
+
+def test_multiple_testing_keeps_underpowered_symbols_unassessed() -> None:
+    from kvr_rapid_fire.portfolio_significance import summarize_multiple_testing_edge_significance
+
+    report = summarize_multiple_testing_edge_significance([
+        _symbol_result("SHORT", [0.01] * 20),
+    ], bootstrap_replicates=200)
+    assert report["family_size"] == 0
+    assert report["unassessed"][0]["symbol"] == "SHORT"
+    assert report["unassessed"][0]["status"] == "INSUFFICIENT_EVIDENCE"
+
+
+def test_holm_adjustment_is_monotonic_in_sorted_p_value_order() -> None:
+    from kvr_rapid_fire.portfolio_significance import _holm_adjust
+
+    adjusted = _holm_adjust({"A": 0.001, "B": 0.02, "C": 0.03})
+    assert adjusted["A"] <= adjusted["B"] <= adjusted["C"]
+    assert all(value <= 1 for value in adjusted.values())
