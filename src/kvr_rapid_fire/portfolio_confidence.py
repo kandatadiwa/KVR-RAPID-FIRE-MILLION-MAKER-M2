@@ -44,30 +44,94 @@ def summarize_bootstrap_edge_confidence(
     serial dependence. Results are descriptive research evidence, not a p-value,
     proof of a tradable edge, or an execution authorization.
     """
-    if bootstrap_replicates < 100:
-        raise ValueError("bootstrap_replicates must be at least 100")
-    if minimum_observations < 2 or minimum_folds < 1:
-        raise ValueError("minimum evidence thresholds must be positive")
+    if (
+        not isinstance(bootstrap_replicates, int)
+        or isinstance(bootstrap_replicates, bool)
+        or bootstrap_replicates < 100
+    ):
+        raise ValueError("bootstrap_replicates must be an integer of at least 100")
+    if (
+        not isinstance(minimum_observations, int)
+        or isinstance(minimum_observations, bool)
+        or minimum_observations < 2
+        or not isinstance(minimum_folds, int)
+        or isinstance(minimum_folds, bool)
+        or minimum_folds < 1
+    ):
+        raise ValueError("minimum evidence thresholds must be positive integers")
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise ValueError("seed must be an integer")
+    if not isinstance(equity_curve, list) or not isinstance(folds, list):
+        raise ValueError("equity_curve and folds must be lists")
 
     points: list[tuple[int, float]] = []
-    for point in equity_curve:
-        try:
-            timestamp = int(point["time"])
-            equity = float(point["equity"])
-        except (KeyError, TypeError, ValueError, OverflowError):
-            continue
-        if timestamp <= 0 or not isfinite(equity) or equity <= 0:
-            continue
-        if points and timestamp <= points[-1][0]:
+    for index, point in enumerate(equity_curve):
+        if not isinstance(point, dict):
             return {
                 "status": "INVALID_EQUITY_SEQUENCE",
                 "observation_count": 0,
-                "fold_count": len(folds),
+                "fold_count": 0,
+                "invalid_point_index": index,
+                "interpretation": "Every equity observation must be an object.",
+            }
+        timestamp = point.get("time")
+        equity = point.get("equity")
+        if (
+            not isinstance(timestamp, (int, float))
+            or isinstance(timestamp, bool)
+            or not isfinite(float(timestamp))
+            or not float(timestamp).is_integer()
+            or not isinstance(equity, (int, float))
+            or isinstance(equity, bool)
+            or not isfinite(float(equity))
+            or float(equity) <= 0
+        ):
+            return {
+                "status": "INVALID_EQUITY_SEQUENCE",
+                "observation_count": 0,
+                "fold_count": 0,
+                "invalid_point_index": index,
+                "interpretation": (
+                    "Equity observations require an integer timestamp and finite "
+                    "positive numeric equity; malformed points are not skipped."
+                ),
+            }
+        timestamp = int(timestamp)
+        equity = float(equity)
+        if timestamp <= 0 or (points and timestamp <= points[-1][0]):
+            return {
+                "status": "INVALID_EQUITY_SEQUENCE",
+                "observation_count": 0,
+                "fold_count": 0,
+                "invalid_point_index": index,
                 "interpretation": "Portfolio equity timestamps must be strictly increasing.",
             }
         points.append((timestamp, equity))
+
+    active_fold_count = 0
+    for index, fold in enumerate(folds):
+        if not isinstance(fold, dict):
+            return {
+                "status": "INVALID_FOLD_DATA",
+                "observation_count": max(0, len(points) - 1),
+                "fold_count": 0,
+                "invalid_fold_index": index,
+                "interpretation": "Every fold summary must be an object.",
+            }
+        trade_count = fold.get("trade_count")
+        if (
+            not isinstance(trade_count, int)
+            or isinstance(trade_count, bool)
+            or trade_count < 0
+        ):
+            return {
+                "status": "INVALID_FOLD_DATA",
+                "observation_count": max(0, len(points) - 1),
+                "fold_count": 0,
+                "invalid_fold_index": index,
+                "interpretation": "Fold trade_count must be a non-negative integer.",
+            }
+        active_fold_count += trade_count > 0
 
     event_returns = [
         current[1] / previous[1] - 1.0
@@ -77,17 +141,16 @@ def summarize_bootstrap_edge_confidence(
         return {
             "status": "INVALID_EQUITY_RETURNS",
             "observation_count": len(event_returns),
-            "fold_count": len(folds),
+            "fold_count": active_fold_count,
             "interpretation": "Equity-event returns must be finite and greater than -100%.",
         }
 
     observation_count = len(event_returns)
-    fold_count = sum(int(item.get("trade_count", 0)) > 0 for item in folds)
     if observation_count < 2:
         return {
             "status": "INSUFFICIENT_SAMPLE",
             "observation_count": observation_count,
-            "fold_count": fold_count,
+            "fold_count": active_fold_count,
             "minimum_observations": minimum_observations,
             "minimum_folds": minimum_folds,
             "interpretation": "At least two valid portfolio exit-event returns are required.",
@@ -117,7 +180,7 @@ def summarize_bootstrap_edge_confidence(
     reasons: list[str] = []
     if observation_count < minimum_observations:
         reasons.append("INSUFFICIENT_EXIT_EVENT_OBSERVATIONS")
-    if fold_count < minimum_folds:
+    if active_fold_count < minimum_folds:
         reasons.append("INSUFFICIENT_QUALIFIED_FOLD_COUNT")
     if lower_return <= 0:
         reasons.append("95_PERCENT_RETURN_INTERVAL_INCLUDES_NON_POSITIVE_OUTCOMES")
