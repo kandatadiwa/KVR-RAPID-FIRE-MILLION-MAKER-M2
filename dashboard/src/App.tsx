@@ -153,6 +153,17 @@ type WalkForwardPortfolioReport = {
   max_simultaneous_open_positions?: number; per_symbol_sleeve_allocation?: number;
   cash_reserved_for_excluded_symbols?: number; included_symbols?: string[];
   excluded_symbols?: string[];
+  statistical_confidence?: {
+    status: string; observation_count: number; fold_count: number;
+    minimum_observations?: number; minimum_folds?: number;
+    bootstrap_replicates?: number; block_length?: number;
+    observed_net_return?: number; observed_max_drawdown?: number;
+    net_return_ci_95?: { lower: number; upper: number };
+    probability_positive_net_return?: number;
+    bootstrap_max_drawdown_p95?: number;
+    bootstrap_max_drawdown_median?: number;
+    qualification_reasons?: string[]; interpretation: string;
+  };
   risk_diagnostics?: {
     drawdown_episode_count: number; longest_drawdown_seconds: number;
     worst_drawdown_depth: number; unrecovered_drawdown_at_test_end: boolean;
@@ -710,6 +721,8 @@ export default function App() {
           <section className="research-results">
             <h3>Synchronized walk-forward portfolio replay · $100 virtual capital</h3>
             <p className="research-disclaimer">{walkForwardReport.walk_forward_portfolio.interpretation}</p>
+            <p className="research-disclaimer">{walkForwardReport.walk_forward_portfolio.statistical_confidence?.interpretation}</p>
+            <p className="research-disclaimer">Qualification requires at least 100 portfolio exit events, 5 active held-out folds, a strictly positive 95% bootstrap return interval, and at least 95% bootstrap probability of positive return. Passing is only a gate for further DEMO research.</p>
             <div className="research-metrics">
               <Metric label="Portfolio status" value={walkForwardReport.walk_forward_portfolio.status} sub="Common held-out fold windows" />
               <Metric label="Final virtual equity" value={walkForwardReport.walk_forward_portfolio.final_virtual_equity == null ? "—" : walkForwardReport.walk_forward_portfolio.final_virtual_equity.toFixed(2)} sub={walkForwardReport.walk_forward_portfolio.trade_count + " synchronized test trades"} />
@@ -717,6 +730,10 @@ export default function App() {
               <Metric label="Maximum drawdown" value={walkForwardReport.walk_forward_portfolio.max_drawdown == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.max_drawdown)} sub="Realized exit-event equity" />
               <Metric label="Longest underwater" value={walkForwardReport.walk_forward_portfolio.risk_diagnostics == null ? "—" : Math.round(walkForwardReport.walk_forward_portfolio.risk_diagnostics.longest_drawdown_seconds / 3600) + "h"} sub={walkForwardReport.walk_forward_portfolio.risk_diagnostics?.unrecovered_drawdown_at_test_end ? "Unrecovered at test end" : "Maximum realized duration"} />
               <Metric label="Concurrent positions" value={String(walkForwardReport.walk_forward_portfolio.max_simultaneous_open_positions ?? "—")} sub="Across synchronized symbols" />
+              <Metric label="Statistical evidence" value={walkForwardReport.walk_forward_portfolio.statistical_confidence?.status?.replace(/_/g, " ") ?? "UNAVAILABLE"} sub={(walkForwardReport.walk_forward_portfolio.statistical_confidence?.observation_count ?? 0) + " exit events · " + (walkForwardReport.walk_forward_portfolio.statistical_confidence?.fold_count ?? 0) + " active folds"} />
+              <Metric label="95% return interval" value={walkForwardReport.walk_forward_portfolio.statistical_confidence?.net_return_ci_95 ? formatPercent(walkForwardReport.walk_forward_portfolio.statistical_confidence.net_return_ci_95.lower) + " to " + formatPercent(walkForwardReport.walk_forward_portfolio.statistical_confidence.net_return_ci_95.upper) : "—"} sub="Moving-block bootstrap" />
+              <Metric label="Positive-return probability" value={walkForwardReport.walk_forward_portfolio.statistical_confidence?.probability_positive_net_return == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.statistical_confidence.probability_positive_net_return)} sub="Bootstrap resamples" />
+              <Metric label="95th percentile drawdown" value={walkForwardReport.walk_forward_portfolio.statistical_confidence?.bootstrap_max_drawdown_p95 == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.statistical_confidence.bootstrap_max_drawdown_p95)} sub="Bootstrap stress distribution" />
             </div>
             <div className="table-wrap"><table><thead><tr><th>Fold</th><th>Common start</th><th>Common end</th><th>Participating instruments</th><th>Trades</th></tr></thead>
               <tbody>{walkForwardReport.walk_forward_portfolio.folds.map(fold => <tr key={fold.fold}>
