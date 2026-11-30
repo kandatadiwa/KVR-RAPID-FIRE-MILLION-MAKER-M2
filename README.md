@@ -263,6 +263,13 @@ the DEMO execution guardrails ($4 maximum stop risk per position and $15 maximum
 aggregate open stop risk), and they do not generate allocation weights, orders,
 or live risk decisions. Results remain DEMO-only and READ-ONLY.
 
+The single-window cross-asset portfolio replay also validates every completed
+instrument's test window and trade journal before accounting. Trade timestamps
+must be integer and chronological; trades within one symbol must not overlap,
+because each symbol is represented by one fixed compounding sleeve. Missing or
+malformed rows and overlapping same-symbol positions invalidate the portfolio
+result instead of being silently skipped or compounded against the same sleeve.
+
 
 ## Synchronized walk-forward portfolio replay
 
