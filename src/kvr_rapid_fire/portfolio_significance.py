@@ -10,10 +10,12 @@ def _bootstrap_null_p_value(
     *,
     replicates: int,
     seed: int,
+    block_length: int | None = None,
 ) -> tuple[float, float, int]:
     observed_mean = sum(returns) / len(returns)
     centered = [value - observed_mean for value in returns]
-    block_length = min(len(centered), max(2, ceil(len(centered) ** 0.5)))
+    if block_length is None:
+        block_length = min(len(centered), max(2, ceil(len(centered) ** 0.5)))
     rng = random.Random(seed)
     exceedances = 0
     for _ in range(replicates):
@@ -233,6 +235,23 @@ def summarize_multiple_testing_edge_significance(
             replicates=bootstrap_replicates,
             seed=stable_seed,
         )
+        sensitivity_replicates = min(500, bootstrap_replicates)
+        sensitivity_blocks = {
+            "HALF_BASE": max(2, block_length // 2),
+            "BASE": block_length,
+            "DOUBLE_BASE": min(len(values), block_length * 2),
+        }
+        sensitivity_p_values = {
+            scenario: _bootstrap_null_p_value(
+                values,
+                replicates=sensitivity_replicates,
+                seed=stable_seed + 1009 * (index + 1),
+                block_length=sensitivity_block,
+            )[1]
+            for index, (scenario, sensitivity_block) in enumerate(
+                sensitivity_blocks.items()
+            )
+        }
         family_p_values[family_key] = p_value
         candidates.append({
             "symbol": symbol,
@@ -241,15 +260,49 @@ def summarize_multiple_testing_edge_significance(
             "mean_net_test_return": observed_mean,
             "raw_one_sided_p_value": p_value,
             "block_length": block_length,
+            "_block_sensitivity": {
+                scenario: {
+                    "block_length": sensitivity_blocks[scenario],
+                    "raw_one_sided_p_value": sensitivity_p_values[scenario],
+                }
+                for scenario in sensitivity_blocks
+            },
         })
 
     family_size = len(family_p_values)
     assessable_count = len(candidates)
     adjusted = _holm_adjust(family_p_values)
+    sensitivity_replicates = min(500, bootstrap_replicates)
+    sensitivity_adjusted: dict[str, dict[str, float]] = {}
+    for scenario in ("HALF_BASE", "BASE", "DOUBLE_BASE"):
+        scenario_family = dict(family_p_values)
+        for row in candidates:
+            scenario_family[f"symbol:{row['symbol']}"] = float(
+                row["_block_sensitivity"][scenario]["raw_one_sided_p_value"]
+            )
+        sensitivity_adjusted[scenario] = _holm_adjust(scenario_family)
     for row in candidates:
         adjusted_p = adjusted[family_key_by_symbol[row["symbol"]]]
         row["holm_adjusted_p_value"] = adjusted_p
         row["family_wise_significant"] = adjusted_p <= alpha
+        row["block_length_sensitivity"] = [
+            {
+                "scenario": scenario,
+                "block_length": row["_block_sensitivity"][scenario]["block_length"],
+                "raw_one_sided_p_value": row["_block_sensitivity"][scenario][
+                    "raw_one_sided_p_value"
+                ],
+                "holm_adjusted_p_value": sensitivity_adjusted[scenario][
+                    family_key_by_symbol[row["symbol"]]
+                ],
+                "family_wise_significant": (
+                    sensitivity_adjusted[scenario][family_key_by_symbol[row["symbol"]]]
+                    <= alpha
+                ),
+            }
+            for scenario in ("HALF_BASE", "BASE", "DOUBLE_BASE")
+        ]
+        row.pop("_block_sensitivity", None)
         row["status"] = (
             "FAMILY_WISE_SIGNIFICANT"
             if adjusted_p <= alpha
@@ -297,6 +350,10 @@ def summarize_multiple_testing_edge_significance(
         "invalid_count": len(invalid),
         "alpha": alpha,
         "bootstrap_replicates": bootstrap_replicates,
+        "block_length_sensitivity_replicates": sensitivity_replicates,
+        "block_length_sensitivity_method": (
+            "HALF_BASE_BASE_DOUBLE_BASE_WITH_HOLM_RECALCULATION"
+        ),
         "minimum_observations": minimum_observations,
         "minimum_folds": minimum_folds,
         "minimum_attainable_raw_p_value": minimum_raw_p_value,
