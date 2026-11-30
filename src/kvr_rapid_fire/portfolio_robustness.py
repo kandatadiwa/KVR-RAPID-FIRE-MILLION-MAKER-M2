@@ -282,26 +282,24 @@ def build_walk_forward_portfolio_replay(
                 "test_window_end_time",
                 fold.get("test_end_time"),
             )
-            integer_fields = {
-                "fold": fold_number,
-                "test_start_time": start,
-                "test_window_end_time": end,
-            }
-            malformed_field = next(
-                (
-                    name for name, value in integer_fields.items()
-                    if not isinstance(value, int)
-                    or isinstance(value, bool)
-                ),
-                None,
-            )
+            malformed_field: str | None = None
+            if not isinstance(fold_number, int) or isinstance(fold_number, bool):
+                malformed_field = "FOLD"
+            elif not isinstance(start, int) or isinstance(start, bool):
+                malformed_field = "TEST_START_TIME"
+            elif not isinstance(end, int) or isinstance(end, bool):
+                malformed_field = "TEST_WINDOW_END_TIME"
             if malformed_field is not None:
                 invalid_evidence.append({
                     "symbol": symbol,
                     "fold_index": fold_index,
-                    "reason": f"{malformed_field.upper()}_MUST_BE_AN_INTEGER",
+                    "reason": f"{malformed_field}_MUST_BE_AN_INTEGER",
                 })
                 continue
+            # The explicit guards above narrow these values for static analysis.
+            assert isinstance(fold_number, int)
+            assert isinstance(start, int)
+            assert isinstance(end, int)
             if fold_number < 1 or start <= 0 or end <= start:
                 invalid_evidence.append({
                     "symbol": symbol,
