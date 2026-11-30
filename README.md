@@ -284,3 +284,23 @@ exit-event drawdown, trade concurrency, and drawdown duration diagnostics. It
 remains an unlevered research accounting model, not MT5 margin, broker stop-risk,
 intratrade mark-to-market, fill, or execution simulation. It does not generate
 portfolio weights or authorize orders.
+
+
+## Statistical confidence and edge qualification
+
+The synchronized held-out portfolio replay now estimates return uncertainty using
+a deterministic circular moving-block bootstrap over chronological portfolio
+exit-event returns (2,000 resamples by default). Contiguous blocks preserve some
+local serial dependence. The report includes a 95% percentile interval for
+compounded return, bootstrap probability of a positive return, median and 95th
+percentile maximum drawdown, sample count, and block length.
+
+The predeclared research gate requires at least 100 portfolio exit events, at
+least 5 active common held-out folds, a strictly positive lower bound of the
+95% bootstrap return interval, and at least 95% bootstrap probability of a
+positive return. Failing any condition leaves the portfolio NOT_QUALIFIED.
+Passing means only QUALIFIED_FOR_FURTHER_DEMO_RESEARCH. These thresholds are
+evidence-screening rules, not statistical proof, p-values, or live-trading
+authorization. Bootstrap intervals cannot eliminate multiple-testing bias,
+selection effects, regime change, overlapping strategy discovery, or model
+misspecification. The replay remains unlevered and based on realized exit events.
