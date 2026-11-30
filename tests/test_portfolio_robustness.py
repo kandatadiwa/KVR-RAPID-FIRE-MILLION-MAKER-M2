@@ -158,3 +158,84 @@ def test_synchronized_walk_forward_refuses_loss_beyond_unlevered_capital() -> No
     )
     assert report["status"] == "INVALID_UNLEVERED_RETURN"
     assert "final_virtual_equity" not in report
+
+
+def test_synchronized_walk_forward_rejects_malformed_trade_instead_of_dropping_it() -> None:
+    from kvr_rapid_fire.portfolio_robustness import build_walk_forward_portfolio_replay
+
+    folds = [_portfolio_fold(1, 100, 200, [
+        {"time": 120, "label_end_time": 130, "net_forward_return": 0.05},
+        {"time": 140, "label_end_time": 150},
+    ])]
+    report = build_walk_forward_portfolio_replay(
+        [_walk_forward_item("AAA", folds)],
+        universe_count=1,
+    )
+    assert report["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert report["invalid_evidence_count"] == 1
+    assert report["invalid_evidence"][0]["reason"] == (
+        "TRADE_RETURN_MUST_BE_FINITE_NUMERIC"
+    )
+    assert "final_virtual_equity" not in report
+
+
+def test_synchronized_walk_forward_rejects_fractional_and_boolean_timestamps() -> None:
+    from kvr_rapid_fire.portfolio_robustness import build_walk_forward_portfolio_replay
+
+    for entry in (120.5, True):
+        folds = [_portfolio_fold(1, 100, 200, [
+            {"time": entry, "label_end_time": 130, "net_forward_return": 0.05},
+        ])]
+        report = build_walk_forward_portfolio_replay(
+            [_walk_forward_item("AAA", folds)],
+            universe_count=1,
+        )
+        assert report["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+        assert report["invalid_evidence"][0]["reason"] == (
+            "TRADE_TIMESTAMPS_MUST_BE_INTEGER"
+        )
+
+
+def test_synchronized_walk_forward_rejects_overlapping_or_out_of_order_trades() -> None:
+    from kvr_rapid_fire.portfolio_robustness import build_walk_forward_portfolio_replay
+
+    folds = [_portfolio_fold(1, 100, 200, [
+        {"time": 130, "label_end_time": 150, "net_forward_return": 0.05},
+        {"time": 140, "label_end_time": 160, "net_forward_return": 0.04},
+    ])]
+    report = build_walk_forward_portfolio_replay(
+        [_walk_forward_item("AAA", folds)],
+        universe_count=1,
+    )
+    assert report["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert report["invalid_evidence"][0]["reason"] == (
+        "TRADE_TIMES_NOT_CHRONOLOGICAL_OR_OVERLAPPING"
+    )
+
+
+def test_synchronized_walk_forward_rejects_malformed_fold_instead_of_skipping_it() -> None:
+    from kvr_rapid_fire.portfolio_robustness import build_walk_forward_portfolio_replay
+
+    report = build_walk_forward_portfolio_replay(
+        [_walk_forward_item("AAA", [{"fold": 1, "test_trades": None}])],
+        universe_count=1,
+    )
+    assert report["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert report["invalid_evidence"][0]["reason"] == (
+        "TEST_START_TIME_MUST_BE_AN_INTEGER"
+    )
+
+
+def test_synchronized_walk_forward_rejects_duplicate_fold_numbers() -> None:
+    from kvr_rapid_fire.portfolio_robustness import build_walk_forward_portfolio_replay
+
+    folds = [
+        _portfolio_fold(1, 100, 200, []),
+        _portfolio_fold(1, 300, 400, []),
+    ]
+    report = build_walk_forward_portfolio_replay(
+        [_walk_forward_item("AAA", folds)],
+        universe_count=1,
+    )
+    assert report["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert report["invalid_evidence"][0]["reason"] == "DUPLICATE_FOLD_NUMBER"
