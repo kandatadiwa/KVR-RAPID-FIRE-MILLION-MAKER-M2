@@ -146,9 +146,28 @@ type CrossAssetRobustnessReport = {
   }>;
   interpretation: string; guardrails: string[];
 };
+type WalkForwardPortfolioReport = {
+  status: string; initial_virtual_capital: number; final_virtual_equity?: number;
+  net_profit?: number; net_return?: number; max_drawdown?: number; trade_count: number;
+  win_rate?: number | null; profit_factor?: number | null;
+  max_simultaneous_open_positions?: number; per_symbol_sleeve_allocation?: number;
+  cash_reserved_for_excluded_symbols?: number; included_symbols?: string[];
+  excluded_symbols?: string[];
+  risk_diagnostics?: {
+    drawdown_episode_count: number; longest_drawdown_seconds: number;
+    worst_drawdown_depth: number; unrecovered_drawdown_at_test_end: boolean;
+    max_simultaneous_losing_positions: number; interpretation: string;
+  };
+  folds: Array<{
+    fold: number; common_start: number; common_end: number;
+    participating_symbols: string[]; trade_count: number;
+  }>;
+  interpretation: string;
+};
 type PredictiveWalkForwardBatchReport = {
   universe_count: number; completed_count: number; skipped_count: number; failed_count: number;
   cross_asset_robustness: CrossAssetRobustnessReport;
+  walk_forward_portfolio: WalkForwardPortfolioReport;
   results: Array<{
     symbol: string; status: string; error?: string;
     report?: {
@@ -687,6 +706,24 @@ export default function App() {
               </tr>;
             })}</tbody></table></div>
             <p className="research-disclaimer">{walkForwardReport.cross_asset_robustness.guardrails.join(" ")}</p>
+          </section>
+          <section className="research-results">
+            <h3>Synchronized walk-forward portfolio replay · $100 virtual capital</h3>
+            <p className="research-disclaimer">{walkForwardReport.walk_forward_portfolio.interpretation}</p>
+            <div className="research-metrics">
+              <Metric label="Portfolio status" value={walkForwardReport.walk_forward_portfolio.status} sub="Common held-out fold windows" />
+              <Metric label="Final virtual equity" value={walkForwardReport.walk_forward_portfolio.final_virtual_equity == null ? "—" : walkForwardReport.walk_forward_portfolio.final_virtual_equity.toFixed(2)} sub={walkForwardReport.walk_forward_portfolio.trade_count + " synchronized test trades"} />
+              <Metric label="Net return" value={walkForwardReport.walk_forward_portfolio.net_return == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.net_return)} sub="Fixed equal per-symbol sleeves" />
+              <Metric label="Maximum drawdown" value={walkForwardReport.walk_forward_portfolio.max_drawdown == null ? "—" : formatPercent(walkForwardReport.walk_forward_portfolio.max_drawdown)} sub="Realized exit-event equity" />
+              <Metric label="Longest underwater" value={walkForwardReport.walk_forward_portfolio.risk_diagnostics == null ? "—" : Math.round(walkForwardReport.walk_forward_portfolio.risk_diagnostics.longest_drawdown_seconds / 3600) + "h"} sub={walkForwardReport.walk_forward_portfolio.risk_diagnostics?.unrecovered_drawdown_at_test_end ? "Unrecovered at test end" : "Maximum realized duration"} />
+              <Metric label="Concurrent positions" value={String(walkForwardReport.walk_forward_portfolio.max_simultaneous_open_positions ?? "—")} sub="Across synchronized symbols" />
+            </div>
+            <div className="table-wrap"><table><thead><tr><th>Fold</th><th>Common start</th><th>Common end</th><th>Participating instruments</th><th>Trades</th></tr></thead>
+              <tbody>{walkForwardReport.walk_forward_portfolio.folds.map(fold => <tr key={fold.fold}>
+                <td>{fold.fold}</td><td>{new Date(fold.common_start * 1000).toLocaleString()}</td>
+                <td>{new Date(fold.common_end * 1000).toLocaleString()}</td>
+                <td>{fold.participating_symbols.join(", ")}</td><td>{fold.trade_count}</td>
+              </tr>)}</tbody></table></div>
           </section>
           {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <div key={item.symbol}>
             <h4>{item.symbol} · Transaction-cost stress</h4>
