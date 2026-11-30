@@ -239,3 +239,79 @@ def test_synchronized_walk_forward_rejects_duplicate_fold_numbers() -> None:
     )
     assert report["status"] == "INVALID_PORTFOLIO_EVIDENCE"
     assert report["invalid_evidence"][0]["reason"] == "DUPLICATE_FOLD_NUMBER"
+
+
+def test_drawdown_risk_rejects_non_monotonic_equity_timestamps() -> None:
+    from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
+
+    with pytest.raises(ValueError, match="strictly increasing positive integer"):
+        summarize_drawdown_risk(
+            [{"time": 100, "equity": 100.0}, {"time": 100, "equity": 95.0}],
+            [],
+        )
+
+
+@pytest.mark.parametrize("timestamp", [100.5, True])
+def test_drawdown_risk_rejects_fractional_and_boolean_equity_timestamps(
+    timestamp: object,
+) -> None:
+    from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
+
+    with pytest.raises(ValueError, match="strictly increasing positive integer"):
+        summarize_drawdown_risk(
+            [{"time": timestamp, "equity": 100.0}],
+            [],
+        )
+
+
+def test_drawdown_risk_rejects_malformed_trade_rows_instead_of_skipping() -> None:
+    from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
+
+    with pytest.raises(ValueError, match="net_forward_return"):
+        summarize_drawdown_risk(
+            [{"time": 100, "equity": 100.0}],
+            [("AAA", {"time": 110, "label_end_time": 120})],
+        )
+
+
+def test_drawdown_risk_rejects_overlapping_same_symbol_intervals() -> None:
+    from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
+
+    with pytest.raises(ValueError, match="overlap"):
+        summarize_drawdown_risk(
+            [{"time": 100, "equity": 100.0}],
+            [
+                ("AAA", {
+                    "time": 110,
+                    "label_end_time": 140,
+                    "net_forward_return": -0.05,
+                }),
+                ("AAA", {
+                    "time": 130,
+                    "label_end_time": 150,
+                    "net_forward_return": -0.02,
+                }),
+            ],
+        )
+
+
+def test_drawdown_risk_counts_overlapping_losses_across_distinct_symbols() -> None:
+    from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
+
+    report = summarize_drawdown_risk(
+        [{"time": 100, "equity": 100.0}, {"time": 200, "equity": 95.0}],
+        [
+            ("AAA", {
+                "time": 110,
+                "label_end_time": 160,
+                "net_forward_return": -0.05,
+            }),
+            ("BBB", {
+                "time": 120,
+                "label_end_time": 170,
+                "net_forward_return": -0.03,
+            }),
+        ],
+    )
+    assert report["max_simultaneous_losing_positions"] == 2
+    assert report["max_simultaneous_losing_positions_at"] == 120
