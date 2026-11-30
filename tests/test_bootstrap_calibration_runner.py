@@ -2,10 +2,21 @@ from __future__ import annotations
 
 import argparse
 import csv
+import importlib.util
+from pathlib import Path
 
 import pytest
 
-from scripts.run_bootstrap_calibration import _floats, _integers, _strings, _write_csv
+RUNNER_PATH = Path(__file__).parents[1] / "scripts" / "run_bootstrap_calibration.py"
+SPEC = importlib.util.spec_from_file_location("run_bootstrap_calibration", RUNNER_PATH)
+assert SPEC is not None and SPEC.loader is not None
+RUNNER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(RUNNER)
+
+_floats = RUNNER._floats
+_integers = RUNNER._integers
+_strings = RUNNER._strings
+_write_csv = RUNNER._write_csv
 
 
 def test_calibration_runner_parses_parameter_lists() -> None:
