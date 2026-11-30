@@ -105,3 +105,42 @@ def test_holm_adjustment_is_monotonic_in_sorted_p_value_order() -> None:
     adjusted = _holm_adjust({"A": 0.001, "B": 0.02, "C": 0.03})
     assert adjusted["A"] <= adjusted["B"] <= adjusted["C"]
     assert all(value <= 1 for value in adjusted.values())
+
+
+def test_malformed_equity_points_are_rejected_instead_of_silently_dropped() -> None:
+    curve = _curve([0.01, 0.02, 0.01])
+    curve.insert(2, {"time": 102, "equity": float("nan")})
+    report = summarize_bootstrap_edge_confidence(curve, _folds(5), bootstrap_replicates=100)
+    assert report["status"] == "INVALID_EQUITY_SEQUENCE"
+    assert report["invalid_point_index"] == 2
+
+
+def test_fractional_and_boolean_timestamps_are_rejected() -> None:
+    for timestamp in (101.5, True):
+        report = summarize_bootstrap_edge_confidence(
+            [{"time": 100, "equity": 100.0}, {"time": timestamp, "equity": 101.0}],
+            _folds(5),
+            bootstrap_replicates=100,
+        )
+        assert report["status"] == "INVALID_EQUITY_SEQUENCE"
+
+
+def test_malformed_fold_counts_are_rejected() -> None:
+    report = summarize_bootstrap_edge_confidence(
+        _curve([0.01, 0.02, 0.01]),
+        [{"fold": 1, "trade_count": True}],
+        bootstrap_replicates=100,
+    )
+    assert report["status"] == "INVALID_FOLD_DATA"
+    assert report["invalid_fold_index"] == 0
+
+
+def test_fold_count_is_based_only_on_validated_active_folds() -> None:
+    report = summarize_bootstrap_edge_confidence(
+        _curve([0.01, 0.02, 0.01, 0.02]),
+        [{"fold": 1, "trade_count": 2}, {"fold": 2, "trade_count": 0}],
+        bootstrap_replicates=100,
+    )
+    assert report["fold_count"] == 1
+    assert report["status"] == "NOT_QUALIFIED"
+    assert "INSUFFICIENT_QUALIFIED_FOLD_COUNT" in report["qualification_reasons"]
