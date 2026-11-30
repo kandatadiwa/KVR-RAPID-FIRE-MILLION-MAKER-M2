@@ -4,6 +4,7 @@ from math import isfinite
 from typing import Any
 
 from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
+from kvr_rapid_fire.portfolio_confidence import summarize_bootstrap_edge_confidence
 
 
 def build_walk_forward_robustness(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -392,6 +393,7 @@ def build_walk_forward_portfolio_replay(
         equity_curve.append({"time": exit_time, "equity": equity})
 
     risk = summarize_drawdown_risk(equity_curve, all_trades)
+    confidence = summarize_bootstrap_edge_confidence(equity_curve, fold_summaries)
     final_equity = equity
     return {
         "status": "COMPLETED" if all_trades else "NO_TEST_TRADES",
@@ -423,6 +425,7 @@ def build_walk_forward_portfolio_replay(
         "folds": fold_summaries,
         "equity_curve": equity_curve,
         "risk_diagnostics": risk,
+        "statistical_confidence": confidence,
         "interpretation": (
             "This replay uses frozen held-out trades only, within intersections of "
             "same-numbered fold windows. Each symbol compounds only its fixed sleeve "
