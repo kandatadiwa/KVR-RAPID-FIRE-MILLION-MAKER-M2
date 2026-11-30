@@ -280,7 +280,7 @@ def build_walk_forward_portfolio_replay(
             ),
         }
 
-    for previous, current in zip(fold_windows, fold_windows[1:]):
+    for previous, current in zip(fold_windows, fold_windows[1:], strict=False):
         if int(current["start"]) <= int(previous["end"]):
             return {
                 "status": "OVERLAPPING_COMMON_FOLD_WINDOWS",
@@ -395,7 +395,9 @@ def build_walk_forward_portfolio_replay(
     final_equity = equity
     return {
         "status": "COMPLETED" if all_trades else "NO_TEST_TRADES",
-        "accounting_model": "FIXED_EQUAL_PER_SYMBOL_SLEEVES_COMPOUNDED_ACROSS_NON_OVERLAPPING_FOLDS",
+        "accounting_model": (
+            "FIXED_EQUAL_PER_SYMBOL_SLEEVES_COMPOUNDED_ACROSS_NON_OVERLAPPING_FOLDS"
+        ),
         "initial_virtual_capital": float(virtual_capital),
         "final_virtual_equity": final_equity,
         "net_profit": final_equity - float(virtual_capital),
