@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+import random
+from math import floor, isfinite, sqrt
+from typing import Any
+
+
+def _hac_mean_standard_error(values: list[float]) -> float:
+    """Newey-West/Bartlett HAC standard error of the sample mean."""
+    count = len(values)
+    if count < 2:
+        raise ValueError("at least two observations are required")
+    mean = sum(values) / count
+    centered = [value - mean for value in values]
+    lag_count = min(count - 1, max(1, floor(4 * (count / 100) ** (2 / 9))))
+    long_run_variance = sum(value * value for value in centered) / count
+    for lag in range(1, lag_count + 1):
+        covariance = sum(
+            centered[index] * centered[index - lag]
+            for index in range(lag, count)
+        ) / count
+        weight = 1.0 - lag / (lag_count + 1)
+        long_run_variance += 2.0 * weight * covariance
+    return sqrt(max(long_run_variance, 0.0) / count)
+
+
+def _circular_block_sample(
+    values: list[float], *, block_length: int, rng: random.Random
+) -> list[float]:
+    count = len(values)
+    sample: list[float] = []
+    while len(sample) < count:
+        start = rng.randrange(count)
+        for offset in range(block_length):
+            sample.append(values[(start + offset) % count])
+            if len(sample) == count:
+                break
+    return sample
+
+
+def _studentized_block_bootstrap_p_value(
+    returns: list[float],
+    *,
+    replicates: int,
+    seed: int,
+    block_length: int | None = None,
+) -> tuple[float, float, int]:
+    """One-sided, studentized circular moving-block bootstrap diagnostic."""
+    if len(returns) < 20 or any(not isfinite(value) for value in returns):
+        raise ValueError("returns must contain at least 20 finite observations")
+    if replicates < 100:
+        raise ValueError("replicates must be at least 100")
+    count = len(returns)
+    if block_length is None:
+        block_length = min(count, max(2, round(count ** (1 / 3))))
+    if not isinstance(block_length, int) or isinstance(block_length, bool):
+        raise ValueError("block_length must be an integer")
+    if not 1 <= block_length <= count:
+        raise ValueError("block_length must be between one and sample size")
+
+    observed_mean = sum(returns) / count
+    observed_se = _hac_mean_standard_error(returns)
+    if observed_se <= 0:
+        return observed_mean, 1.0, block_length
+    observed_t = observed_mean / observed_se
+    centered = [value - observed_mean for value in returns]
+    rng = random.Random(seed)
+    exceedances = 0
+    for _ in range(replicates):
+        sample = _circular_block_sample(
+            centered, block_length=block_length, rng=rng
+        )
+        sample_se = _hac_mean_standard_error(sample)
+        if sample_se <= 0:
+            bootstrap_t = 0.0
+        else:
+            bootstrap_t = (sum(sample) / count) / sample_se
+        if bootstrap_t >= observed_t:
+            exceedances += 1
+    return observed_mean, (exceedances + 1) / (replicates + 1), block_length
+
+
+def _wilson_interval(successes: int, trials: int) -> tuple[float, float]:
+    z = 1.959963984540054
+    proportion = successes / trials
+    denominator = 1 + z * z / trials
+    center = (proportion + z * z / (2 * trials)) / denominator
+    margin = z * sqrt(
+        proportion * (1 - proportion) / trials
+        + z * z / (4 * trials * trials)
+    ) / denominator
+    return max(0.0, center - margin), min(1.0, center + margin)
+
+
+def _null_sample(
+    rng: random.Random, *, sample_size: int, rho: float, distribution: str
+) -> list[float]:
+    def innovation() -> float:
+        if distribution == "GAUSSIAN":
+            return rng.gauss(0.0, 1.0)
+        if distribution == "STUDENT_T5":
+            # Student-t(5), standardized to unit variance.
+            numerator = rng.gauss(0.0, 1.0)
+            chi_square = sum(rng.gauss(0.0, 1.0) ** 2 for _ in range(5))
+            return numerator / sqrt(chi_square / 5) / sqrt(5 / 3)
+        raise ValueError("unsupported null distribution")
+
+    scale = sqrt(1.0 - rho * rho)
+    previous = innovation()
+    values = [previous]
+    for _ in range(sample_size - 1):
+        previous = rho * previous + scale * innovation()
+        values.append(previous)
+    return values
+
+
+def calibrate_studentized_bootstrap_null(
+    *,
+    simulation_replicates: int = 100,
+    bootstrap_replicates: int = 199,
+    sample_sizes: tuple[int, ...] = (50, 100, 250),
+    autocorrelations: tuple[float, ...] = (0.0, 0.3, 0.5, 0.7),
+    distributions: tuple[str, ...] = ("GAUSSIAN", "STUDENT_T5"),
+    seed: int = 161803,
+    alpha: float = 0.05,
+) -> dict[str, Any]:
+    """Compare raw-mean and HAC-studentized block-bootstrap Type-I error.
+
+    This is a synthetic diagnostic only. It deliberately does not replace the
+    production significance test or modify any qualification decision.
+    """
+    if (
+        not isinstance(simulation_replicates, int)
+        or isinstance(simulation_replicates, bool)
+        or simulation_replicates < 100
+    ):
+        raise ValueError("simulation_replicates must be an integer of at least 100")
+    if (
+        not isinstance(bootstrap_replicates, int)
+        or isinstance(bootstrap_replicates, bool)
+        or bootstrap_replicates < 100
+    ):
+        raise ValueError("bootstrap_replicates must be an integer of at least 100")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
+    if (
+        not isinstance(alpha, (int, float))
+        or isinstance(alpha, bool)
+        or not isfinite(float(alpha))
+        or not 0 < alpha < 1
+    ):
+        raise ValueError("alpha must be finite and between zero and one")
+    if not sample_sizes or any(
+        not isinstance(size, int) or isinstance(size, bool) or size < 20
+        for size in sample_sizes
+    ):
+        raise ValueError("sample_sizes must contain integers of at least 20")
+    if not autocorrelations or any(
+        not isfinite(rho) or not -0.95 <= rho <= 0.95
+        for rho in autocorrelations
+    ):
+        raise ValueError("autocorrelations must be finite and between -0.95 and 0.95")
+    if not distributions or any(name not in {"GAUSSIAN", "STUDENT_T5"} for name in distributions):
+        raise ValueError("distributions must contain GAUSSIAN and/or STUDENT_T5")
+
+    rows: list[dict[str, Any]] = []
+    scenario_index = 0
+    for distribution in distributions:
+        for sample_size in sample_sizes:
+            for rho in autocorrelations:
+                scenario_index += 1
+                data_rng = random.Random(seed + 7919 * scenario_index)
+                raw_rejections = 0
+                studentized_rejections = 0
+                block_length = min(sample_size, max(2, round(sample_size ** (1 / 3))))
+                for simulation_index in range(simulation_replicates):
+                    values = _null_sample(
+                        data_rng,
+                        sample_size=sample_size,
+                        rho=float(rho),
+                        distribution=distribution,
+                    )
+                    observed_mean = sum(values) / sample_size
+                    centered = [value - observed_mean for value in values]
+                    bootstrap_rng = random.Random(
+                        seed + 104729 * scenario_index + simulation_index
+                    )
+                    raw_exceedances = 0
+                    studentized_exceedances = 0
+                    observed_se = _hac_mean_standard_error(values)
+                    observed_t = observed_mean / observed_se if observed_se > 0 else 0.0
+                    for _ in range(bootstrap_replicates):
+                        sample = _circular_block_sample(
+                            centered,
+                            block_length=block_length,
+                            rng=bootstrap_rng,
+                        )
+                        sample_mean = sum(sample) / sample_size
+                        if sample_mean >= observed_mean:
+                            raw_exceedances += 1
+                        sample_se = _hac_mean_standard_error(sample)
+                        sample_t = sample_mean / sample_se if sample_se > 0 else 0.0
+                        if sample_t >= observed_t:
+                            studentized_exceedances += 1
+                    raw_p = (raw_exceedances + 1) / (bootstrap_replicates + 1)
+                    studentized_p = (studentized_exceedances + 1) / (bootstrap_replicates + 1)
+                    raw_rejections += raw_p <= alpha
+                    studentized_rejections += studentized_p <= alpha
+
+                for method, rejected in (
+                    ("CENTERED_RAW_MEAN", raw_rejections),
+                    ("HAC_STUDENTIZED", studentized_rejections),
+                ):
+                    rate = rejected / simulation_replicates
+                    lower, upper = _wilson_interval(rejected, simulation_replicates)
+                    rows.append({
+                        "distribution": distribution,
+                        "sample_size": sample_size,
+                        "null_autocorrelation": float(rho),
+                        "method": method,
+                        "block_length": block_length,
+                        "rejections": rejected,
+                        "simulations": simulation_replicates,
+                        "empirical_type_i_error": rate,
+                        "monte_carlo_95_ci_lower": lower,
+                        "monte_carlo_95_ci_upper": upper,
+                        "monte_carlo_standard_error": sqrt(
+                            rate * (1 - rate) / simulation_replicates
+                        ),
+                        "nominal_alpha_within_monte_carlo_interval": lower <= alpha <= upper,
+                    })
+
+    return {
+        "method": "STUDENTIZED_BOOTSTRAP_NULL_CALIBRATION_COMPARISON",
+        "production_method_changed": False,
+        "simulation_replicates_per_scenario": simulation_replicates,
+        "bootstrap_replicates_per_simulation": bootstrap_replicates,
+        "alpha": float(alpha),
+        "seed": seed,
+        "scenarios": rows,
+        "interpretation": (
+            "Synthetic Type-I error comparison between the existing centered raw-mean "
+            "block bootstrap and an exploratory HAC-studentized block bootstrap. "
+            "Wilson intervals quantify Monte Carlo uncertainty only. Inclusion of "
+            "nominal alpha is not proof of calibration; exclusion is a warning. "
+            "Gaussian and standardized Student-t(5) AR(1) processes are not a complete "
+            "model of market returns. This diagnostic does not alter production "
+            "p-values, qualification gates, or execution permissions."
+        ),
+    }
