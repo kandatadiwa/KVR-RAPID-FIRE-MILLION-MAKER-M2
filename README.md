@@ -322,6 +322,14 @@ local serial dependence. The report includes a 95% percentile interval for
 compounded return, bootstrap probability of a positive return, median and 95th
 percentile maximum drawdown, sample count, and block length.
 
+A descriptive block-length sensitivity diagnostic also repeats the interval
+calculation at half, baseline, and double the default block length (up to 500
+resamples per length). It reports interval bounds, positive-return probability,
+and drawdown-tail estimates for each setting. This diagnostic does not alter
+the predeclared qualification gate or select a preferred block length; a change
+in the sign of the lower confidence bound is a warning that the conclusion is
+sensitive to the serial-dependence assumption.
+
 The predeclared research gate requires at least 100 portfolio exit events, at
 least 5 active common held-out folds, a strictly positive lower bound of the
 95% bootstrap return interval, and at least 95% bootstrap probability of a
