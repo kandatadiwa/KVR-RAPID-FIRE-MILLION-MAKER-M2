@@ -3,8 +3,8 @@ from __future__ import annotations
 from math import isfinite
 from typing import Any
 
-from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
 from kvr_rapid_fire.portfolio_confidence import summarize_bootstrap_edge_confidence
+from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
 
 
 def build_walk_forward_robustness(results: list[dict[str, Any]]) -> dict[str, Any]:
