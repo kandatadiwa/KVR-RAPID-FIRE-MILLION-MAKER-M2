@@ -94,9 +94,12 @@ def test_multiple_testing_keeps_underpowered_symbols_unassessed() -> None:
     report = summarize_multiple_testing_edge_significance([
         _symbol_result("SHORT", [0.01] * 20),
     ], bootstrap_replicates=200)
-    assert report["family_size"] == 0
+    assert report["family_size"] == 1
+    assert report["assessable_count"] == 0
     assert report["unassessed"][0]["symbol"] == "SHORT"
     assert report["unassessed"][0]["status"] == "INSUFFICIENT_EVIDENCE"
+    assert report["unassessed"][0]["holm_placeholder_p_value"] == 1.0
+    assert report["unassessed"][0]["holm_p_value_is_placeholder"] is True
 
 
 def test_holm_adjustment_is_monotonic_in_sorted_p_value_order() -> None:
@@ -157,8 +160,10 @@ def test_significance_rejects_malformed_trade_returns_without_dropping_them() ->
         [result],
         bootstrap_replicates=200,
     )
-    assert report["family_size"] == 0
+    assert report["family_size"] == 1
+    assert report["assessable_count"] == 0
     assert report["invalid_count"] == 1
+    assert report["invalid"][0]["holm_placeholder_p_value"] == 1.0
     assert report["invalid"][0]["symbol"] == "BROKEN"
     assert report["invalid"][0]["status"] == "INVALID_EVIDENCE_DATA"
 
@@ -175,7 +180,8 @@ def test_significance_rejects_fractional_and_boolean_timestamps() -> None:
             [result],
             bootstrap_replicates=200,
         )
-        assert report["family_size"] == 0
+        assert report["family_size"] == 1
+        assert report["assessable_count"] == 0
         assert report["invalid_count"] == 1
         assert report["invalid"][0]["status"] == "INVALID_EVIDENCE_DATA"
 
@@ -194,8 +200,10 @@ def test_significance_rejects_missing_trade_fields_and_bad_fold_shapes() -> None
         [missing_field, malformed_fold],
         bootstrap_replicates=200,
     )
-    assert report["family_size"] == 0
+    assert report["family_size"] == 2
+    assert report["assessable_count"] == 0
     assert report["invalid_count"] == 2
+    assert all(row["holm_placeholder_p_value"] == 1.0 for row in report["invalid"])
     assert {row["symbol"] for row in report["invalid"]} == {"MISSING", "BAD_FOLD"}
 
 
@@ -210,7 +218,9 @@ def test_significance_rejects_non_chronological_held_out_trades() -> None:
         [result],
         bootstrap_replicates=200,
     )
-    assert report["family_size"] == 0
+    assert report["family_size"] == 1
+    assert report["assessable_count"] == 0
+    assert report["invalid"][0]["holm_placeholder_p_value"] == 1.0
     assert report["invalid"][0]["reason"] == (
         "HELD_OUT_TRADE_TIMESTAMPS_NOT_CHRONOLOGICAL"
     )
@@ -273,3 +283,46 @@ def test_holm_resolution_is_not_limited_for_small_test_family() -> None:
     assert report["minimum_attainable_holm_adjusted_p_value"] == pytest.approx(2 / 201)
     assert report["minimum_bootstrap_replicates_for_holm_alpha"] == 39
     assert report["holm_resolution_limited"] is False
+
+
+def test_holm_family_includes_assessable_underpowered_and_invalid_symbols() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    strong = _symbol_result("STRONG", [0.02] * 100)
+    underpowered = _symbol_result("SHORT", [0.01] * 20)
+    invalid = _symbol_result("BROKEN", [0.01] * 100)
+    invalid["report"]["folds"][0]["test_trades"][0]["net_forward_return"] = float("nan")
+
+    report = summarize_multiple_testing_edge_significance(
+        [strong, underpowered, invalid],
+        bootstrap_replicates=500,
+    )
+
+    assert report["family_size"] == 3
+    assert report["assessable_count"] == 1
+    strong_row = report["results"][0]
+    assert strong_row["symbol"] == "STRONG"
+    assert strong_row["holm_adjusted_p_value"] >= (
+        strong_row["raw_one_sided_p_value"] * 3
+    )
+    assert report["unassessed"][0]["holm_placeholder_p_value"] == 1.0
+    assert report["invalid"][0]["holm_placeholder_p_value"] == 1.0
+
+
+def test_completed_result_without_symbol_still_counts_in_holm_family() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    report = summarize_multiple_testing_edge_significance(
+        [{"status": "COMPLETED", "report": {"folds": []}}],
+        bootstrap_replicates=200,
+    )
+
+    assert report["family_size"] == 1
+    assert report["assessable_count"] == 0
+    assert report["invalid_count"] == 1
+    assert report["invalid"][0]["reason"] == "COMPLETED_RESULT_REQUIRES_SYMBOL"
+    assert report["invalid"][0]["holm_p_value_is_placeholder"] is True
