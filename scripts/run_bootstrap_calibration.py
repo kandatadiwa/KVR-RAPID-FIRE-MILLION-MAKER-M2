@@ -5,7 +5,7 @@ import csv
 import json
 import platform
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -110,7 +110,7 @@ def main() -> int:
     )
     args.output.mkdir(parents=True, exist_ok=True)
     metadata = {
-        "created_at_utc": datetime.now(timezone.utc).isoformat(),
+        "created_at_utc": datetime.now(UTC).isoformat(),
         "python_version": sys.version,
         "platform": platform.platform(),
         "command_parameters": {
