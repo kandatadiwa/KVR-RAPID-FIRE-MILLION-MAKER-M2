@@ -316,6 +316,16 @@ test folds. Raw p-values are adjusted with Holm's step-down procedure at a
 family-wise alpha of 0.05. Instruments below minimum evidence remain explicitly
 unassessed rather than being treated as failures or silently dropped.
 
+The report also exposes the finite Monte Carlo p-value resolution: with B
+bootstrap replicates, the smallest raw p-value is 1/(B+1). It calculates the
+smallest attainable Holm-adjusted p-value for the current assessable family,
+the replicate count required to make alpha attainable, and a
+`holm_resolution_limited` flag. If that flag is true, no symbol can reach the
+configured family-wise alpha at the current replicate count, regardless of the
+observed ranking. Increase the replicate count and rerun the frozen research
+family; do not interpret a resolution-limited non-significant result as evidence
+that the candidate has no edge.
+
 Holm correction addresses the multiple-comparison burden across the assessable
 Market Watch symbol family when individual p-values are valid. The p-values
 remain bootstrap approximations and do not eliminate strategy-selection bias,

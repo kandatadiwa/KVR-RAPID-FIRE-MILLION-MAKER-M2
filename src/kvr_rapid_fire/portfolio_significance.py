@@ -228,6 +228,7 @@ def summarize_multiple_testing_edge_significance(
             "block_length": block_length,
         })
 
+    family_size = len(candidates)
     raw_p_values = {
         row["symbol"]: float(row["raw_one_sided_p_value"])
         for row in candidates
@@ -250,15 +251,39 @@ def summarize_multiple_testing_edge_significance(
         ),
         reverse=True,
     )
+
+    minimum_raw_p_value = 1 / (bootstrap_replicates + 1)
+    minimum_holm_p_value = (
+        min(1.0, family_size * minimum_raw_p_value)
+        if family_size
+        else None
+    )
+    minimum_replicates_for_holm_alpha = (
+        max(0, ceil(family_size / alpha) - 1)
+        if family_size
+        else 0
+    )
+    holm_resolution_limited = (
+        family_size > 0
+        and minimum_holm_p_value is not None
+        and minimum_holm_p_value > alpha
+    )
+
     return {
         "method": "CENTERED_CIRCULAR_MOVING_BLOCK_BOOTSTRAP_WITH_HOLM_FWER_CORRECTION",
-        "family_size": len(candidates),
+        "family_size": family_size,
         "unassessed_count": len(unassessed),
         "invalid_count": len(invalid),
         "alpha": alpha,
         "bootstrap_replicates": bootstrap_replicates,
         "minimum_observations": minimum_observations,
         "minimum_folds": minimum_folds,
+        "minimum_attainable_raw_p_value": minimum_raw_p_value,
+        "minimum_attainable_holm_adjusted_p_value": minimum_holm_p_value,
+        "minimum_bootstrap_replicates_for_holm_alpha": (
+            minimum_replicates_for_holm_alpha
+        ),
+        "holm_resolution_limited": holm_resolution_limited,
         "results": candidates,
         "unassessed": unassessed,
         "invalid": invalid,
@@ -267,9 +292,12 @@ def summarize_multiple_testing_edge_significance(
             "a zero-mean null using centered circular moving-block resampling. "
             "Malformed observations invalidate that symbol's evidence rather than "
             "being dropped. Holm adjustment controls family-wise error across the "
-            "assessable symbol family if the individual p-values are valid. Bootstrap "
-            "p-values are approximate; this does not correct strategy-selection bias, "
-            "regime changes, model misspecification, or repeated research cycles. "
+            "assessable symbol family if the individual p-values are valid. The "
+            "plus-one bootstrap p-value has finite resolution; when the smallest "
+            "attainable Holm-adjusted p-value exceeds alpha, significance cannot "
+            "be reached at the current replicate count. Bootstrap p-values are "
+            "approximate; this does not correct strategy-selection bias, regime "
+            "changes, model misspecification, or repeated research cycles. "
             "Significance is not proof of a durable edge or authorization to trade."
         ),
     }

@@ -232,3 +232,44 @@ def test_significance_rejects_boolean_configuration_values() -> None:
             [result],
             alpha=float("nan"),
         )
+
+
+def test_holm_resolution_reports_when_significance_is_unattainable() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    results = [
+        _symbol_result(f"ASSET_{index}", [0.01, 0.02])
+        for index in range(6)
+    ]
+    report = summarize_multiple_testing_edge_significance(
+        results,
+        bootstrap_replicates=100,
+        minimum_observations=2,
+        minimum_folds=1,
+    )
+    assert report["family_size"] == 6
+    assert report["minimum_attainable_raw_p_value"] == pytest.approx(1 / 101)
+    assert report["minimum_attainable_holm_adjusted_p_value"] == pytest.approx(6 / 101)
+    assert report["minimum_bootstrap_replicates_for_holm_alpha"] == 119
+    assert report["holm_resolution_limited"] is True
+
+
+def test_holm_resolution_is_not_limited_for_small_test_family() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    report = summarize_multiple_testing_edge_significance(
+        [
+            _symbol_result("ASSET_A", [0.01, 0.02]),
+            _symbol_result("ASSET_B", [0.01, 0.02]),
+        ],
+        bootstrap_replicates=200,
+        minimum_observations=2,
+        minimum_folds=1,
+    )
+    assert report["minimum_attainable_holm_adjusted_p_value"] == pytest.approx(2 / 201)
+    assert report["minimum_bootstrap_replicates_for_holm_alpha"] == 39
+    assert report["holm_resolution_limited"] is False
