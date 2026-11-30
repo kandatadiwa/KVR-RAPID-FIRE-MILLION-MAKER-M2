@@ -351,7 +351,9 @@ def summarize_multiple_testing_edge_significance(
         "alpha": alpha,
         "bootstrap_replicates": bootstrap_replicates,
         "block_length_sensitivity_replicates": sensitivity_replicates,
-        "block_length_sensitivity_method": "HALF_BASE_BASE_DOUBLE_BASE_WITH_HOLM_RECALCULATION",
+        "block_length_sensitivity_method": (
+            "HALF_BASE_BASE_DOUBLE_BASE_WITH_HOLM_RECALCULATION"
+        ),
         "minimum_observations": minimum_observations,
         "minimum_folds": minimum_folds,
         "minimum_attainable_raw_p_value": minimum_raw_p_value,
