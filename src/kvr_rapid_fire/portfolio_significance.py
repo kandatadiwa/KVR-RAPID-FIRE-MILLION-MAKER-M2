@@ -264,7 +264,9 @@ def summarize_multiple_testing_edge_significance(
         else 0
     )
     holm_resolution_limited = (
-        family_size > 0 and minimum_holm_p_value > alpha
+        family_size > 0
+        and minimum_holm_p_value is not None
+        and minimum_holm_p_value > alpha
     )
 
     return {
