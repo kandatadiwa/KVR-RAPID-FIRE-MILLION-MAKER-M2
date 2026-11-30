@@ -222,7 +222,7 @@ def calibrate_studentized_bootstrap_null(
                 for block_index, block_length in enumerate(selected_blocks):
                     if block_length > sample_size:
                         raise ValueError("block_lengths cannot exceed any sample size")
-                    for lag_index, hac_lag_count in enumerate(selected_lags):
+                    for hac_lag_count in selected_lags:
                         raw_rejections = 0
                         studentized_rejections = 0
                         # Keep bootstrap draws paired across HAC bandwidths.
