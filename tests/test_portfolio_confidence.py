@@ -144,3 +144,91 @@ def test_fold_count_is_based_only_on_validated_active_folds() -> None:
     assert report["fold_count"] == 1
     assert report["status"] == "NOT_QUALIFIED"
     assert "INSUFFICIENT_QUALIFIED_FOLD_COUNT" in report["qualification_reasons"]
+
+
+def test_significance_rejects_malformed_trade_returns_without_dropping_them() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    result = _symbol_result("BROKEN", [0.01] * 100)
+    result["report"]["folds"][2]["test_trades"][0]["net_forward_return"] = float("nan")
+    report = summarize_multiple_testing_edge_significance(
+        [result],
+        bootstrap_replicates=200,
+    )
+    assert report["family_size"] == 0
+    assert report["invalid_count"] == 1
+    assert report["invalid"][0]["symbol"] == "BROKEN"
+    assert report["invalid"][0]["status"] == "INVALID_EVIDENCE_DATA"
+
+
+def test_significance_rejects_fractional_and_boolean_timestamps() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    for timestamp in (1001.5, True):
+        result = _symbol_result("BAD_TIME", [0.01] * 100)
+        result["report"]["folds"][0]["test_trades"][0]["time"] = timestamp
+        report = summarize_multiple_testing_edge_significance(
+            [result],
+            bootstrap_replicates=200,
+        )
+        assert report["family_size"] == 0
+        assert report["invalid_count"] == 1
+        assert report["invalid"][0]["status"] == "INVALID_EVIDENCE_DATA"
+
+
+def test_significance_rejects_missing_trade_fields_and_bad_fold_shapes() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    missing_field = _symbol_result("MISSING", [0.01] * 100)
+    del missing_field["report"]["folds"][0]["test_trades"][0]["net_forward_return"]
+    malformed_fold = _symbol_result("BAD_FOLD", [0.01] * 100)
+    malformed_fold["report"]["folds"][1]["test_trades"] = None
+
+    report = summarize_multiple_testing_edge_significance(
+        [missing_field, malformed_fold],
+        bootstrap_replicates=200,
+    )
+    assert report["family_size"] == 0
+    assert report["invalid_count"] == 2
+    assert {row["symbol"] for row in report["invalid"]} == {"MISSING", "BAD_FOLD"}
+
+
+def test_significance_rejects_non_chronological_held_out_trades() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    result = _symbol_result("OUT_OF_ORDER", [0.01] * 100)
+    result["report"]["folds"][2]["test_trades"][0]["time"] = 500
+    report = summarize_multiple_testing_edge_significance(
+        [result],
+        bootstrap_replicates=200,
+    )
+    assert report["family_size"] == 0
+    assert report["invalid"][0]["reason"] == (
+        "HELD_OUT_TRADE_TIMESTAMPS_NOT_CHRONOLOGICAL"
+    )
+
+
+def test_significance_rejects_boolean_configuration_values() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    result = _symbol_result("VALID", [0.01] * 100)
+    with pytest.raises(ValueError, match="integer of at least 100"):
+        summarize_multiple_testing_edge_significance(
+            [result],
+            bootstrap_replicates=True,
+        )
+    with pytest.raises(ValueError, match="alpha must be finite"):
+        summarize_multiple_testing_edge_significance(
+            [result],
+            alpha=float("nan"),
+        )
