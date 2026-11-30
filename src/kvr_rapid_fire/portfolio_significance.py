@@ -54,59 +54,149 @@ def summarize_multiple_testing_edge_significance(
 ) -> dict[str, Any]:
     """Apply per-symbol block-bootstrap mean tests and Holm family-wise correction.
 
-    The test family is defined before inspecting returns as all completed symbols
-    meeting the declared minimum held-out trade and fold counts. Raw p-values use
-    a centered circular moving-block bootstrap null. Holm correction controls the
-    family-wise error rate when individual p-values are valid; the bootstrap
-    approximation and strategy-selection process remain important limitations.
+    The test family is the set of completed symbols with sufficient valid held-out
+    trades and active folds. Malformed evidence is reported as invalid, never
+    silently removed from the resampling population. Raw p-values use a centered
+    circular moving-block bootstrap null. Holm correction controls family-wise
+    error only when the individual p-values are valid.
     """
-    if bootstrap_replicates < 100:
-        raise ValueError("bootstrap_replicates must be at least 100")
-    if not 0 < alpha < 1:
-        raise ValueError("alpha must be between zero and one")
-    if minimum_observations < 2 or minimum_folds < 1:
-        raise ValueError("minimum evidence thresholds must be positive")
+    if not isinstance(results, list):
+        raise ValueError("results must be a list")
+    if (
+        not isinstance(bootstrap_replicates, int)
+        or isinstance(bootstrap_replicates, bool)
+        or bootstrap_replicates < 100
+    ):
+        raise ValueError("bootstrap_replicates must be an integer of at least 100")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
+    if (
+        not isinstance(alpha, (int, float))
+        or isinstance(alpha, bool)
+        or not isfinite(float(alpha))
+        or not 0 < float(alpha) < 1
+    ):
+        raise ValueError("alpha must be finite and between zero and one")
+    if (
+        not isinstance(minimum_observations, int)
+        or isinstance(minimum_observations, bool)
+        or minimum_observations < 2
+        or not isinstance(minimum_folds, int)
+        or isinstance(minimum_folds, bool)
+        or minimum_folds < 1
+    ):
+        raise ValueError("minimum evidence thresholds must be positive integers")
 
     seen: set[str] = set()
     candidates: list[dict[str, Any]] = []
     unassessed: list[dict[str, str]] = []
-    for item in results:
-        if str(item.get("status", "")).upper() != "COMPLETED":
+    invalid: list[dict[str, Any]] = []
+
+    for result_index, item in enumerate(results):
+        if not isinstance(item, dict):
+            invalid.append({
+                "result_index": result_index,
+                "status": "INVALID_RESULT_DATA",
+                "reason": "RESULT_MUST_BE_AN_OBJECT",
+            })
             continue
-        symbol = str(item.get("symbol", "")).strip()
+        status = item.get("status")
+        if not isinstance(status, str):
+            invalid.append({
+                "result_index": result_index,
+                "status": "INVALID_RESULT_DATA",
+                "reason": "RESULT_STATUS_MUST_BE_A_STRING",
+            })
+            continue
+        if status.upper() != "COMPLETED":
+            continue
+
+        symbol_value = item.get("symbol")
+        symbol = symbol_value.strip() if isinstance(symbol_value, str) else ""
         if not symbol:
+            invalid.append({
+                "result_index": result_index,
+                "status": "INVALID_RESULT_DATA",
+                "reason": "COMPLETED_RESULT_REQUIRES_SYMBOL",
+            })
             continue
         if symbol in seen:
             raise ValueError(f"duplicate multiple-testing symbol: {symbol}")
         seen.add(symbol)
+
         report = item.get("report")
-        folds = report.get("folds", []) if isinstance(report, dict) else []
-        if not isinstance(folds, list):
-            folds = []
+        if not isinstance(report, dict) or not isinstance(report.get("folds"), list):
+            invalid.append({
+                "symbol": symbol,
+                "status": "INVALID_EVIDENCE_DATA",
+                "reason": "REPORT_FOLDS_MUST_BE_A_LIST",
+            })
+            continue
+
         returns: list[tuple[int, float]] = []
         active_folds = 0
-        for fold in folds:
+        invalid_reason: str | None = None
+        previous_timestamp = 0
+        for fold_index, fold in enumerate(report["folds"]):
             if not isinstance(fold, dict):
-                continue
-            trades = fold.get("test_trades", [])
+                invalid_reason = f"FOLD_{fold_index}_MUST_BE_AN_OBJECT"
+                break
+            trades = fold.get("test_trades")
             if not isinstance(trades, list):
-                continue
+                invalid_reason = f"FOLD_{fold_index}_TEST_TRADES_MUST_BE_A_LIST"
+                break
+
             valid_fold = 0
-            for trade in trades:
+            for trade_index, trade in enumerate(trades):
                 if not isinstance(trade, dict):
-                    continue
-                try:
-                    timestamp = int(trade["time"])
-                    value = float(trade["net_forward_return"])
-                except (KeyError, TypeError, ValueError, OverflowError):
-                    continue
-                if timestamp <= 0 or not isfinite(value) or value <= -1.0:
-                    continue
-                returns.append((timestamp, value))
+                    invalid_reason = (
+                        f"FOLD_{fold_index}_TRADE_{trade_index}_MUST_BE_AN_OBJECT"
+                    )
+                    break
+                timestamp = trade.get("time")
+                value = trade.get("net_forward_return")
+                if (
+                    not isinstance(timestamp, (int, float))
+                    or isinstance(timestamp, bool)
+                    or not isfinite(float(timestamp))
+                    or not float(timestamp).is_integer()
+                    or int(timestamp) <= 0
+                ):
+                    invalid_reason = (
+                        f"FOLD_{fold_index}_TRADE_{trade_index}_HAS_INVALID_TIMESTAMP"
+                    )
+                    break
+                if (
+                    not isinstance(value, (int, float))
+                    or isinstance(value, bool)
+                    or not isfinite(float(value))
+                    or float(value) <= -1.0
+                ):
+                    invalid_reason = (
+                        f"FOLD_{fold_index}_TRADE_{trade_index}_HAS_INVALID_RETURN"
+                    )
+                    break
+
+                timestamp = int(timestamp)
+                if timestamp < previous_timestamp:
+                    invalid_reason = "HELD_OUT_TRADE_TIMESTAMPS_NOT_CHRONOLOGICAL"
+                    break
+                previous_timestamp = timestamp
+                returns.append((timestamp, float(value)))
                 valid_fold += 1
+            if invalid_reason is not None:
+                break
             if valid_fold:
                 active_folds += 1
-        returns.sort(key=lambda row: row[0])
+
+        if invalid_reason is not None:
+            invalid.append({
+                "symbol": symbol,
+                "status": "INVALID_EVIDENCE_DATA",
+                "reason": invalid_reason,
+            })
+            continue
+
         values = [value for _, value in returns]
         if len(values) < minimum_observations or active_folds < minimum_folds:
             reasons = []
@@ -120,7 +210,10 @@ def summarize_multiple_testing_edge_significance(
                 "reason": ";".join(reasons),
             })
             continue
-        stable_seed = seed + sum((index + 1) * ord(char) for index, char in enumerate(symbol))
+
+        stable_seed = seed + sum(
+            (index + 1) * ord(char) for index, char in enumerate(symbol)
+        )
         observed_mean, p_value, block_length = _bootstrap_null_p_value(
             values,
             replicates=bootstrap_replicates,
@@ -161,18 +254,21 @@ def summarize_multiple_testing_edge_significance(
         "method": "CENTERED_CIRCULAR_MOVING_BLOCK_BOOTSTRAP_WITH_HOLM_FWER_CORRECTION",
         "family_size": len(candidates),
         "unassessed_count": len(unassessed),
+        "invalid_count": len(invalid),
         "alpha": alpha,
         "bootstrap_replicates": bootstrap_replicates,
         "minimum_observations": minimum_observations,
         "minimum_folds": minimum_folds,
         "results": candidates,
         "unassessed": unassessed,
+        "invalid": invalid,
         "interpretation": (
             "Per-symbol one-sided tests compare the held-out mean net return with "
             "a zero-mean null using centered circular moving-block resampling. "
-            "Holm adjustment controls family-wise error across the assessable "
-            "symbol family if the individual p-values are valid. Bootstrap p-values "
-            "are approximate; this does not correct strategy-selection bias, "
+            "Malformed observations invalidate that symbol's evidence rather than "
+            "being dropped. Holm adjustment controls family-wise error across the "
+            "assessable symbol family if the individual p-values are valid. Bootstrap "
+            "p-values are approximate; this does not correct strategy-selection bias, "
             "regime changes, model misspecification, or repeated research cycles. "
             "Significance is not proof of a durable edge or authorization to trade."
         ),
