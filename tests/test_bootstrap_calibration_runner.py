@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import csv
 
 import pytest
@@ -18,7 +19,7 @@ def test_calibration_runner_parses_parameter_lists() -> None:
     [(_integers, "x,2"), (_floats, "0.1,nope"), (_strings, " , ")],
 )
 def test_calibration_runner_rejects_invalid_lists(parser, value: str) -> None:
-    with pytest.raises(Exception):
+    with pytest.raises(argparse.ArgumentTypeError):
         parser(value)
 
 
