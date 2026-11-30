@@ -96,6 +96,12 @@ type PortfolioTestReport = {
   common_test_start?: number;
   common_test_end?: number;
   trades_excluded_outside_common_window?: number;
+  risk_diagnostics?: {
+    drawdown_episode_count: number; longest_drawdown_seconds: number;
+    average_drawdown_depth: number; worst_drawdown_depth: number;
+    unrecovered_drawdown_at_test_end: boolean; max_simultaneous_losing_positions: number;
+    interpretation: string;
+  };
   included_symbols?: string[];
   excluded_symbols?: string[];
   interpretation: string;
