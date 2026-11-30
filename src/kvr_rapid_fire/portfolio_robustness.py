@@ -404,14 +404,6 @@ def build_walk_forward_portfolio_replay(
                     "net_forward_return": float(net_return),
                 }
                 validated_trades.append(normalized_trade)
-                if float(net_return) <= -1.0:
-                    unlevered_violations.append({
-                        "symbol": symbol,
-                        "fold": fold_number,
-                        "entry_time": entry,
-                        "exit_time": exit_time,
-                        "net_forward_return": float(net_return),
-                    })
 
             if not fold_invalid:
                 validated_folds[fold_number] = {
@@ -504,11 +496,20 @@ def build_walk_forward_portfolio_replay(
                 exit_time = int(trade["label_end_time"])
                 if entry < int(window["start"]) or exit_time > int(window["end"]):
                     continue
+                net_return = float(trade["net_forward_return"])
+                if net_return <= -1.0:
+                    unlevered_violations.append({
+                        "symbol": symbol,
+                        "fold": fold_number,
+                        "entry_time": entry,
+                        "exit_time": exit_time,
+                        "net_forward_return": net_return,
+                    })
                 all_trades.append((symbol, {
                     **trade,
                     "time": entry,
                     "label_end_time": exit_time,
-                    "net_forward_return": float(trade["net_forward_return"]),
+                    "net_forward_return": net_return,
                     "fold": fold_number,
                 }))
                 fold_trades += 1
