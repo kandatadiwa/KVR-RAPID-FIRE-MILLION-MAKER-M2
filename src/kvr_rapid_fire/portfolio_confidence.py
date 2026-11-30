@@ -7,13 +7,11 @@ from typing import Any
 
 def _percentile(values: list[float], probability: float) -> float:
     ordered = sorted(values)
-    if not ordered:
-        raise ValueError("percentile requires at least one value")
     position = (len(ordered) - 1) * probability
     lower = int(position)
     upper = min(lower + 1, len(ordered) - 1)
-    fraction = position - lower
-    return ordered[lower] + (ordered[upper] - ordered[lower]) * fraction
+    weight = position - lower
+    return ordered[lower] * (1 - weight) + ordered[upper] * weight
 
 
 def _path_metrics(returns: list[float]) -> tuple[float, float]:
@@ -21,28 +19,26 @@ def _path_metrics(returns: list[float]) -> tuple[float, float]:
     peak = 1.0
     maximum_drawdown = 0.0
     for value in returns:
-        equity *= 1.0 + value
+        equity *= 1 + value
         peak = max(peak, equity)
-        if peak > 0:
-            maximum_drawdown = max(maximum_drawdown, (peak - equity) / peak)
-    return equity - 1.0, maximum_drawdown
+        maximum_drawdown = max(maximum_drawdown, 1 - equity / peak)
+    return equity - 1, maximum_drawdown
 
 
 def summarize_bootstrap_edge_confidence(
-    equity_curve: list[dict[str, float | int]],
+    equity_curve: list[dict[str, Any]],
     folds: list[dict[str, Any]],
     *,
     bootstrap_replicates: int = 2000,
-    seed: int = 1729,
     minimum_observations: int = 100,
     minimum_folds: int = 5,
+    seed: int = 42,
 ) -> dict[str, Any]:
-    """Estimate uncertainty in held-out portfolio returns with circular block bootstrap.
+    """Estimate held-out portfolio return uncertainty with a moving-block bootstrap.
 
-    The resampling unit is the chronological portfolio exit-event return, not an
-    individual instrument trade. Circular contiguous blocks preserve some local
-    serial dependence. Results are descriptive research evidence, not a p-value,
-    proof of a tradable edge, or an execution authorization.
+    The resampling unit is the chronological portfolio exit-event return. Circular
+    blocks preserve local serial dependence. Results are descriptive research
+    evidence, not a p-value, proof of a tradable edge, or execution authorization.
     """
     if (
         not isinstance(bootstrap_replicates, int)
@@ -191,7 +187,7 @@ def summarize_bootstrap_edge_confidence(
     return {
         "status": "QUALIFIED_FOR_FURTHER_DEMO_RESEARCH" if qualified else "NOT_QUALIFIED",
         "observation_count": observation_count,
-        "fold_count": fold_count,
+        "fold_count": active_fold_count,
         "minimum_observations": minimum_observations,
         "minimum_folds": minimum_folds,
         "bootstrap_replicates": bootstrap_replicates,
