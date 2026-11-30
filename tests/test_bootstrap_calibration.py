@@ -82,6 +82,16 @@ def test_calibration_runs_block_length_and_bandwidth_sensitivity() -> None:
     assert len(result["scenarios"]) == 8
     assert {row["block_length"] for row in result["scenarios"]} == {3, 6}
     assert {row["hac_lag_count"] for row in result["scenarios"]} == {1, 4}
+    raw_rows = [
+        row for row in result["scenarios"] if row["method"] == "CENTERED_RAW_MEAN"
+    ]
+    for block_length in (3, 6):
+        paired_raw_rates = {
+            row["empirical_type_i_error"]
+            for row in raw_rows
+            if row["block_length"] == block_length
+        }
+        assert len(paired_raw_rates) == 1
     assert result["production_method_changed"] is False
     for row in result["scenarios"]:
         assert row["monte_carlo_95_ci_lower"] <= row["empirical_type_i_error"]
