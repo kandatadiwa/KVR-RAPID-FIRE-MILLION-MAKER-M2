@@ -177,7 +177,15 @@ written to `artifacts/bootstrap-calibration/bootstrap_calibration.json` and
 parameters when reporting results. The Wilson intervals quantify Monte Carlo
 uncertainty in synthetic Type-I error; they are not confidence intervals for
 trading returns. Do not choose a block length or HAC bandwidth because it
-produces the most favorable rejection rate. This experiment does not use market
+produces the most favorable rejection rate. The repository also provides the **KVR Synthetic Bootstrap Calibration**
+GitHub Actions workflow. A small screening run is launched when the runner or
+calibration implementation is merged to `main`. For a custom run, open
+**Actions → KVR Synthetic Bootstrap Calibration → Run workflow**, set the
+simulation/bootstrap counts and parameter grid, and download the generated
+JSON/CSV artifact. Large sensitivity grids multiply runtime quickly; keep
+confirmatory runs predeclared and record the workflow run ID with the report.
+
+This experiment does not use market
 data, alter production p-values, qualify a strategy, or authorize execution.
 
 
