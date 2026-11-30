@@ -440,7 +440,10 @@ def build_cross_asset_intelligence(
         if not symbol or not isinstance(report, dict):
             continue
         validation = report.get("validation", {})
-        candidates = validation.get("threshold_candidates", []) if isinstance(validation, dict) else []
+        candidates = (
+            validation.get("threshold_candidates", [])
+            if isinstance(validation, dict) else []
+        )
         valid = [
             candidate for candidate in candidates
             if isinstance(candidate, dict)
