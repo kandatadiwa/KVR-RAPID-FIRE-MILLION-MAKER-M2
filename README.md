@@ -304,3 +304,21 @@ evidence-screening rules, not statistical proof, p-values, or live-trading
 authorization. Bootstrap intervals cannot eliminate multiple-testing bias,
 selection effects, regime change, overlapping strategy discovery, or model
 misspecification. The replay remains unlevered and based on realized exit events.
+
+
+## Per-instrument significance and multiple-testing control
+
+The cross-asset walk-forward report now adds per-instrument one-sided tests of
+held-out mean net returns. Each test uses a centered circular moving-block
+bootstrap null to preserve local serial ordering. The family is restricted by
+predeclared minimum evidence requirements of 100 held-out trades and 5 active
+test folds. Raw p-values are adjusted with Holm's step-down procedure at a
+family-wise alpha of 0.05. Instruments below minimum evidence remain explicitly
+unassessed rather than being treated as failures or silently dropped.
+
+Holm correction addresses the multiple-comparison burden across the assessable
+Market Watch symbol family when individual p-values are valid. The p-values
+remain bootstrap approximations and do not eliminate strategy-selection bias,
+regime changes, model misspecification, or repeated research-cycle bias.
+Statistical significance is not proof of a durable edge and does not authorize
+live trading.

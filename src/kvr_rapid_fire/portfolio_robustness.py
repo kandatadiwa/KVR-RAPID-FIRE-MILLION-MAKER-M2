@@ -5,6 +5,7 @@ from typing import Any
 
 from kvr_rapid_fire.portfolio_confidence import summarize_bootstrap_edge_confidence
 from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
+from kvr_rapid_fire.portfolio_significance import summarize_multiple_testing_edge_significance
 
 
 def build_walk_forward_robustness(results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -141,6 +142,7 @@ def build_walk_forward_robustness(results: list[dict[str, Any]]) -> dict[str, An
         "skipped_count": skipped,
         "failed_count": failed,
         "ranking": instruments,
+        "multiple_testing": summarize_multiple_testing_edge_significance(results),
         "interpretation": (
             "This comparison summarizes successive held-out walk-forward folds. "
             "The resilience tier requires at least three qualified folds, at least "

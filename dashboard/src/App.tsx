@@ -145,6 +145,17 @@ type CrossAssetRobustnessReport = {
     }>;
   }>;
   interpretation: string; guardrails: string[];
+  multiple_testing: {
+    method: string; family_size: number; unassessed_count: number; alpha: number;
+    bootstrap_replicates: number; minimum_observations: number; minimum_folds: number;
+    results: Array<{
+      symbol: string; observation_count: number; active_fold_count: number;
+      mean_net_test_return: number; raw_one_sided_p_value: number;
+      holm_adjusted_p_value: number; family_wise_significant: boolean; status: string;
+    }>;
+    unassessed: Array<{ symbol: string; status: string; reason: string }>;
+    interpretation: string;
+  };
 };
 type WalkForwardPortfolioReport = {
   status: string; initial_virtual_capital: number; final_virtual_equity?: number;
@@ -716,6 +727,14 @@ export default function App() {
                 <td>{row.robustness_tier.replace(/_/g, " ")}</td>
               </tr>;
             })}</tbody></table></div>
+            <h4>Per-instrument significance · Holm family-wise correction</h4>
+            <p className="research-disclaimer">{walkForwardReport.cross_asset_robustness.multiple_testing.interpretation}</p>
+            <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Held-out trades</th><th>Active folds</th><th>Mean net return</th><th>Raw p-value</th><th>Holm-adjusted p</th><th>Decision</th></tr></thead>
+              <tbody>{walkForwardReport.cross_asset_robustness.multiple_testing.results.map(row => <tr key={row.symbol}>
+                <td>{row.symbol}</td><td>{row.observation_count}</td><td>{row.active_fold_count}</td>
+                <td>{formatPercent(row.mean_net_test_return)}</td><td>{row.raw_one_sided_p_value.toFixed(4)}</td>
+                <td>{row.holm_adjusted_p_value.toFixed(4)}</td><td>{row.status.replace(/_/g, " ")}</td>
+              </tr>)}</tbody></table></div>
             <p className="research-disclaimer">{walkForwardReport.cross_asset_robustness.guardrails.join(" ")}</p>
           </section>
           <section className="research-results">
