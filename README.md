@@ -148,6 +148,39 @@ still determine how many bars are actually returned. A 50,000-bar M1 sample is
 a starting research window, not a substitute for multi-month or multi-regime
 validation.
 
+
+## Synthetic bootstrap calibration experiment
+
+A reproducible command-line runner writes both machine-readable JSON (including
+the exact configuration and environment) and a flat CSV of scenario results:
+
+```powershell
+python scripts/run_bootstrap_calibration.py
+```
+
+The default screening run uses 100 null simulations and 199 bootstrap
+replicates per simulation for sample sizes 50 and 100, Gaussian and standardized
+Student-t(5) innovations, and AR(1) coefficients 0.0 and 0.5. This is a
+pipeline/sanity run, not confirmatory evidence.
+
+For a higher-precision, predeclared run, explicitly increase the simulation and
+bootstrap counts and widen the grid. For example:
+
+```powershell
+python scripts/run_bootstrap_calibration.py --simulations 1000 --bootstrap-replicates 999 --sample-sizes 100,250 --autocorrelations 0,0.5,0.7 --distributions GAUSSIAN,STUDENT_T5 --seed 161803
+```
+
+Optional `--block-lengths` and `--hac-lags` arguments run the parameter
+sensitivity grid. Each additional combination multiplies runtime. Results are
+written to `artifacts/bootstrap-calibration/bootstrap_calibration.json` and
+`bootstrap_calibration.csv`. Preserve these files with the exact command
+parameters when reporting results. The Wilson intervals quantify Monte Carlo
+uncertainty in synthetic Type-I error; they are not confidence intervals for
+trading returns. Do not choose a block length or HAC bandwidth because it
+produces the most favorable rejection rate. This experiment does not use market
+data, alter production p-values, qualify a strategy, or authorize execution.
+
+
 ## DEMO-only automatic execution (opt-in)
 
 The scanner evaluates every visible Market Watch instrument on each scan cycle. A trade candidate requires EMA 9/21/50 trend alignment, a prior closed-candle pullback to EMA9/EMA21, and a subsequent completed M1 candle breaking the prior candle extreme in the trend direction. Entry uses the current ask/bid; the structural stop is beyond the recent five-bar swing with an ATR buffer; the initial target is 2R. This is a heuristic setup definition and is not yet proven profitable by the historical research suite.
