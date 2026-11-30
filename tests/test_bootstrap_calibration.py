@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import pytest
+
+from kvr_rapid_fire.bootstrap_calibration import (
+    _hac_mean_standard_error,
+    _studentized_block_bootstrap_p_value,
+    calibrate_studentized_bootstrap_null,
+)
+
+
+def test_hac_standard_error_is_positive_for_nonconstant_series() -> None:
+    assert _hac_mean_standard_error([1.0, -1.0, 0.5, -0.5] * 10) > 0
+
+
+def test_studentized_bootstrap_is_deterministic_and_valid() -> None:
+    values = [0.01, -0.005, 0.02, -0.01, 0.004] * 20
+    first = _studentized_block_bootstrap_p_value(
+        values, replicates=120, seed=7
+    )
+    second = _studentized_block_bootstrap_p_value(
+        values, replicates=120, seed=7
+    )
+    assert first == second
+    assert first[0] == pytest.approx(sum(values) / len(values))
+    assert 0 < first[1] <= 1
+    assert first[2] >= 2
+
+
+def test_studentized_bootstrap_rejects_bad_evidence_and_configuration() -> None:
+    with pytest.raises(ValueError, match="at least 20"):
+        _studentized_block_bootstrap_p_value([0.1] * 10, replicates=100, seed=1)
+    with pytest.raises(ValueError, match="at least 100"):
+        _studentized_block_bootstrap_p_value([0.1] * 20, replicates=99, seed=1)
+    with pytest.raises(ValueError, match="finite"):
+        _studentized_block_bootstrap_p_value([0.1] * 19 + [float("nan")], replicates=100, seed=1)
+
+
+def test_calibration_comparison_is_deterministic_and_reports_both_methods() -> None:
+    kwargs = {
+        "simulation_replicates": 100,
+        "bootstrap_replicates": 100,
+        "sample_sizes": (30,),
+        "autocorrelations": (0.0, 0.5),
+        "distributions": ("GAUSSIAN", "STUDENT_T5"),
+        "seed": 41,
+    }
+    first = calibrate_studentized_bootstrap_null(**kwargs)
+    second = calibrate_studentized_bootstrap_null(**kwargs)
+    assert first == second
+    assert first["production_method_changed"] is False
+    assert len(first["scenarios"]) == 8
+    assert {row["method"] for row in first["scenarios"]} == {
+        "CENTERED_RAW_MEAN",
+        "HAC_STUDENTIZED",
+    }
+    for row in first["scenarios"]:
+        assert row["monte_carlo_95_ci_lower"] <= row["empirical_type_i_error"]
+        assert row["empirical_type_i_error"] <= row["monte_carlo_95_ci_upper"]
+
+
+def test_calibration_comparison_validates_grid() -> None:
+    with pytest.raises(ValueError, match="sample_sizes"):
+        calibrate_studentized_bootstrap_null(sample_sizes=(10,))
+    with pytest.raises(ValueError, match="autocorrelations"):
+        calibrate_studentized_bootstrap_null(autocorrelations=(1.0,))
