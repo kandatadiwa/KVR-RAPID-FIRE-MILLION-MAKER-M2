@@ -115,6 +115,17 @@ type PortfolioTestReport = {
   };
   included_symbols?: string[];
   excluded_symbols?: string[];
+  statistical_confidence?: {
+    status: string; observation_count: number; fold_count: number;
+    minimum_observations?: number; minimum_folds?: number;
+    bootstrap_replicates?: number; block_length?: number;
+    observed_net_return?: number; observed_max_drawdown?: number;
+    net_return_ci_95?: { lower: number; upper: number };
+    probability_positive_net_return?: number;
+    bootstrap_max_drawdown_p95?: number;
+    bootstrap_max_drawdown_median?: number;
+    qualification_reasons?: string[]; interpretation: string;
+  };
   interpretation: string;
 };
 type CrossAssetIntelligenceReport = {
