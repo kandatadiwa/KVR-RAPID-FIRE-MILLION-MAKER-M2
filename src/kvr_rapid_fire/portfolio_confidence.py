@@ -25,6 +25,37 @@ def _path_metrics(returns: list[float]) -> tuple[float, float]:
     return equity - 1, maximum_drawdown
 
 
+def _bootstrap_sensitivity(
+    returns: list[float],
+    *,
+    block_length: int,
+    replicates: int,
+    seed: int,
+) -> dict[str, float | int]:
+    rng = random.Random(seed)
+    boot_returns: list[float] = []
+    boot_drawdowns: list[float] = []
+    while len(boot_returns) < replicates:
+        sample: list[float] = []
+        while len(sample) < len(returns):
+            start = rng.randrange(len(returns))
+            for offset in range(block_length):
+                sample.append(returns[(start + offset) % len(returns)])
+                if len(sample) == len(returns):
+                    break
+        total_return, maximum_drawdown = _path_metrics(sample)
+        boot_returns.append(total_return)
+        boot_drawdowns.append(maximum_drawdown)
+    return {
+        "block_length": block_length,
+        "replicates": replicates,
+        "net_return_ci_95_lower": _percentile(boot_returns, 0.025),
+        "net_return_ci_95_upper": _percentile(boot_returns, 0.975),
+        "probability_positive_net_return": sum(value > 0 for value in boot_returns) / replicates,
+        "bootstrap_max_drawdown_p95": _percentile(boot_drawdowns, 0.95),
+    }
+
+
 def summarize_bootstrap_edge_confidence(
     equity_curve: list[dict[str, Any]],
     folds: list[dict[str, Any]],
@@ -173,6 +204,28 @@ def summarize_bootstrap_edge_confidence(
     upper_return = _percentile(boot_returns, 0.975)
     positive_probability = sum(value > 0 for value in boot_returns) / bootstrap_replicates
     drawdown_upper = _percentile(boot_drawdowns, 0.95)
+    sensitivity_replicates = min(500, bootstrap_replicates)
+    sensitivity_lengths = sorted({
+        max(2, block_length // 2),
+        block_length,
+        min(observation_count, block_length * 2),
+    })
+    block_length_sensitivity = [
+        _bootstrap_sensitivity(
+            event_returns,
+            block_length=sensitivity_length,
+            replicates=sensitivity_replicates,
+            seed=seed + 1009 * (index + 1),
+        )
+        for index, sensitivity_length in enumerate(sensitivity_lengths)
+    ]
+    sensitivity_lower_bounds = [
+        float(row["net_return_ci_95_lower"]) for row in block_length_sensitivity
+    ]
+    sensitivity_gate_stable = (
+        all(value > 0 for value in sensitivity_lower_bounds)
+        or all(value <= 0 for value in sensitivity_lower_bounds)
+    )
     reasons: list[str] = []
     if observation_count < minimum_observations:
         reasons.append("INSUFFICIENT_EXIT_EVENT_OBSERVATIONS")
@@ -192,6 +245,17 @@ def summarize_bootstrap_edge_confidence(
         "minimum_folds": minimum_folds,
         "bootstrap_replicates": bootstrap_replicates,
         "block_length": block_length,
+        "block_length_sensitivity": {
+            "method": "HALF_BASE_DOUBLE_BASE_BLOCK_LENGTHS",
+            "replicates_per_length": sensitivity_replicates,
+            "results": block_length_sensitivity,
+            "lower_interval_sign_consistent": sensitivity_gate_stable,
+            "interpretation": (
+                "Descriptive sensitivity analysis only. It does not change the "
+                "qualification gate, select a preferred block length, or correct "
+                "for regime change and model-selection bias."
+            ),
+        },
         "seed": seed,
         "observed_net_return": observed_return,
         "observed_max_drawdown": observed_drawdown,
