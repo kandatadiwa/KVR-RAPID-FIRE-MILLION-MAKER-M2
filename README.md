@@ -364,6 +364,15 @@ observed ranking. Increase the replicate count and rerun the frozen research
 family; do not interpret a resolution-limited non-significant result as evidence
 that the candidate has no edge.
 
+A separate Monte Carlo null-calibration diagnostic exercises the production
+centered circular block-bootstrap p-value routine on synthetic zero-mean iid
+Gaussian and stationary AR(1) return sequences. It reports empirical type-I error,
+Wilson 95% Monte Carlo intervals, and Monte Carlo standard errors. This is an
+explicit diagnostic, not a qualification gate: exclusion of nominal alpha is a
+warning, while inclusion is not proof that the method is valid for market data.
+The synthetic nulls do not represent all market-return distributions or strategy
+selection effects.
+
 The significance report also recalculates raw and Holm-adjusted p-values under
 half, baseline, and double the default block length for every assessable symbol.
 Each scenario uses up to 500 deterministic diagnostic resamples per symbol and

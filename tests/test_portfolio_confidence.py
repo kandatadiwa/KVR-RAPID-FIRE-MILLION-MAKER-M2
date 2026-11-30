@@ -390,3 +390,47 @@ def test_significance_block_length_sensitivity_recalculates_holm() -> None:
             == (row["holm_adjusted_p_value"] <= first["alpha"])
             for row in rows
         )
+
+
+
+def test_null_calibration_is_deterministic_and_reports_monte_carlo_intervals() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        calibrate_block_bootstrap_null,
+    )
+
+    first = calibrate_block_bootstrap_null(
+        simulation_replicates=120,
+        bootstrap_replicates=100,
+        sample_size=40,
+        seed=23,
+    )
+    second = calibrate_block_bootstrap_null(
+        simulation_replicates=120,
+        bootstrap_replicates=100,
+        sample_size=40,
+        seed=23,
+    )
+    assert first == second
+    assert first["method"] == "MONTE_CARLO_TYPE_I_ERROR_CALIBRATION"
+    assert [row["scenario"] for row in first["scenarios"]] == [
+        "IID_GAUSSIAN",
+        "STATIONARY_AR1",
+    ]
+    for row in first["scenarios"]:
+        assert 0 <= row["empirical_type_i_error"] <= 1
+        assert row["monte_carlo_95_ci_lower"] <= row["empirical_type_i_error"]
+        assert row["empirical_type_i_error"] <= row["monte_carlo_95_ci_upper"]
+        assert row["rejections"] <= row["simulations"] == 120
+
+
+def test_null_calibration_rejects_invalid_configuration() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        calibrate_block_bootstrap_null,
+    )
+
+    with pytest.raises(ValueError, match="simulation_replicates"):
+        calibrate_block_bootstrap_null(simulation_replicates=99)
+    with pytest.raises(ValueError, match="autocorrelation"):
+        calibrate_block_bootstrap_null(autocorrelation=1.0)
+    with pytest.raises(ValueError, match="sample_size"):
+        calibrate_block_bootstrap_null(sample_size=10)

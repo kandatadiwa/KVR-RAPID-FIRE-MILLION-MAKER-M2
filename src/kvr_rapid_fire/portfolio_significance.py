@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import random
-from math import ceil, isfinite
+from math import ceil, isfinite, sqrt
 from typing import Any
 
 
@@ -379,5 +379,141 @@ def summarize_multiple_testing_edge_significance(
             "approximate; this does not correct strategy-selection bias, regime "
             "changes, model misspecification, or repeated research cycles. "
             "Significance is not proof of a durable edge or authorization to trade."
+        ),
+    }
+
+
+
+def _wilson_interval(successes: int, trials: int) -> tuple[float, float]:
+    """Return a two-sided 95% Wilson score interval for a binomial rate."""
+    if trials <= 0:
+        raise ValueError("trials must be positive")
+    z = 1.959963984540054
+    proportion = successes / trials
+    denominator = 1 + z * z / trials
+    center = (proportion + z * z / (2 * trials)) / denominator
+    margin = (
+        z
+        * sqrt(
+            proportion * (1 - proportion) / trials
+            + z * z / (4 * trials * trials)
+        )
+        / denominator
+    )
+    return max(0.0, center - margin), min(1.0, center + margin)
+
+
+def calibrate_block_bootstrap_null(
+    *,
+    simulation_replicates: int = 250,
+    bootstrap_replicates: int = 500,
+    sample_size: int = 100,
+    seed: int = 314159,
+    alpha: float = 0.05,
+    autocorrelation: float = 0.5,
+) -> dict[str, Any]:
+    """Estimate empirical type-I error under iid and stationary AR(1) zero-mean nulls.
+
+    This is an explicit research diagnostic, separate from strategy qualification.
+    It reuses the production p-value routine and reports Monte Carlo uncertainty;
+    it does not modify any strategy result or qualification threshold.
+    """
+    if (
+        not isinstance(simulation_replicates, int)
+        or isinstance(simulation_replicates, bool)
+        or simulation_replicates < 100
+    ):
+        raise ValueError("simulation_replicates must be an integer of at least 100")
+    if (
+        not isinstance(bootstrap_replicates, int)
+        or isinstance(bootstrap_replicates, bool)
+        or bootstrap_replicates < 100
+    ):
+        raise ValueError("bootstrap_replicates must be an integer of at least 100")
+    if (
+        not isinstance(sample_size, int)
+        or isinstance(sample_size, bool)
+        or sample_size < 20
+    ):
+        raise ValueError("sample_size must be an integer of at least 20")
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise ValueError("seed must be an integer")
+    if (
+        not isinstance(alpha, (int, float))
+        or isinstance(alpha, bool)
+        or not isfinite(float(alpha))
+        or not 0 < float(alpha) < 1
+    ):
+        raise ValueError("alpha must be finite and between zero and one")
+    if (
+        not isinstance(autocorrelation, (int, float))
+        or isinstance(autocorrelation, bool)
+        or not isfinite(float(autocorrelation))
+        or not -0.95 <= float(autocorrelation) <= 0.95
+    ):
+        raise ValueError("autocorrelation must be finite and between -0.95 and 0.95")
+
+    scenarios = (
+        ("IID_GAUSSIAN", 0.0),
+        ("STATIONARY_AR1", float(autocorrelation)),
+    )
+    scenario_results: list[dict[str, Any]] = []
+    for scenario_index, (scenario_name, rho) in enumerate(scenarios):
+        data_rng = random.Random(seed + 7919 * (scenario_index + 1))
+        rejected = 0
+        for simulation_index in range(simulation_replicates):
+            if rho == 0.0:
+                values = [data_rng.gauss(0.0, 1.0) for _ in range(sample_size)]
+            else:
+                innovation_scale = sqrt(1.0 - rho * rho)
+                previous = data_rng.gauss(0.0, 1.0)
+                values = [previous]
+                for _ in range(sample_size - 1):
+                    previous = (
+                        rho * previous
+                        + innovation_scale * data_rng.gauss(0.0, 1.0)
+                    )
+                    values.append(previous)
+            _, p_value, _ = _bootstrap_null_p_value(
+                values,
+                replicates=bootstrap_replicates,
+                seed=seed + 104729 * (scenario_index + 1) + simulation_index,
+            )
+            if p_value <= alpha:
+                rejected += 1
+
+        lower, upper = _wilson_interval(rejected, simulation_replicates)
+        rejection_rate = rejected / simulation_replicates
+        scenario_results.append({
+            "scenario": scenario_name,
+            "null_autocorrelation": rho,
+            "rejections": rejected,
+            "simulations": simulation_replicates,
+            "empirical_type_i_error": rejection_rate,
+            "monte_carlo_95_ci_lower": lower,
+            "monte_carlo_95_ci_upper": upper,
+            "monte_carlo_standard_error": sqrt(
+                rejection_rate * (1.0 - rejection_rate) / simulation_replicates
+            ),
+            "nominal_alpha_within_monte_carlo_interval": lower <= alpha <= upper,
+        })
+
+    return {
+        "method": "MONTE_CARLO_TYPE_I_ERROR_CALIBRATION",
+        "bootstrap_method": "CENTERED_CIRCULAR_MOVING_BLOCK_BOOTSTRAP",
+        "simulation_replicates": simulation_replicates,
+        "bootstrap_replicates_per_simulation": bootstrap_replicates,
+        "sample_size": sample_size,
+        "alpha": float(alpha),
+        "seed": seed,
+        "scenarios": scenario_results,
+        "interpretation": (
+            "Empirical null rejection rates with Wilson Monte Carlo intervals. "
+            "The iid Gaussian and stationary AR(1) scenarios are controlled "
+            "synthetic nulls, not a complete model of market returns. An interval "
+            "that excludes nominal alpha is a calibration warning; an interval "
+            "that includes alpha is not proof of validity. This diagnostic does "
+            "not change qualification gates, correct strategy-selection bias, "
+            "or establish profitability."
         ),
     }
