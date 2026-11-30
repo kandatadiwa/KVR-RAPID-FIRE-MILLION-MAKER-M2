@@ -329,7 +329,7 @@ def test_completed_result_without_symbol_still_counts_in_holm_family() -> None:
 
 
 
-def test_bootstrap_reports_deterministic_block_length_sensitivity_without_changing_gate() -> None:
+def test_bootstrap_reports_deterministic_block_length_sensitivity() -> None:
     curve = _curve([0.01, 0.015, -0.002, 0.012, 0.008] * 24)
     first = summarize_bootstrap_edge_confidence(
         curve, _folds(5), bootstrap_replicates=300, seed=17
@@ -344,10 +344,15 @@ def test_bootstrap_reports_deterministic_block_length_sensitivity_without_changi
     rows = sensitivity["results"]
     assert len(rows) == 3
     assert [row["block_length"] for row in rows] == sorted(
-        {max(2, first["block_length"] // 2),
-         first["block_length"],
-         min(first["observation_count"], first["block_length"] * 2)}
+        {
+            max(2, first["block_length"] // 2),
+            first["block_length"],
+            min(first["observation_count"], first["block_length"] * 2),
+        }
     )
     assert all(row["replicates"] == 300 for row in rows)
-    assert all(row["net_return_ci_95_lower"] <= row["net_return_ci_95_upper"] for row in rows)
+    assert all(
+        row["net_return_ci_95_lower"] <= row["net_return_ci_95_upper"]
+        for row in rows
+    )
     assert first["status"] == second["status"]
