@@ -51,7 +51,9 @@ def _bootstrap_sensitivity(
         "replicates": replicates,
         "net_return_ci_95_lower": _percentile(boot_returns, 0.025),
         "net_return_ci_95_upper": _percentile(boot_returns, 0.975),
-        "probability_positive_net_return": sum(value > 0 for value in boot_returns) / replicates,
+        "probability_positive_net_return": (
+            sum(value > 0 for value in boot_returns) / replicates
+        ),
         "bootstrap_max_drawdown_p95": _percentile(boot_drawdowns, 0.95),
     }
 
