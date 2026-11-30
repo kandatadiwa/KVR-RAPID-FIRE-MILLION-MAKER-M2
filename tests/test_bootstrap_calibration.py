@@ -13,6 +13,15 @@ def test_hac_standard_error_is_positive_for_nonconstant_series() -> None:
     assert _hac_mean_standard_error([1.0, -1.0, 0.5, -0.5] * 10) > 0
 
 
+def test_hac_standard_error_validates_explicit_bandwidth() -> None:
+    values = [1.0, -1.0, 0.5, -0.5] * 10
+    assert _hac_mean_standard_error(values, lag_count=0) > 0
+    with pytest.raises(ValueError, match="lag_count"):
+        _hac_mean_standard_error(values, lag_count=40)
+    with pytest.raises(ValueError, match="integer"):
+        _hac_mean_standard_error(values, lag_count=True)
+
+
 def test_studentized_bootstrap_is_deterministic_and_valid() -> None:
     values = [0.01, -0.005, 0.02, -0.01, 0.004] * 20
     first = _studentized_block_bootstrap_p_value(
@@ -59,8 +68,32 @@ def test_calibration_comparison_is_deterministic_and_reports_both_methods() -> N
         assert row["empirical_type_i_error"] <= row["monte_carlo_95_ci_upper"]
 
 
+def test_calibration_runs_block_length_and_bandwidth_sensitivity() -> None:
+    result = calibrate_studentized_bootstrap_null(
+        simulation_replicates=100,
+        bootstrap_replicates=100,
+        sample_sizes=(30,),
+        autocorrelations=(0.0,),
+        distributions=("GAUSSIAN",),
+        block_lengths=(3, 6),
+        hac_lag_counts=(1, 4),
+        seed=99,
+    )
+    assert len(result["scenarios"]) == 8
+    assert {row["block_length"] for row in result["scenarios"]} == {3, 6}
+    assert {row["hac_lag_count"] for row in result["scenarios"]} == {1, 4}
+    assert result["production_method_changed"] is False
+    for row in result["scenarios"]:
+        assert row["monte_carlo_95_ci_lower"] <= row["empirical_type_i_error"]
+        assert row["empirical_type_i_error"] <= row["monte_carlo_95_ci_upper"]
+
+
 def test_calibration_comparison_validates_grid() -> None:
     with pytest.raises(ValueError, match="sample_sizes"):
         calibrate_studentized_bootstrap_null(sample_sizes=(10,))
     with pytest.raises(ValueError, match="autocorrelations"):
         calibrate_studentized_bootstrap_null(autocorrelations=(1.0,))
+    with pytest.raises(ValueError, match="block_lengths"):
+        calibrate_studentized_bootstrap_null(block_lengths=(0,))
+    with pytest.raises(ValueError, match="hac_lag_counts"):
+        calibrate_studentized_bootstrap_null(hac_lag_counts=(-1,))
