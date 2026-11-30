@@ -395,6 +395,8 @@ def build_cross_asset_intelligence(
     min_correlation_observations: int = 20,
 ) -> dict[str, Any]:
     """Rank from validation evidence; test data only measures portfolio and redundancy."""
+    if not isinstance(results, list):
+        raise ValueError("results must be a list")
     if not 0.0 < redundancy_threshold <= 1.0:
         raise ValueError("redundancy_threshold must be in (0, 1]")
     if min_correlation_observations < 3:
@@ -415,39 +417,42 @@ def build_cross_asset_intelligence(
     ):
         raise ValueError("universe_count must be a non-negative integer")
 
-    ranked: list[dict[str, Any]] = []
-    valid_windows = [
-        window
-        for item in results
-        if item.get("status") == "COMPLETED"
-        and isinstance(item.get("report"), dict)
-        and (window := _valid_test_window(item["report"])) is not None
-    ]
-    common_test_window = (
-        (
-            max(window[0] for window in valid_windows),
-            min(window[1] for window in valid_windows),
-        )
-        if valid_windows else None
+    # Validate the completed test journals before deriving any statistic from them.
+    # If portfolio evidence is malformed, do not publish a correlation computed
+    # from a silently reduced subset of that same held-out sample.
+    portfolio_test = _portfolio_test(
+        results,
+        universe_count=universe_count,
+        virtual_capital=float(virtual_capital),
     )
-    if common_test_window is not None and common_test_window[0] >= common_test_window[1]:
-        common_test_window = None
-    test_returns: dict[str, dict[int, float]] = {}
+    invalid_test_evidence = portfolio_test.get("status") == "INVALID_PORTFOLIO_EVIDENCE"
+
+    ranked: list[dict[str, Any]] = []
     for item in results:
-        if item.get("status") != "COMPLETED":
+        if not isinstance(item, dict):
             continue
-        symbol = str(item.get("symbol", "")).strip()
+        status = item.get("status")
+        if not isinstance(status, str) or status.upper() != "COMPLETED":
+            continue
+        symbol_value = item.get("symbol")
+        symbol = symbol_value.strip() if isinstance(symbol_value, str) else ""
         report = item.get("report")
         if not symbol or not isinstance(report, dict):
             continue
         validation = report.get("validation", {})
-        candidates = validation.get("threshold_candidates", [])
+        candidates = validation.get("threshold_candidates", []) if isinstance(validation, dict) else []
         valid = [
             candidate for candidate in candidates
             if isinstance(candidate, dict)
             and isinstance(candidate.get("net_mean_return"), (int, float))
+            and not isinstance(candidate.get("net_mean_return"), bool)
             and isfinite(float(candidate["net_mean_return"]))
+            and isinstance(candidate.get("trade_count", 0), int)
+            and not isinstance(candidate.get("trade_count", 0), bool)
             and int(candidate.get("trade_count", 0)) > 0
+            and isinstance(candidate.get("confidence_threshold"), (int, float))
+            and not isinstance(candidate.get("confidence_threshold"), bool)
+            and isfinite(float(candidate["confidence_threshold"]))
         ] if isinstance(candidates, list) else []
         best = max(
             valid,
@@ -466,27 +471,49 @@ def build_cross_asset_intelligence(
                 "ranking_basis": "VALIDATION_ONLY",
             })
 
-        test = report.get("test", {})
-        trades = test.get("trades", []) if isinstance(test, dict) else []
-        series: dict[int, float] = {}
-        for trade in trades:
-            try:
-                timestamp = int(trade["time"])
-                exit_time = int(trade["label_end_time"])
-                value = float(trade["net_forward_return"])
-            except (KeyError, TypeError, ValueError, OverflowError):
-                continue
-            if (
-                common_test_window is not None
-                and common_test_window[0] <= timestamp
-                and exit_time <= common_test_window[1]
-                and timestamp > 0
-                and exit_time > timestamp
-                and isfinite(value)
-            ):
-                series[timestamp] = value
-        if series:
-            test_returns[symbol] = series
+    common_test_window: tuple[int, int] | None = None
+    test_returns: dict[str, dict[int, float]] = {}
+    if not invalid_test_evidence:
+        valid_windows = [
+            window
+            for item in results
+            if isinstance(item, dict)
+            and isinstance(item.get("status"), str)
+            and item["status"].upper() == "COMPLETED"
+            and isinstance(item.get("report"), dict)
+            and (window := _valid_test_window(item["report"])) is not None
+        ]
+        if valid_windows:
+            common_test_window = (
+                max(window[0] for window in valid_windows),
+                min(window[1] for window in valid_windows),
+            )
+            if common_test_window[0] >= common_test_window[1]:
+                common_test_window = None
+
+        if common_test_window is not None:
+            for item in results:
+                if (
+                    not isinstance(item, dict)
+                    or not isinstance(item.get("status"), str)
+                    or item["status"].upper() != "COMPLETED"
+                ):
+                    continue
+                symbol = str(item["symbol"]).strip()
+                report = item["report"]
+                trades = report["test"]["trades"]
+                series: dict[int, float] = {}
+                for trade in trades:
+                    timestamp = int(trade["time"])
+                    exit_time = int(trade["label_end_time"])
+                    value = float(trade["net_forward_return"])
+                    if (
+                        common_test_window[0] <= timestamp
+                        and exit_time <= common_test_window[1]
+                    ):
+                        series[timestamp] = value
+                if series:
+                    test_returns[symbol] = series
 
     ranked.sort(
         key=lambda row: (row["validation_net_mean_return"], row["validation_trade_count"]),
@@ -518,10 +545,11 @@ def build_cross_asset_intelligence(
                 "measurement": "HELD_OUT_TEST_EXACT_TIMESTAMP_ZERO_FILLED",
             })
 
-    portfolio_test = _portfolio_test(
-        results,
-        universe_count=universe_count,
-        virtual_capital=float(virtual_capital),
+    redundancy_status = (
+        "INVALID_TEST_EVIDENCE"
+        if invalid_test_evidence
+        else "COMPUTED" if common_test_window is not None
+        else "NO_COMMON_TEST_WINDOW"
     )
     return {
         "method": "VALIDATION_ONLY_RANKING_WITH_HELD_OUT_TEST_PORTFOLIO_AND_REDUNDANCY",
@@ -533,12 +561,19 @@ def build_cross_asset_intelligence(
             if common_test_window is not None else None
         ),
         "test_period_redundancy": {
+            "status": redundancy_status,
             "threshold": redundancy_threshold,
             "minimum_aligned_timestamps": min_correlation_observations,
             "pairs": pairs,
+            "invalid_evidence": (
+                portfolio_test.get("invalid_evidence", [])
+                if invalid_test_evidence else []
+            ),
             "interpretation": (
                 "Pairwise Pearson correlations use the union of exact M1 trade-entry "
-                "timestamps; no-trade timestamps are zero returns. This is a "
+                "timestamps; no-trade timestamps are zero returns. If any completed "
+                "test journal is malformed, the entire redundancy report is withheld "
+                "rather than computed from a silently reduced sample. This is a "
                 "descriptive strategy-return overlap diagnostic, not causality."
             ),
         },
