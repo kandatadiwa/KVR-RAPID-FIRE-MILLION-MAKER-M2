@@ -5,7 +5,7 @@ import pytest
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 
 
-def _trade(index: int, value: float, *, end_offset: int = 300) -> dict:
+def _trade(index: int, value: float, *, end_offset: int = 30) -> dict:
     timestamp = index * 60
     return {
         "time": timestamp,
@@ -147,14 +147,20 @@ def test_invalid_configuration_is_rejected(kwargs: dict) -> None:
 
 
 def test_portfolio_drawdown_episodes_and_recovery_are_reported() -> None:
-    trades = [
+    first_loss = [
         {"time": 1_100, "label_end_time": 1_160, "net_forward_return": -0.10},
+    ]
+    second_loss = [
         {"time": 1_120, "label_end_time": 1_180, "net_forward_return": -0.05},
+    ]
+    recovery = [
         {"time": 1_200, "label_end_time": 1_260, "net_forward_return": 0.30},
     ]
     report = build_cross_asset_intelligence([
-        _item("AAA", 0.001, trades),
-    ], universe_count=1, virtual_capital=100.0)
+        _item("AAA", 0.001, first_loss),
+        _item("BBB", 0.001, second_loss),
+        _item("CCC", 0.001, recovery),
+    ], universe_count=3, virtual_capital=100.0)
     risk = report["portfolio_test"]["risk_diagnostics"]
     assert risk["drawdown_episode_count"] == 1
     assert risk["drawdown_episodes"][0]["recovered"] == 1
@@ -164,13 +170,83 @@ def test_portfolio_drawdown_episodes_and_recovery_are_reported() -> None:
 
 
 def test_portfolio_reports_unrecovered_drawdown_and_ignores_nonloss_overlap() -> None:
-    trades = [
+    loss = [
         {"time": 1_100, "label_end_time": 1_160, "net_forward_return": -0.10},
+    ]
+    gain = [
         {"time": 1_120, "label_end_time": 1_180, "net_forward_return": 0.05},
     ]
     report = build_cross_asset_intelligence([
-        _item("AAA", 0.001, trades),
-    ], universe_count=1, virtual_capital=100.0)
+        _item("AAA", 0.001, loss),
+        _item("BBB", 0.001, gain),
+    ], universe_count=2, virtual_capital=100.0)
     risk = report["portfolio_test"]["risk_diagnostics"]
     assert risk["unrecovered_drawdown_at_test_end"] is True
     assert risk["max_simultaneous_losing_positions"] == 1
+
+
+def test_portfolio_rejects_malformed_trade_rows_instead_of_dropping_them() -> None:
+    malformed = [
+        {"time": 1_100, "label_end_time": 1_160, "net_forward_return": 0.05},
+        {"time": 1_200, "label_end_time": 1_260},
+    ]
+    report = build_cross_asset_intelligence([
+        _item("AAA", 0.001, malformed),
+    ], universe_count=1)
+    portfolio = report["portfolio_test"]
+    assert portfolio["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert portfolio["invalid_evidence"][0]["reason"] == (
+        "TRADE_RETURN_MUST_BE_FINITE_NUMERIC"
+    )
+    assert "final_virtual_equity" not in portfolio
+
+
+@pytest.mark.parametrize("entry", [1_100.5, True])
+def test_portfolio_rejects_fractional_and_boolean_timestamps(entry: object) -> None:
+    trades = [
+        {"time": entry, "label_end_time": 1_160, "net_forward_return": 0.05},
+    ]
+    report = build_cross_asset_intelligence([
+        _item("AAA", 0.001, trades),
+    ], universe_count=1)
+    assert report["portfolio_test"]["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert report["portfolio_test"]["invalid_evidence"][0]["reason"] == (
+        "TRADE_TIMESTAMPS_MUST_BE_INTEGER"
+    )
+
+
+def test_portfolio_rejects_overlapping_same_symbol_trades() -> None:
+    trades = [
+        {"time": 1_100, "label_end_time": 1_200, "net_forward_return": 0.05},
+        {"time": 1_150, "label_end_time": 1_250, "net_forward_return": 0.04},
+    ]
+    report = build_cross_asset_intelligence([
+        _item("AAA", 0.001, trades),
+    ], universe_count=1)
+    assert report["portfolio_test"]["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert report["portfolio_test"]["invalid_evidence"][0]["reason"] == (
+        "TRADE_TIMES_NOT_CHRONOLOGICAL_OR_OVERLAPPING"
+    )
+
+
+def test_portfolio_rejects_malformed_completed_test_window() -> None:
+    result = _item("AAA", 0.001, [])
+    result["report"]["split"]["test_start_time"] = 1_000.5
+    report = build_cross_asset_intelligence([result], universe_count=1)
+    assert report["portfolio_test"]["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert report["portfolio_test"]["invalid_evidence"][0]["reason"] == (
+        "TEST_WINDOW_TIMESTAMPS_MUST_BE_INTEGER"
+    )
+
+
+def test_portfolio_excludes_valid_trade_whose_forward_label_exits_after_common_window() -> None:
+    trade = [
+        {"time": 1_100, "label_end_time": 1_300, "net_forward_return": 0.05},
+    ]
+    report = build_cross_asset_intelligence([
+        _item("AAA", 0.001, trade, test_start=1_000, test_end=1_200),
+    ], universe_count=1)
+    portfolio = report["portfolio_test"]
+    assert portfolio["status"] == "NO_TEST_TRADES"
+    assert portfolio["trades_excluded_outside_common_window"] == 1
+    assert "invalid_evidence" not in portfolio
