@@ -166,7 +166,7 @@ def _portfolio_test(
                 })
                 symbol_invalid = True
                 continue
-            if entry <= 0 or exit_time <= entry or entry < start or exit_time > end:
+            if entry <= 0 or exit_time <= entry or entry < start or entry > end:
                 invalid_evidence.append({
                     "symbol": symbol,
                     "trade_index": trade_index,
