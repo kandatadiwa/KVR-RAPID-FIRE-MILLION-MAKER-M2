@@ -364,6 +364,15 @@ observed ranking. Increase the replicate count and rerun the frozen research
 family; do not interpret a resolution-limited non-significant result as evidence
 that the candidate has no edge.
 
+The significance report also recalculates raw and Holm-adjusted p-values under
+half, baseline, and double the default block length for every assessable symbol.
+Each scenario uses up to 500 deterministic diagnostic resamples per symbol and
+re-runs Holm correction across the complete original family, retaining p=1
+placeholders for invalid and underpowered completed results. These are
+sensitivity diagnostics, not additional independent hypothesis tests or a
+replacement qualification rule; changes in family-wise decisions indicate
+dependence on the block-length assumption.
+
 Holm correction addresses the multiple-comparison burden across the assessable
 Market Watch symbol family when individual p-values are valid. The p-values
 remain bootstrap approximations and do not eliminate strategy-selection bias,
