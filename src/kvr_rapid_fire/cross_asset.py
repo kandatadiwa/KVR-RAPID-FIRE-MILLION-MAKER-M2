@@ -40,24 +40,174 @@ def _portfolio_test(
     universe_count: int,
     virtual_capital: float,
 ) -> dict[str, Any]:
-    """Replay frozen per-symbol test trades using fixed equal asset sleeves.
+    """Replay frozen test trades using fixed equal sleeves and strict validation.
 
-    Capital is divided across the entire visible Market Watch universe, not just
-    successful models. Failed/skipped symbols therefore remain in cash. Each
-    symbol has one fixed sleeve; its non-overlapping trades compound only that
-    sleeve. Test windows are intersected before any trade is included.
+    Each symbol's trades must be chronological and non-overlapping because the
+    accounting model compounds one fixed sleeve per symbol. Malformed completed
+    evidence invalidates the replay instead of being silently dropped.
     """
-    completed: list[tuple[str, dict[str, Any], tuple[int, int]]] = []
-    for item in results:
-        if item.get("status") != "COMPLETED":
+    completed: list[tuple[str, dict[str, Any], tuple[int, int], list[dict[str, Any]]]] = []
+    invalid_evidence: list[dict[str, Any]] = []
+    seen: set[str] = set()
+
+    for result_index, item in enumerate(results):
+        if not isinstance(item, dict):
+            invalid_evidence.append({
+                "result_index": result_index,
+                "reason": "RESULT_MUST_BE_AN_OBJECT",
+            })
             continue
-        symbol = str(item.get("symbol", "")).strip()
+        status = item.get("status")
+        if not isinstance(status, str):
+            invalid_evidence.append({
+                "result_index": result_index,
+                "reason": "RESULT_STATUS_MUST_BE_A_STRING",
+            })
+            continue
+        if status.upper() != "COMPLETED":
+            continue
+
+        symbol_value = item.get("symbol")
+        symbol = symbol_value.strip() if isinstance(symbol_value, str) else ""
+        if not symbol:
+            invalid_evidence.append({
+                "result_index": result_index,
+                "reason": "COMPLETED_RESULT_REQUIRES_SYMBOL",
+            })
+            continue
+        if symbol in seen:
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "DUPLICATE_COMPLETED_SYMBOL",
+            })
+            continue
+        seen.add(symbol)
+
         report = item.get("report")
-        if not symbol or not isinstance(report, dict):
+        if not isinstance(report, dict):
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "COMPLETED_REPORT_MUST_BE_AN_OBJECT",
+            })
             continue
-        window = _valid_test_window(report)
-        if window is not None:
-            completed.append((symbol, report, window))
+        split = report.get("split")
+        if not isinstance(split, dict):
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "TEST_SPLIT_MUST_BE_AN_OBJECT",
+            })
+            continue
+        start = split.get("test_start_time")
+        end = split.get("test_end_time")
+        if (
+            not isinstance(start, int)
+            or isinstance(start, bool)
+            or not isinstance(end, int)
+            or isinstance(end, bool)
+        ):
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "TEST_WINDOW_TIMESTAMPS_MUST_BE_INTEGER",
+            })
+            continue
+        if start <= 0 or end <= start:
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "INVALID_TEST_WINDOW",
+            })
+            continue
+
+        test = report.get("test")
+        if not isinstance(test, dict) or not isinstance(test.get("trades"), list):
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "TEST_TRADES_MUST_BE_A_LIST",
+            })
+            continue
+
+        validated_trades: list[dict[str, Any]] = []
+        previous_entry = 0
+        previous_exit = 0
+        symbol_invalid = False
+        for trade_index, trade in enumerate(test["trades"]):
+            if not isinstance(trade, dict):
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "trade_index": trade_index,
+                    "reason": "TRADE_MUST_BE_AN_OBJECT",
+                })
+                symbol_invalid = True
+                continue
+            entry = trade.get("time")
+            exit_time = trade.get("label_end_time")
+            net_return = trade.get("net_forward_return")
+            if (
+                not isinstance(entry, int)
+                or isinstance(entry, bool)
+                or not isinstance(exit_time, int)
+                or isinstance(exit_time, bool)
+            ):
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "trade_index": trade_index,
+                    "reason": "TRADE_TIMESTAMPS_MUST_BE_INTEGER",
+                })
+                symbol_invalid = True
+                continue
+            if (
+                not isinstance(net_return, (int, float))
+                or isinstance(net_return, bool)
+                or not isfinite(float(net_return))
+            ):
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "trade_index": trade_index,
+                    "reason": "TRADE_RETURN_MUST_BE_FINITE_NUMERIC",
+                })
+                symbol_invalid = True
+                continue
+            if entry <= 0 or exit_time <= entry or entry < start or exit_time > end:
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "trade_index": trade_index,
+                    "reason": "TRADE_OUTSIDE_VALID_TEST_WINDOW",
+                })
+                symbol_invalid = True
+                continue
+            if entry <= previous_entry or entry < previous_exit:
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "trade_index": trade_index,
+                    "reason": "TRADE_TIMES_NOT_CHRONOLOGICAL_OR_OVERLAPPING",
+                })
+                symbol_invalid = True
+                continue
+            previous_entry = entry
+            previous_exit = exit_time
+            validated_trades.append({
+                **trade,
+                "time": entry,
+                "label_end_time": exit_time,
+                "net_forward_return": float(net_return),
+            })
+
+        if not symbol_invalid:
+            completed.append((symbol, report, (start, end), validated_trades))
+
+    if invalid_evidence:
+        return {
+            "status": "INVALID_PORTFOLIO_EVIDENCE",
+            "initial_virtual_capital": virtual_capital,
+            "universe_count": universe_count,
+            "invalid_evidence_count": len(invalid_evidence),
+            "invalid_evidence": invalid_evidence,
+            "trade_count": 0,
+            "interpretation": (
+                "At least one completed instrument or held-out trade row is malformed. "
+                "The portfolio replay is rejected; invalid rows are never silently "
+                "removed from the accounting sample."
+            ),
+        }
 
     if universe_count == 0:
         return {
@@ -70,8 +220,6 @@ def _portfolio_test(
         }
     if len(completed) > universe_count:
         raise ValueError("completed symbol count cannot exceed the visible universe count")
-    if len({symbol for symbol, _, _ in completed}) != len(completed):
-        raise ValueError("duplicate completed symbols are not allowed")
     if not completed:
         return {
             "status": "INSUFFICIENT_COMMON_TEST_WINDOW",
@@ -80,13 +228,14 @@ def _portfolio_test(
             "included_symbols": [],
             "excluded_symbols": [
                 str(item.get("symbol", "")) for item in results
+                if isinstance(item, dict)
             ],
             "trade_count": 0,
             "interpretation": "No completed instrument has a valid held-out test window.",
         }
 
-    common_start = max(window[0] for _, _, window in completed)
-    common_end = min(window[1] for _, _, window in completed)
+    common_start = max(window[0] for _, _, window, _ in completed)
+    common_end = min(window[1] for _, _, window, _ in completed)
     if common_start >= common_end:
         return {
             "status": "NO_OVERLAPPING_TEST_WINDOW",
@@ -94,7 +243,7 @@ def _portfolio_test(
             "universe_count": universe_count,
             "instrument_test_windows": {
                 symbol: {"start": window[0], "end": window[1]}
-                for symbol, _, window in completed
+                for symbol, _, window, _ in completed
             },
             "included_symbols": [],
             "trade_count": 0,
@@ -105,27 +254,20 @@ def _portfolio_test(
         }
 
     sleeve_allocation = virtual_capital / universe_count
-    sleeves = {symbol: sleeve_allocation for symbol, _, _ in completed}
-    included_symbols = [symbol for symbol, _, _ in completed]
+    sleeves = {symbol: sleeve_allocation for symbol, _, _, _ in completed}
+    included_symbols = [symbol for symbol, _, _, _ in completed]
     trades_by_exit: dict[int, list[tuple[str, dict[str, Any]]]] = {}
     all_trades: list[tuple[str, dict[str, Any]]] = []
     excluded_outside_window = 0
     invalid_returns: list[dict[str, Any]] = []
 
-    for symbol, report, _ in completed:
-        test = report.get("test", {})
-        trades = test.get("trades", []) if isinstance(test, dict) else []
+    for symbol, _, _, trades in completed:
         for trade in trades:
-            try:
-                entry = int(trade["time"])
-                exit_time = int(trade["label_end_time"])
-                net_return = float(trade["net_forward_return"])
-            except (KeyError, TypeError, ValueError, OverflowError):
-                continue
+            entry = int(trade["time"])
+            exit_time = int(trade["label_end_time"])
+            net_return = float(trade["net_forward_return"])
             if entry < common_start or exit_time > common_end:
                 excluded_outside_window += 1
-                continue
-            if entry <= 0 or exit_time <= entry or not isfinite(net_return):
                 continue
             if net_return <= -1.0:
                 invalid_returns.append({
@@ -135,14 +277,8 @@ def _portfolio_test(
                     "net_forward_return": net_return,
                 })
                 continue
-            normalized = {
-                **trade,
-                "time": entry,
-                "label_end_time": exit_time,
-                "net_forward_return": net_return,
-            }
-            trades_by_exit.setdefault(exit_time, []).append((symbol, normalized))
-            all_trades.append((symbol, normalized))
+            trades_by_exit.setdefault(exit_time, []).append((symbol, trade))
+            all_trades.append((symbol, trade))
 
     if invalid_returns:
         return {
@@ -154,9 +290,9 @@ def _portfolio_test(
             "invalid_returns": invalid_returns,
             "trade_count": len(all_trades),
             "interpretation": (
-                "At least one net trade return is at or below -100%, which is "
-                "incompatible with this unlevered fixed-sleeve accounting model. "
-                "No portfolio equity result is reported."
+                "At least one included net trade return is at or below -100%, "
+                "incompatible with unlevered fixed-sleeve accounting. No portfolio "
+                "equity result is reported."
             ),
         }
 
@@ -188,6 +324,7 @@ def _portfolio_test(
         equity_curve.append({"time": exit_time, "equity": equity})
 
     final_equity = equity
+    all_trades.sort(key=lambda item: (int(item[1]["time"]), item[0]))
     risk_diagnostics = summarize_drawdown_risk(equity_curve, all_trades)
     return {
         "status": "COMPLETED" if all_trades else "NO_TEST_TRADES",
@@ -209,7 +346,8 @@ def _portfolio_test(
         "excluded_symbols": [
             str(item.get("symbol", ""))
             for item in results
-            if str(item.get("symbol", "")) not in included_symbols
+            if isinstance(item, dict)
+            and str(item.get("symbol", "")) not in included_symbols
         ],
         "per_symbol_sleeve_allocation": sleeve_allocation,
         "cash_reserved_for_excluded_symbols": (
@@ -224,9 +362,9 @@ def _portfolio_test(
         "interpretation": (
             "The virtual allocation is split equally across every visible Market Watch "
             "symbol; skipped/failed symbols remain in cash. Each included symbol's "
-            "non-overlapping net test trades compound only its fixed sleeve. This is "
-            "an unlevered research accounting model, not MT5 margin, stop-risk, fill, "
-            "financing, or execution simulation."
+            "chronological, non-overlapping net test trades compound only its fixed "
+            "sleeve. This is an unlevered research accounting model, not MT5 margin, "
+            "stop-risk, fill, financing, or execution simulation."
         ),
     }
 
