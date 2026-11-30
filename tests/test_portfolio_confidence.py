@@ -359,7 +359,7 @@ def test_bootstrap_reports_deterministic_block_length_sensitivity() -> None:
 
 
 
-def test_significance_reports_block_length_sensitivity_with_holm_recalculation() -> None:
+def test_significance_block_length_sensitivity_recalculates_holm() -> None:
     from kvr_rapid_fire.portfolio_significance import (
         summarize_multiple_testing_edge_significance,
     )
