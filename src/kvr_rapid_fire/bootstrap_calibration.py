@@ -129,17 +129,36 @@ def calibrate_studentized_bootstrap_null(
     This is a synthetic diagnostic only. It deliberately does not replace the
     production significance test or modify any qualification decision.
     """
-    if not isinstance(simulation_replicates, int) or isinstance(simulation_replicates, bool) or simulation_replicates < 100:
+    if (
+        not isinstance(simulation_replicates, int)
+        or isinstance(simulation_replicates, bool)
+        or simulation_replicates < 100
+    ):
         raise ValueError("simulation_replicates must be an integer of at least 100")
-    if not isinstance(bootstrap_replicates, int) or isinstance(bootstrap_replicates, bool) or bootstrap_replicates < 100:
+    if (
+        not isinstance(bootstrap_replicates, int)
+        or isinstance(bootstrap_replicates, bool)
+        or bootstrap_replicates < 100
+    ):
         raise ValueError("bootstrap_replicates must be an integer of at least 100")
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise ValueError("seed must be an integer")
-    if not isinstance(alpha, (int, float)) or isinstance(alpha, bool) or not isfinite(float(alpha)) or not 0 < alpha < 1:
+    if (
+        not isinstance(alpha, (int, float))
+        or isinstance(alpha, bool)
+        or not isfinite(float(alpha))
+        or not 0 < alpha < 1
+    ):
         raise ValueError("alpha must be finite and between zero and one")
-    if not sample_sizes or any(not isinstance(size, int) or isinstance(size, bool) or size < 20 for size in sample_sizes):
+    if not sample_sizes or any(
+        not isinstance(size, int) or isinstance(size, bool) or size < 20
+        for size in sample_sizes
+    ):
         raise ValueError("sample_sizes must contain integers of at least 20")
-    if not autocorrelations or any(not isfinite(rho) or not -0.95 <= rho <= 0.95 for rho in autocorrelations):
+    if not autocorrelations or any(
+        not isfinite(rho) or not -0.95 <= rho <= 0.95
+        for rho in autocorrelations
+    ):
         raise ValueError("autocorrelations must be finite and between -0.95 and 0.95")
     if not distributions or any(name not in {"GAUSSIAN", "STUDENT_T5"} for name in distributions):
         raise ValueError("distributions must contain GAUSSIAN and/or STUDENT_T5")
@@ -205,7 +224,9 @@ def calibrate_studentized_bootstrap_null(
                         "empirical_type_i_error": rate,
                         "monte_carlo_95_ci_lower": lower,
                         "monte_carlo_95_ci_upper": upper,
-                        "monte_carlo_standard_error": sqrt(rate * (1 - rate) / simulation_replicates),
+                        "monte_carlo_standard_error": sqrt(
+                            rate * (1 - rate) / simulation_replicates
+                        ),
                         "nominal_alpha_within_monte_carlo_interval": lower <= alpha <= upper,
                     })
 
