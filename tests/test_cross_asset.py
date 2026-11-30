@@ -63,6 +63,7 @@ def test_redundancy_uses_actual_model_trade_time_field() -> None:
     report = build_cross_asset_intelligence([
         _item("AAA", 0.001, a), _item("BBB", 0.002, b),
     ])
+    assert report["test_period_redundancy"]["status"] == "COMPUTED"
     pair = report["test_period_redundancy"]["pairs"][0]
     assert pair["aligned_test_timestamps"] == 24
     assert pair["test_return_correlation"] == pytest.approx(1.0)
@@ -250,3 +251,40 @@ def test_portfolio_excludes_valid_trade_whose_forward_label_exits_after_common_w
     assert portfolio["status"] == "NO_TEST_TRADES"
     assert portfolio["trades_excluded_outside_common_window"] == 1
     assert "invalid_evidence" not in portfolio
+
+
+def test_redundancy_is_withheld_when_any_completed_test_journal_is_invalid() -> None:
+    valid = _item("AAA", 0.001, [_trade(i, 0.01) for i in range(1, 25)])
+    malformed = _item("BBB", 0.002, [_trade(i, 0.02) for i in range(1, 25)])
+    malformed["report"]["test"]["trades"][4]["net_forward_return"] = float("nan")
+
+    report = build_cross_asset_intelligence(
+        [valid, malformed],
+        universe_count=2,
+    )
+
+    redundancy = report["test_period_redundancy"]
+    assert report["portfolio_test"]["status"] == "INVALID_PORTFOLIO_EVIDENCE"
+    assert redundancy["status"] == "INVALID_TEST_EVIDENCE"
+    assert redundancy["pairs"] == []
+    assert redundancy["invalid_evidence"][0]["reason"] == (
+        "TRADE_RETURN_MUST_BE_FINITE_NUMERIC"
+    )
+
+
+def test_redundancy_is_withheld_for_overlapping_same_symbol_trades() -> None:
+    overlapping = _item("AAA", 0.001, [
+        {"time": 1_100, "label_end_time": 1_200, "net_forward_return": 0.05},
+        {"time": 1_150, "label_end_time": 1_250, "net_forward_return": 0.04},
+    ])
+    other = _item("BBB", 0.002, [
+        {"time": 1_100, "label_end_time": 1_130, "net_forward_return": 0.03},
+    ])
+
+    report = build_cross_asset_intelligence(
+        [overlapping, other],
+        universe_count=2,
+    )
+
+    assert report["test_period_redundancy"]["status"] == "INVALID_TEST_EVIDENCE"
+    assert report["test_period_redundancy"]["pairs"] == []
