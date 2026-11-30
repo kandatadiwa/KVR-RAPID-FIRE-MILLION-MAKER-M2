@@ -285,6 +285,16 @@ remains an unlevered research accounting model, not MT5 margin, broker stop-risk
 intratrade mark-to-market, fill, or execution simulation. It does not generate
 portfolio weights or authorize orders.
 
+### Walk-forward portfolio evidence validation
+
+Before synchronized portfolio accounting, every completed symbol, fold, and
+trade row is validated. Missing fields, malformed timestamps/returns, duplicate
+fold numbers, out-of-window trades, and overlapping or out-of-order trades
+invalidate the replay. Invalid evidence is reported explicitly; rows are never
+silently discarded to produce a smaller, apparently cleaner equity curve.
+Trades outside the cross-symbol common-window intersection remain intentionally
+excluded after their source rows pass validation.
+
 
 ## Statistical confidence and edge qualification
 

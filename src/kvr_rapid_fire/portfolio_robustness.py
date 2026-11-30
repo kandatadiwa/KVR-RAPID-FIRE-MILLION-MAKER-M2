@@ -185,11 +185,10 @@ def build_walk_forward_portfolio_replay(
     universe_count: int,
     virtual_capital: float = 100.0,
 ) -> dict[str, Any]:
-    """Replay synchronized held-out walk-forward folds across the visible universe.
+    """Replay synchronized held-out folds, rejecting malformed evidence.
 
-    Each symbol receives a fixed sleeve sized from the full Market Watch
-    universe. Skipped/failed instruments remain cash. Same-numbered fold windows
-    are intersected across symbols; overlapping common fold windows are rejected.
+    Every completed symbol/fold/trade is validated before portfolio accounting.
+    Malformed rows invalidate the replay instead of being silently dropped.
     """
     if (
         not isinstance(universe_count, int)
@@ -204,6 +203,8 @@ def build_walk_forward_portfolio_replay(
         or virtual_capital <= 0
     ):
         raise ValueError("virtual_capital must be finite and positive")
+    if not isinstance(results, list):
+        raise ValueError("results must be a list")
     if universe_count == 0:
         return {
             "status": "EMPTY_UNIVERSE",
@@ -214,45 +215,227 @@ def build_walk_forward_portfolio_replay(
             "interpretation": "Market Watch returned no instruments.",
         }
 
-    completed: dict[str, dict[str, Any]] = {}
-    for item in results:
-        if str(item.get("status", "")).upper() != "COMPLETED":
+    completed: dict[str, dict[int, dict[str, Any]]] = {}
+    invalid_evidence: list[dict[str, Any]] = []
+    unlevered_violations: list[dict[str, Any]] = []
+
+    for result_index, item in enumerate(results):
+        if not isinstance(item, dict):
+            invalid_evidence.append({
+                "result_index": result_index,
+                "reason": "RESULT_MUST_BE_AN_OBJECT",
+            })
             continue
-        symbol = str(item.get("symbol", "")).strip()
-        report = item.get("report")
-        if not symbol or not isinstance(report, dict):
+        status = item.get("status")
+        if not isinstance(status, str):
+            invalid_evidence.append({
+                "result_index": result_index,
+                "reason": "RESULT_STATUS_MUST_BE_A_STRING",
+            })
+            continue
+        if status.upper() != "COMPLETED":
+            continue
+
+        symbol_value = item.get("symbol")
+        symbol = symbol_value.strip() if isinstance(symbol_value, str) else ""
+        if not symbol:
+            invalid_evidence.append({
+                "result_index": result_index,
+                "reason": "COMPLETED_RESULT_REQUIRES_SYMBOL",
+            })
             continue
         if symbol in completed:
-            raise ValueError(f"duplicate walk-forward symbol: {symbol}")
-        completed[symbol] = report
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "DUPLICATE_COMPLETED_SYMBOL",
+            })
+            continue
+
+        report = item.get("report")
+        if not isinstance(report, dict):
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "COMPLETED_REPORT_MUST_BE_AN_OBJECT",
+            })
+            continue
+        folds = report.get("folds")
+        if not isinstance(folds, list):
+            invalid_evidence.append({
+                "symbol": symbol,
+                "reason": "REPORT_FOLDS_MUST_BE_A_LIST",
+            })
+            continue
+
+        validated_folds: dict[int, dict[str, Any]] = {}
+        for fold_index, fold in enumerate(folds):
+            if not isinstance(fold, dict):
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "fold_index": fold_index,
+                    "reason": "FOLD_MUST_BE_AN_OBJECT",
+                })
+                continue
+
+            fold_number = fold.get("fold")
+            start = fold.get("test_start_time")
+            end = fold.get(
+                "test_window_end_time",
+                fold.get("test_end_time"),
+            )
+            malformed_field: str | None = None
+            if not isinstance(fold_number, int) or isinstance(fold_number, bool):
+                malformed_field = "FOLD"
+            elif not isinstance(start, int) or isinstance(start, bool):
+                malformed_field = "TEST_START_TIME"
+            elif not isinstance(end, int) or isinstance(end, bool):
+                malformed_field = "TEST_WINDOW_END_TIME"
+            if malformed_field is not None:
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "fold_index": fold_index,
+                    "reason": f"{malformed_field}_MUST_BE_AN_INTEGER",
+                })
+                continue
+            # The explicit guards above narrow these values for static analysis.
+            assert isinstance(fold_number, int)
+            assert isinstance(start, int)
+            assert isinstance(end, int)
+            if fold_number < 1 or start <= 0 or end <= start:
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "fold": fold_number,
+                    "reason": "INVALID_FOLD_NUMBER_OR_TEST_WINDOW",
+                })
+                continue
+            if fold_number in validated_folds:
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "fold": fold_number,
+                    "reason": "DUPLICATE_FOLD_NUMBER",
+                })
+                continue
+
+            trades = fold.get("test_trades")
+            if not isinstance(trades, list):
+                invalid_evidence.append({
+                    "symbol": symbol,
+                    "fold": fold_number,
+                    "reason": "FOLD_TEST_TRADES_MUST_BE_A_LIST",
+                })
+                continue
+
+            validated_trades: list[dict[str, Any]] = []
+            previous_entry = 0
+            previous_exit = 0
+            fold_invalid = False
+            for trade_index, trade in enumerate(trades):
+                if not isinstance(trade, dict):
+                    invalid_evidence.append({
+                        "symbol": symbol,
+                        "fold": fold_number,
+                        "trade_index": trade_index,
+                        "reason": "TRADE_MUST_BE_AN_OBJECT",
+                    })
+                    fold_invalid = True
+                    continue
+
+                entry = trade.get("time")
+                exit_time = trade.get("label_end_time")
+                net_return = trade.get("net_forward_return")
+                if (
+                    not isinstance(entry, int)
+                    or isinstance(entry, bool)
+                    or not isinstance(exit_time, int)
+                    or isinstance(exit_time, bool)
+                ):
+                    invalid_evidence.append({
+                        "symbol": symbol,
+                        "fold": fold_number,
+                        "trade_index": trade_index,
+                        "reason": "TRADE_TIMESTAMPS_MUST_BE_INTEGER",
+                    })
+                    fold_invalid = True
+                    continue
+                if (
+                    not isinstance(net_return, (int, float))
+                    or isinstance(net_return, bool)
+                    or not isfinite(float(net_return))
+                ):
+                    invalid_evidence.append({
+                        "symbol": symbol,
+                        "fold": fold_number,
+                        "trade_index": trade_index,
+                        "reason": "TRADE_RETURN_MUST_BE_FINITE_NUMERIC",
+                    })
+                    fold_invalid = True
+                    continue
+                if (
+                    entry <= 0
+                    or exit_time <= entry
+                    or entry < start
+                    or exit_time > end
+                ):
+                    invalid_evidence.append({
+                        "symbol": symbol,
+                        "fold": fold_number,
+                        "trade_index": trade_index,
+                        "reason": "TRADE_OUTSIDE_VALID_FOLD_WINDOW",
+                    })
+                    fold_invalid = True
+                    continue
+                if entry <= previous_entry or entry < previous_exit:
+                    invalid_evidence.append({
+                        "symbol": symbol,
+                        "fold": fold_number,
+                        "trade_index": trade_index,
+                        "reason": "TRADE_TIMES_NOT_CHRONOLOGICAL_OR_OVERLAPPING",
+                    })
+                    fold_invalid = True
+                    continue
+
+                previous_entry = entry
+                previous_exit = exit_time
+                normalized_trade = {
+                    **trade,
+                    "time": entry,
+                    "label_end_time": exit_time,
+                    "net_forward_return": float(net_return),
+                }
+                validated_trades.append(normalized_trade)
+
+            if not fold_invalid:
+                validated_folds[fold_number] = {
+                    **fold,
+                    "fold": fold_number,
+                    "test_start_time": start,
+                    "test_window_end_time": end,
+                    "test_trades": validated_trades,
+                }
+
+        completed[symbol] = validated_folds
+
+    if invalid_evidence:
+        return {
+            "status": "INVALID_PORTFOLIO_EVIDENCE",
+            "initial_virtual_capital": float(virtual_capital),
+            "universe_count": universe_count,
+            "completed_symbol_count": len(completed),
+            "invalid_evidence_count": len(invalid_evidence),
+            "invalid_evidence": invalid_evidence,
+            "trade_count": 0,
+            "interpretation": (
+                "At least one completed symbol, fold, or trade row is malformed. "
+                "The synchronized portfolio replay is rejected; invalid rows are "
+                "never silently removed from the evidence."
+            ),
+        }
     if len(completed) > universe_count:
         raise ValueError("completed symbol count cannot exceed the visible universe count")
 
     fold_map: dict[int, dict[str, dict[str, Any]]] = {}
-    for symbol, report in completed.items():
-        folds = report.get("folds", [])
-        if not isinstance(folds, list):
-            continue
-        for fold in folds:
-            if not isinstance(fold, dict):
-                continue
-            try:
-                fold_number = int(fold["fold"])
-                start = int(fold["test_start_time"])
-                end = int(
-                    fold["test_window_end_time"]
-                    if "test_window_end_time" in fold
-                    else fold["test_end_time"]
-                )
-            except (KeyError, TypeError, ValueError, OverflowError):
-                continue
-            if fold_number < 1 or start <= 0 or end <= start:
-                continue
-            fold_map.setdefault(fold_number, {})[symbol] = {
-                **fold,
-                "test_start_time": start,
-                "test_window_end_time": end,
-            }
+    for symbol, folds in completed.items():
+        for fold_number, fold in folds.items():
+            fold_map.setdefault(fold_number, {})[symbol] = fold
 
     fold_windows: list[dict[str, Any]] = []
     for fold_number in sorted(fold_map):
@@ -301,37 +484,25 @@ def build_walk_forward_portfolio_replay(
     sleeves = {symbol: sleeve_allocation for symbol in completed}
     all_trades: list[tuple[str, dict[str, Any]]] = []
     fold_summaries: list[dict[str, Any]] = []
-    invalid_returns: list[dict[str, Any]] = []
     for window in fold_windows:
         fold_number = int(window["fold"])
         fold_trades = 0
         for symbol in window["symbols"]:
             fold = fold_map[fold_number][symbol]
-            trades = fold.get("test_trades", [])
-            if not isinstance(trades, list):
-                continue
-            for trade in trades:
-                if not isinstance(trade, dict):
-                    continue
-                try:
-                    entry = int(trade["time"])
-                    exit_time = int(trade["label_end_time"])
-                    net_return = float(trade["net_forward_return"])
-                except (KeyError, TypeError, ValueError, OverflowError):
-                    continue
+            for trade in fold["test_trades"]:
+                entry = int(trade["time"])
+                exit_time = int(trade["label_end_time"])
                 if entry < int(window["start"]) or exit_time > int(window["end"]):
                     continue
-                if entry <= 0 or exit_time <= entry or not isfinite(net_return):
-                    continue
+                net_return = float(trade["net_forward_return"])
                 if net_return <= -1.0:
-                    invalid_returns.append({
+                    unlevered_violations.append({
                         "symbol": symbol,
                         "fold": fold_number,
                         "entry_time": entry,
                         "exit_time": exit_time,
                         "net_forward_return": net_return,
                     })
-                    continue
                 all_trades.append((symbol, {
                     **trade,
                     "time": entry,
@@ -348,12 +519,12 @@ def build_walk_forward_portfolio_replay(
             "trade_count": fold_trades,
         })
 
-    if invalid_returns:
+    if unlevered_violations:
         return {
             "status": "INVALID_UNLEVERED_RETURN",
             "initial_virtual_capital": float(virtual_capital),
             "universe_count": universe_count,
-            "invalid_returns": invalid_returns,
+            "invalid_returns": unlevered_violations,
             "folds": fold_summaries,
             "trade_count": len(all_trades),
             "interpretation": (
