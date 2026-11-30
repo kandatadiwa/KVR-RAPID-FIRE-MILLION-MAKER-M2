@@ -388,3 +388,15 @@ remain bootstrap approximations and do not eliminate strategy-selection bias,
 regime changes, model misspecification, or repeated research-cycle bias.
 Statistical significance is not proof of a durable edge and does not authorize
 live trading.
+
+
+The exploratory HAC-studentized calibration diagnostic now accepts explicit
+block-length and Newey-West bandwidth grids. Each configuration is evaluated
+on the same generated null datasets within its scenario and reports empirical
+Type-I error with Wilson 95% Monte Carlo intervals and Monte Carlo standard
+errors. This enables controlled sensitivity comparisons without choosing a
+parameter setting based on the best-looking rejection rate. The default
+calibration grid remains a screening run; higher simulation and bootstrap
+replicate counts are required for precise size estimates. These diagnostics
+remain separate from production significance, Holm adjustment, qualification,
+and execution permissions.
