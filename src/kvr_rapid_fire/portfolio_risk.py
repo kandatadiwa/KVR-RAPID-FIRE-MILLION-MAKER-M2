@@ -17,13 +17,13 @@ def summarize_drawdown_risk(
         peak_equity = float(equity_curve[0]["equity"])
         peak_time = int(equity_curve[0]["time"])
         active: dict[str, float | int] | None = None
-        deepest = 0.0
         for point in equity_curve[1:]:
             timestamp = int(point["time"])
             equity = float(point["equity"])
             if equity >= peak_equity:
                 if active is not None:
                     active["recovery_time"] = timestamp
+                    active["recovered"] = 1
                     active["duration_seconds"] = timestamp - int(active["peak_time"])
                     episodes.append(active)
                     active = None
@@ -46,7 +46,6 @@ def summarize_drawdown_risk(
                 active["trough_time"] = timestamp
                 active["trough_equity"] = equity
                 active["depth"] = drawdown
-            deepest = max(deepest, drawdown)
         if active is not None:
             active["duration_seconds"] = int(equity_curve[-1]["time"]) - int(active["peak_time"])
             episodes.append(active)
