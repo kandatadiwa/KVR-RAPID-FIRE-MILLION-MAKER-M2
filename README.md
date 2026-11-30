@@ -247,3 +247,18 @@ not significance tests, confidence intervals, or proof of an edge. The summary
 does not change a model, threshold, trade, or portfolio allocation. It uses
 only the already frozen held-out walk-forward test-fold outputs and remains
 DEMO-only and READ-ONLY.
+
+
+## Held-out portfolio drawdown risk diagnostics
+
+The full Market Watch predictive batch adds realized portfolio drawdown diagnostics
+to its synchronized, untouched test-period replay. It reports peak-to-recovery
+drawdown episodes, episode depth and duration, whether the final drawdown remains
+unrecovered, and the maximum number of overlapping negative-return trade
+intervals.
+
+These are exit-event and trade-interval measurements, not intratrade mark-to-market
+drawdown, margin utilization, or broker stop-loss exposure. They do not replace
+the DEMO execution guardrails ($4 maximum stop risk per position and $15 maximum
+aggregate open stop risk), and they do not generate allocation weights, orders,
+or live risk decisions. Results remain DEMO-only and READ-ONLY.

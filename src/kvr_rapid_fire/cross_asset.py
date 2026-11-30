@@ -4,6 +4,8 @@ from math import isfinite, sqrt
 from statistics import fmean
 from typing import Any
 
+from kvr_rapid_fire.portfolio_risk import summarize_drawdown_risk
+
 
 def _pearson(left: list[float], right: list[float]) -> float | None:
     if len(left) != len(right) or len(left) < 2:
@@ -186,6 +188,7 @@ def _portfolio_test(
         equity_curve.append({"time": exit_time, "equity": equity})
 
     final_equity = equity
+    risk_diagnostics = summarize_drawdown_risk(equity_curve, all_trades)
     return {
         "status": "COMPLETED" if all_trades else "NO_TEST_TRADES",
         "accounting_model": "FIXED_EQUAL_PER_SYMBOL_SLEEVES_COMPOUNDED_PER_SYMBOL",
@@ -217,6 +220,7 @@ def _portfolio_test(
         "common_test_end": common_end,
         "trades_excluded_outside_common_window": excluded_outside_window,
         "equity_curve": equity_curve,
+        "risk_diagnostics": risk_diagnostics,
         "interpretation": (
             "The virtual allocation is split equally across every visible Market Watch "
             "symbol; skipped/failed symbols remain in cash. Each included symbol's "

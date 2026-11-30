@@ -96,6 +96,12 @@ type PortfolioTestReport = {
   common_test_start?: number;
   common_test_end?: number;
   trades_excluded_outside_common_window?: number;
+  risk_diagnostics?: {
+    drawdown_episode_count: number; longest_drawdown_seconds: number;
+    average_drawdown_depth: number; worst_drawdown_depth: number;
+    unrecovered_drawdown_at_test_end: boolean; max_simultaneous_losing_positions: number;
+    interpretation: string;
+  };
   included_symbols?: string[];
   excluded_symbols?: string[];
   interpretation: string;
@@ -711,6 +717,10 @@ export default function App() {
               <Metric label="Net return" value={modelBatchReport.cross_asset_intelligence.portfolio_test.net_return == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.net_return)} sub="Equal fixed per-symbol sleeves" />
               <Metric label="Maximum drawdown" value={modelBatchReport.cross_asset_intelligence.portfolio_test.max_drawdown == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.max_drawdown)} sub="Observed on realized exit events" />
               <Metric label="Win rate" value={modelBatchReport.cross_asset_intelligence.portfolio_test.win_rate == null ? "—" : formatPercent(modelBatchReport.cross_asset_intelligence.portfolio_test.win_rate)} sub="Held-out portfolio trades" />
+              <Metric label="Drawdown episodes" value={String(modelBatchReport.cross_asset_intelligence.portfolio_test.risk_diagnostics?.drawdown_episode_count ?? "—")} sub="Observed peak-to-recovery periods" />
+              <Metric label="Longest underwater" value={String(Math.round((modelBatchReport.cross_asset_intelligence.portfolio_test.risk_diagnostics?.longest_drawdown_seconds ?? 0) / 3600)) + "h"} sub={modelBatchReport.cross_asset_intelligence.portfolio_test.risk_diagnostics?.unrecovered_drawdown_at_test_end ? "Still unrecovered at test end" : "Maximum realized duration"} />
+              <Metric label="Concurrent losing trades" value={String(modelBatchReport.cross_asset_intelligence.portfolio_test.risk_diagnostics?.max_simultaneous_losing_positions ?? "—")} sub="Overlapping negative-return intervals" />
+
               <Metric label="Profit factor" value={modelBatchReport.cross_asset_intelligence.portfolio_test.profit_factor == null ? "—" : modelBatchReport.cross_asset_intelligence.portfolio_test.profit_factor.toFixed(2)} sub="Net sleeve P&L" />
               <Metric label="Max simultaneous positions" value={String(modelBatchReport.cross_asset_intelligence.portfolio_test.max_simultaneous_open_positions ?? "—")} sub="Across included symbols" />
             </div>
