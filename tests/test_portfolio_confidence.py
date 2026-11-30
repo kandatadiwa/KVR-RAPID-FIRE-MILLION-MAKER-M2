@@ -356,3 +356,37 @@ def test_bootstrap_reports_deterministic_block_length_sensitivity() -> None:
         for row in rows
     )
     assert first["status"] == second["status"]
+
+
+
+def test_significance_reports_block_length_sensitivity_with_holm_recalculation() -> None:
+    from kvr_rapid_fire.portfolio_significance import (
+        summarize_multiple_testing_edge_significance,
+    )
+
+    results = [
+        _symbol_result("EDGE_A", [0.02, 0.01, -0.001, 0.015] * 25),
+        _symbol_result("EDGE_B", [0.01, -0.005, 0.008, -0.002] * 25),
+    ]
+    first = summarize_multiple_testing_edge_significance(
+        results, bootstrap_replicates=300, seed=19
+    )
+    second = summarize_multiple_testing_edge_significance(
+        results, bootstrap_replicates=300, seed=19
+    )
+    assert first["results"] == second["results"]
+    assert first["block_length_sensitivity_replicates"] == 300
+    for candidate in first["results"]:
+        rows = candidate["block_length_sensitivity"]
+        assert [row["scenario"] for row in rows] == [
+            "HALF_BASE", "BASE", "DOUBLE_BASE"
+        ]
+        assert all(
+            row["holm_adjusted_p_value"] >= row["raw_one_sided_p_value"]
+            for row in rows
+        )
+        assert all(
+            row["family_wise_significant"]
+            == (row["holm_adjusted_p_value"] <= first["alpha"])
+            for row in rows
+        )
