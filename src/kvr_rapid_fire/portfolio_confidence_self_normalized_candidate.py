@@ -27,8 +27,9 @@ def _self_normalized_mean_statistic(
         bridge = cumulative - (index / count) * total
         bridge_squares.append(bridge * bridge)
     denominator = sqrt(fsum(bridge_squares))
-    if denominator <= 0.0:
-        return total / count, denominator, 0.0
+    scale = sqrt(fsum(value * value for value in log_returns))
+    if denominator <= max(1e-15, scale * 1e-12):
+        return total / count, 0.0, 0.0
     statistic = sqrt(count) * total / denominator
     return total / count, denominator, statistic
 
