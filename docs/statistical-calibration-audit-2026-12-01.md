@@ -46,7 +46,22 @@ Run [46708079301](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2
 
 HAC studentization reduced rejection rates relative to the raw-mean method, but it did not establish calibration across the full predeclared grid. The sensitivity results do not justify selecting the most favourable block length or HAC lag.
 
-A stronger, independent run using 1,000 simulations and 1,999 bootstrap replicates is now configured by the merged confirmation workflow and is pending/running separately. Its results must be reviewed before any inferential-method decision.
+An additional 1,000-simulation comparison completed in run [46718718869](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718869), artifact **15526832835**, on source commit `87c83852b8e88a80bde12f2da0eb26d3e6b5fdbd`. It used seed 424243, 999 bootstrap replicates per simulation, alpha 5%, n=50/100, rho=0/0.5, Gaussian and standardized Student-t(5) innovations, the default n^(1/3) block length, and automatic HAC bandwidths (3 for n=50, 4 for n=100).
+
+| Synthetic null | n | Raw-mean rejections / 1,000 | Raw rate (95% Wilson CI) | HAC rejections / 1,000 | HAC rate (95% Wilson CI) |
+|---|---:|---:|---:|---:|---:|
+| Gaussian IID | 50 | 59 | 5.9% (4.6%–7.5%) | 54 | 5.4% (4.2%–7.0%) |
+| Gaussian AR(1), rho=0.5 | 50 | 94 | 9.4% (7.7%–11.4%) | 59 | 5.9% (4.6%–7.5%) |
+| Gaussian IID | 100 | 61 | 6.1% (4.8%–7.8%) | 61 | 6.1% (4.8%–7.8%) |
+| Gaussian AR(1), rho=0.5 | 100 | 99 | 9.9% (8.2%–11.9%) | 65 | 6.5% (5.1%–8.2%) |
+| Student-t(5) IID | 50 | 73 | 7.3% (5.8%–9.1%) | 70 | 7.0% (5.6%–8.8%) |
+| Student-t(5) AR(1), rho=0.5 | 50 | 122 | 12.2% (10.3%–14.4%) | 78 | 7.8% (6.3%–9.6%) |
+| Student-t(5) IID | 100 | 61 | 6.1% (4.8%–7.8%) | 56 | 5.6% (4.3%–7.2%) |
+| Student-t(5) AR(1), rho=0.5 | 100 | 100 | 10.0% (8.3%–12.0%) | 74 | 7.4% (5.9%–9.2%) |
+
+Across the eight cells, mean rejection frequency was 8.36% for the raw-mean method and 6.46% for HAC studentization. The raw rate exceeded the HAC rate in seven of eight paired cells (mean paired difference 1.90 percentage points); the paired Monte Carlo intervals excluded zero in the four autocorrelated cells. Nevertheless, four of eight HAC pointwise intervals still lay wholly above the nominal 5% level. This is evidence of improvement, not calibration. The candidate must not be promoted on the basis of lower rejection rates alone.
+
+The higher-precision 1,000 × 1,999, 48-configuration confirmation remains a separate experiment. Run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288) was still running at this audit update. An optimized-source repeat, run [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845), is queued behind it; do not cancel either run.
 
 ## Portfolio compounded-return confidence gate
 
