@@ -46,12 +46,12 @@ def _hac_mean_standard_error(values: list[float], *, lag_count: int) -> float:
     return sqrt(max(long_run_variance, 0.0) / count)
 
 
-def _dependent_gaussian_multipliers(
+def _dependent_mammen_multipliers(
     rng: random.Random, *, sample_size: int, lag_count: int
 ) -> list[float]:
     """Generate Mammen multipliers with Bartlett autocorrelation through lag_count.
 
-    A moving average of lag_count + 1 independent standard normals has covariance
+    A moving average of lag_count + 1 independent Mammen innovations has covariance
     K(h) = 1 - |h| / (lag_count + 1) for |h| <= lag_count and zero thereafter.
     This is the dependent-wild multiplier kernel paired with the HAC estimator.
     """
@@ -193,7 +193,7 @@ def summarize_dependent_wild_log_return_gate(
     exceedances = 0
     bootstrap_statistics: list[float] = []
     for _ in range(bootstrap_replicates):
-        multipliers = _dependent_gaussian_multipliers(
+        multipliers = _dependent_mammen_multipliers(
             rng, sample_size=observation_count, lag_count=hac_lag_count
         )
         bootstrap_mean = fsum(
