@@ -466,3 +466,10 @@ calibration grid remains a screening run; higher simulation and bootstrap
 replicate counts are required for precise size estimates. These diagnostics
 remain separate from production significance, Holm adjustment, qualification,
 and execution permissions.
+
+
+## High-precision bootstrap calibration confirmation
+
+The exploratory block-length/HAC sensitivity run is followed by an independently seeded confirmation workflow. The confirmation fixes 1,000 synthetic null simulations and 1,999 bootstrap replicates per simulation across Gaussian and standardized Student-t(5) AR(1) nulls (rho=0.5), sample sizes 50 and 100, block lengths 4/8/12/16, and HAC bandwidths 4/8/12. The grid is predeclared in `.github/workflows/bootstrap-confirmation.yml`; it is not optimized dynamically from results. Reports are retained as a 90-day workflow artifact.
+
+These synthetic experiments assess Type-I error only. They do not establish a tradable edge, select production parameters, change qualification gates, or authorize execution. Monte Carlo intervals quantify simulation uncertainty and must be interpreted alongside the full design and model limitations.
