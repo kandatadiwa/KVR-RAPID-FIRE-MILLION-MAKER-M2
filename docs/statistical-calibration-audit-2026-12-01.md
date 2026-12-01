@@ -61,7 +61,106 @@ An additional 1,000-simulation comparison completed in run [46718718869](https:/
 
 Across the eight cells, mean rejection frequency was 8.36% for the raw-mean method and 6.46% for HAC studentization. The raw rate exceeded the HAC rate in seven of eight paired cells (mean paired difference 1.90 percentage points); the paired Monte Carlo intervals excluded zero in the four autocorrelated cells. Nevertheless, four of eight HAC pointwise intervals still lay wholly above the nominal 5% level. This is evidence of improvement, not calibration. The candidate must not be promoted on the basis of lower rejection rates alone.
 
-The higher-precision 1,000 × 1,999, 48-configuration confirmation remains a separate experiment. Run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288) was still running at this audit update. An optimized-source repeat, run [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845), is queued behind it; do not cancel either run.
+## Independent high-precision block/HAC confirmation — completed, still miscalibrated
+
+Run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288) completed successfully with artifact **15528093530** (SHA-256 `a83d1e0d7852534ecb15a278c8ed16d12f587fc41401680b45a776360b73ba1f`) on source commit `8677c53e1e8b0be57756791ac4ef948a55ba6a8a`. It used seed 314159, 1,000 simulations and 1,999 bootstrap replicates per simulation, alpha 5%, Gaussian and standardized Student-t(5) innovations, AR(1) rho=0.5, n=50/100, block lengths 4/8/12/16, and HAC lags 4/8/12. The grid contains 48 paired block/HAC configurations. The CSV contains 96 method rows: 48 HAC rows and 48 raw-mean rows. Each raw-mean result is repeated across the three HAC-lag values for pairing; these repeated raw rows represent only 16 unique raw configurations and must not be counted as independent observations.
+
+Independent recomputation of all 96 pointwise 95% Wilson intervals from the integer rejection counts matched the artifact exactly (maximum absolute endpoint difference 0). All 48 paired-difference intervals were also independently recomputed and matched exactly.
+
+| Method | Unique result cells | Mean rejection rate | Range | 95% Wilson intervals containing 5% | Intervals wholly above 5% |
+|---|---:|---:|---:|---:|---:|
+| Centered raw mean | 16 | 10.62% | 8.40%–14.00% | 0 / 16 | 16 / 16 |
+| HAC studentized | 48 | 7.28% | 5.50%–10.10% | 10 / 48 | 38 / 48 |
+
+All 16 unique raw-mean cells have pointwise intervals wholly above nominal 5%. HAC studentization reduces the mean rejection rate, but 38/48 HAC intervals remain wholly above 5%, and no HAC point estimate is at or below 5%. This is not calibration.
+
+| HAC lag | HAC mean rejection rate | Range | Intervals containing 5% | Intervals wholly above 5% |
+|---:|---:|---:|---:|---:|
+| 4 | 7.98% | 5.60%–10.10% | 0 / 16 | 16 / 16 |
+| 8 | 7.11% | 5.60%–8.90% | 4 / 16 | 12 / 16 |
+| 12 | 6.74% | 5.50%–8.10% | 6 / 16 | 10 / 16 |
+
+These bandwidth summaries are descriptive only. They do not authorize choosing lag 12 or any other setting from the confirmation data.
+
+Across all 48 paired configurations, raw-mean rejection exceeded HAC rejection in **48/48**; the mean paired reduction was **3.34375 percentage points**. The paired Monte Carlo 95% interval excluded zero in **46/48** configurations. The direction of improvement is consistent, but the HAC false-positive rate remains materially above nominal.
+
+By distribution and sample size, raw/HAC mean rejection rates were: Gaussian n=50, 12.30% / 7.19%; Gaussian n=100, 9.03% / 6.29%; Student-t(5) n=50, 11.38% / 7.54%; Student-t(5) n=100, 9.78% / 8.08%. HAC pointwise intervals wholly above 5% were respectively 8/12, 7/12, 11/12, and 12/12. All four raw block-length intervals in every distribution/sample-size group were wholly above 5%.
+
+### All 16 unique raw-mean cells
+
+| Distribution | n | Block length | Rejections / 1,000 | Rate | 95% Wilson MC interval |
+|---|---:|---:|---:|---:|---:|
+| GAUSSIAN | 50 | 4 | 114 | 11.40% | 9.58%–13.52% |
+| GAUSSIAN | 50 | 8 | 115 | 11.50% | 9.67%–13.63% |
+| GAUSSIAN | 50 | 12 | 123 | 12.30% | 10.41%–14.48% |
+| GAUSSIAN | 50 | 16 | 140 | 14.00% | 11.99%–16.29% |
+| GAUSSIAN | 100 | 4 | 97 | 9.70% | 8.02%–11.69% |
+| GAUSSIAN | 100 | 8 | 84 | 8.40% | 6.84%–10.28% |
+| GAUSSIAN | 100 | 12 | 87 | 8.70% | 7.11%–10.61% |
+| GAUSSIAN | 100 | 16 | 93 | 9.30% | 7.65%–11.26% |
+| STUDENT_T5 | 50 | 4 | 113 | 11.30% | 9.48%–13.41% |
+| STUDENT_T5 | 50 | 8 | 105 | 10.50% | 8.75%–12.55% |
+| STUDENT_T5 | 50 | 12 | 113 | 11.30% | 9.48%–13.41% |
+| STUDENT_T5 | 50 | 16 | 124 | 12.40% | 10.50%–14.59% |
+| STUDENT_T5 | 100 | 4 | 106 | 10.60% | 8.84%–12.66% |
+| STUDENT_T5 | 100 | 8 | 94 | 9.40% | 7.74%–11.37% |
+| STUDENT_T5 | 100 | 12 | 95 | 9.50% | 7.83%–11.48% |
+| STUDENT_T5 | 100 | 16 | 96 | 9.60% | 7.93%–11.58% |
+
+### All 48 HAC-studentized cells
+
+| Distribution | n | Block length | HAC lag | Rejections / 1,000 | Rate | 95% Wilson MC interval |
+|---|---:|---:|---:|---:|---:|---:|
+| GAUSSIAN | 50 | 4 | 4 | 71 | 7.10% | 5.67%–8.86% |
+| GAUSSIAN | 50 | 4 | 8 | 58 | 5.80% | 4.51%–7.42% |
+| GAUSSIAN | 50 | 4 | 12 | 55 | 5.50% | 4.25%–7.09% |
+| GAUSSIAN | 50 | 8 | 4 | 69 | 6.90% | 5.49%–8.64% |
+| GAUSSIAN | 50 | 8 | 8 | 61 | 6.10% | 4.78%–7.76% |
+| GAUSSIAN | 50 | 8 | 12 | 59 | 5.90% | 4.60%–7.54% |
+| GAUSSIAN | 50 | 12 | 4 | 80 | 8.00% | 6.47%–9.85% |
+| GAUSSIAN | 50 | 12 | 8 | 74 | 7.40% | 5.94%–9.19% |
+| GAUSSIAN | 50 | 12 | 12 | 67 | 6.70% | 5.31%–8.42% |
+| GAUSSIAN | 50 | 16 | 4 | 101 | 10.10% | 8.38%–12.12% |
+| GAUSSIAN | 50 | 16 | 8 | 89 | 8.90% | 7.29%–10.83% |
+| GAUSSIAN | 50 | 16 | 12 | 79 | 7.90% | 6.38%–9.74% |
+| GAUSSIAN | 100 | 4 | 4 | 68 | 6.80% | 5.40%–8.53% |
+| GAUSSIAN | 100 | 4 | 8 | 56 | 5.60% | 4.34%–7.20% |
+| GAUSSIAN | 100 | 4 | 12 | 56 | 5.60% | 4.34%–7.20% |
+| GAUSSIAN | 100 | 8 | 4 | 66 | 6.60% | 5.22%–8.31% |
+| GAUSSIAN | 100 | 8 | 8 | 61 | 6.10% | 4.78%–7.76% |
+| GAUSSIAN | 100 | 8 | 12 | 56 | 5.60% | 4.34%–7.20% |
+| GAUSSIAN | 100 | 12 | 4 | 66 | 6.60% | 5.22%–8.31% |
+| GAUSSIAN | 100 | 12 | 8 | 64 | 6.40% | 5.04%–8.09% |
+| GAUSSIAN | 100 | 12 | 12 | 58 | 5.80% | 4.51%–7.42% |
+| GAUSSIAN | 100 | 16 | 4 | 72 | 7.20% | 5.76%–8.97% |
+| GAUSSIAN | 100 | 16 | 8 | 68 | 6.80% | 5.40%–8.53% |
+| GAUSSIAN | 100 | 16 | 12 | 64 | 6.40% | 5.04%–8.09% |
+| STUDENT_T5 | 50 | 4 | 4 | 78 | 7.80% | 6.29%–9.63% |
+| STUDENT_T5 | 50 | 4 | 8 | 64 | 6.40% | 5.04%–8.09% |
+| STUDENT_T5 | 50 | 4 | 12 | 62 | 6.20% | 4.87%–7.87% |
+| STUDENT_T5 | 50 | 8 | 4 | 76 | 7.60% | 6.11%–9.41% |
+| STUDENT_T5 | 50 | 8 | 8 | 66 | 6.60% | 5.22%–8.31% |
+| STUDENT_T5 | 50 | 8 | 12 | 66 | 6.60% | 5.22%–8.31% |
+| STUDENT_T5 | 50 | 12 | 4 | 85 | 8.50% | 6.93%–10.39% |
+| STUDENT_T5 | 50 | 12 | 8 | 75 | 7.50% | 6.03%–9.30% |
+| STUDENT_T5 | 50 | 12 | 12 | 72 | 7.20% | 5.76%–8.97% |
+| STUDENT_T5 | 50 | 16 | 4 | 94 | 9.40% | 7.74%–11.37% |
+| STUDENT_T5 | 50 | 16 | 8 | 86 | 8.60% | 7.02%–10.50% |
+| STUDENT_T5 | 50 | 16 | 12 | 81 | 8.10% | 6.56%–9.96% |
+| STUDENT_T5 | 100 | 4 | 4 | 81 | 8.10% | 6.56%–9.96% |
+| STUDENT_T5 | 100 | 4 | 8 | 74 | 7.40% | 5.94%–9.19% |
+| STUDENT_T5 | 100 | 4 | 12 | 76 | 7.60% | 6.11%–9.41% |
+| STUDENT_T5 | 100 | 8 | 4 | 81 | 8.10% | 6.56%–9.96% |
+| STUDENT_T5 | 100 | 8 | 8 | 77 | 7.70% | 6.20%–9.52% |
+| STUDENT_T5 | 100 | 8 | 12 | 74 | 7.40% | 5.94%–9.19% |
+| STUDENT_T5 | 100 | 12 | 4 | 94 | 9.40% | 7.74%–11.37% |
+| STUDENT_T5 | 100 | 12 | 8 | 81 | 8.10% | 6.56%–9.96% |
+| STUDENT_T5 | 100 | 12 | 12 | 76 | 7.60% | 6.11%–9.41% |
+| STUDENT_T5 | 100 | 16 | 4 | 94 | 9.40% | 7.74%–11.37% |
+| STUDENT_T5 | 100 | 16 | 8 | 83 | 8.30% | 6.75%–10.17% |
+| STUDENT_T5 | 100 | 16 | 12 | 78 | 7.80% | 6.29%–9.63% |
+
+An optimized-source repeat, run [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845), remains in progress on commit `87c83852b8e88a80bde12f2da0eb26d3e6b5fdbd`. It uses the same seed and predeclared workload to check that PR #67's bootstrap-draw reuse preserves exact deterministic results. Do not cancel it.
 
 ## Predeclared 48-configuration block/HAC sensitivity
 
@@ -158,9 +257,9 @@ The post-merge M2 CI completed successfully. The new high-precision run is track
 
 ## Required next steps
 
-1. Retrieve and analyse the still-running 1,000 × 1,999 raw/HAC confirmation artifact across all 48 configurations in run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288); do not cancel it. The optimized-source repeat [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845) remains queued and must be retained for reproducibility comparison.
-2. Keep the v1 studentized log-return candidate failed and isolated. If developing a successor, use a distinct development simulation set, predeclare its method and grid, and only then launch a new independent confirmation with a fresh seed.
-3. Retain the existing percentile gate, raw/HAC p-values, and candidate v1 as diagnostic-only; do not alter production qualification or execution.
+1. Complete the optimized-source repeat [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845) and compare every result row with run 46711177288. Exact equality is expected because only redundant deterministic bootstrap generation was removed.
+2. Keep candidate v1 failed and isolated. Review the separately predeclared dependent-wild/Mammen candidate development screen in PR #73 only after its CI passes; launch its fresh-seed confirmation only if the development screen warrants it.
+3. Retain the existing percentile gate, raw/HAC p-values, and all candidate methods as diagnostic-only; do not alter production qualification or execution.
 4. Continue M2 market-data evidence work: held-out timestamp boundaries, per-symbol sample counts, regime-stratified outcomes, broker-specific spread/commission/slippage captures, multiple-testing control, and walk-forward robustness. Actual local MT5/Deriv DEMO data is still required for empirical conclusions.
 
 **Safety boundary:** These experiments do not modify production p-values, qualification thresholds, strategy parameters, risk limits, or execution permissions. Research qualification is not authorization to trade.
