@@ -129,7 +129,7 @@ def test_candidate_gate_is_reproducible_and_diagnostic_only() -> None:
 
     assert first == second
     assert first["observation_count"] == 100
-    assert first["alpha_one_sided"] if "alpha_one_sided" in first else CANDIDATE_ALPHA == 0.025
+    assert first["alpha_one_sided"] == CANDIDATE_ALPHA == 0.025
     assert first["candidate_method"] == "DEPENDENT_WILD_BOOTSTRAP_HAC_T_ON_MEAN_LOG_RETURN"
     assert first["production_gate_changed"] is False
     assert first["execution_authorized"] is False
