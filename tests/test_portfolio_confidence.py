@@ -493,7 +493,7 @@ def test_portfolio_confidence_gate_can_skip_non_gate_sensitivity_work() -> None:
     assert fast["block_length_sensitivity"]["lower_interval_sign_consistent"] is None
 
 
-def test_centered_production_bootstrap_compares_null_mean_with_zero() -> None:
+def test_centered_production_bootstrap_compares_null_mean_with_observed_mean() -> None:
     from kvr_rapid_fire.portfolio_significance import _bootstrap_null_p_value
 
     observed_mean, p_value, block_length = _bootstrap_null_p_value(
@@ -504,6 +504,6 @@ def test_centered_production_bootstrap_compares_null_mean_with_zero() -> None:
     )
     assert observed_mean == pytest.approx(0.6)
     assert block_length == 1
-    # The centered null distribution is compared with zero, not the observed
-    # positive sample mean. The incorrect comparison produces a tiny p-value.
-    assert p_value > 0.5
+    # The null bootstrap distribution is compared against the observed
+    # statistic, as required for a one-sided test of a positive mean.
+    assert p_value < 0.01
