@@ -3,10 +3,10 @@ from __future__ import annotations
 import argparse
 import csv
 import json
-from math import ceil, sqrt
 import platform
 import sys
 from datetime import UTC, datetime
+from math import ceil, sqrt
 from pathlib import Path
 from typing import Any
 
