@@ -22,6 +22,8 @@ def test_confirmation_configuration_freezes_development_critical_values() -> Non
     }
     assert config["confirmation_seed"] == 3030303
     assert config["confirmation_simulations_per_scenario"] == 5000
+    assert config["one_sided_alpha"] == 0.025
+    assert "Bonferroni-adjusted" in config["confirmation_familywise_interval"]
 
 
 def test_confirmation_configuration_contains_the_full_predeclared_grid() -> None:
