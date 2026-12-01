@@ -192,6 +192,24 @@ simulation/bootstrap counts and parameter grid, and download the generated
 JSON/CSV artifact. Large sensitivity grids multiply runtime quickly; keep
 confirmatory runs predeclared and record the workflow run ID with the report.
 
+
+### Predeclared autocorrelation sensitivity run
+
+A separate GitHub Actions workflow, **KVR Predeclared Block and HAC Sensitivity**,
+runs a fixed sensitivity grid after changes to the calibration runner or
+implementation reach `main`. It tests AR(1) nulls with rho=0.5 for Gaussian and
+standardized Student-t(5) innovations, sample sizes 50 and 100, circular block
+lengths 2, 4, and 8, and Newey-West HAC bandwidths 0, 2, 4, and 8. The run uses
+250 null simulations and 399 bootstrap resamples per configuration with fixed
+seed 271828. This produces 48 paired configurations (96 method-rate rows).
+
+The grid is declared in advance and is not a search for the lowest false-positive
+rate. Monte Carlo intervals will be wider than the 1,000-simulation baseline;
+use this run to identify sensitivity patterns and select no setting. Any
+candidate methodological change requires a separate, higher-precision,
+predeclared confirmation experiment. The workflow uploads JSON, scenario CSV,
+and paired-comparison CSV artifacts for 30 days.
+
 This experiment does not use market
 data, alter production p-values, qualify a strategy, or authorize execution.
 
