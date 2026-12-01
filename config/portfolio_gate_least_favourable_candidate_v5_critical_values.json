@@ -1,0 +1,31 @@
+{
+  "candidate_method": "LEAST_FAVOURABLE_FINITE_SAMPLE_HAC_T_ON_MEAN_LOG_RETURN",
+  "source_development_commit": "a37ba88699086553b4d73e72652e1cc567fa5b09",
+  "source_development_run_id": 46737808296,
+  "source_artifact_id": 15536338460,
+  "source_json_sha256": "23e51f33bfab4629bcb071129242cac522d8729be920e3c9edbdddda2e6f9ebf",
+  "calibration_seed": 1010101,
+  "calibration_simulations_per_scenario": 3000,
+  "screen_seed": 2020202,
+  "screen_simulations_per_scenario": 2000,
+  "confirmation_seed": 3030303,
+  "confirmation_simulations_per_scenario": 5000,
+  "distributions": ["GAUSSIAN", "STUDENT_T5", "STUDENT_T3"],
+  "processes": [
+    "IID",
+    "AR1_RHO_05",
+    "AR1_RHO_075",
+    "GARCH11",
+    "AR1_RHO_05_GARCH11",
+    "AR1_RHO_075_GARCH11"
+  ],
+  "sample_sizes": [100, 250, 500],
+  "critical_values": {
+    "100": 3.7748544542915323,
+    "250": 3.372077837920979,
+    "500": 3.1692089484085564
+  },
+  "one_sided_alpha": 0.025,
+  "confirmation_familywise_interval": "Bonferroni-adjusted two-sided Wilson intervals across all 54 cells",
+  "confirmation_screen": "Fail if any simultaneous Wilson lower endpoint exceeds 0.025 or any observed false-qualification rate exceeds 0.05."
+}
