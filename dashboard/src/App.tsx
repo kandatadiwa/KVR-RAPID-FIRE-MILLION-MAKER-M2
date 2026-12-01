@@ -255,6 +255,8 @@ export default function App() {
   const [featureHorizon, setFeatureHorizon] = useState("5");
   const [featureLoading, setFeatureLoading] = useState(false);
   const [featureMessage, setFeatureMessage] = useState("");
+  const [marketDataLoading, setMarketDataLoading] = useState(false);
+  const [marketDataMessage, setMarketDataMessage] = useState("");
   const [modelLoading, setModelLoading] = useState(false);
   const [modelMessage, setModelMessage] = useState("");
   const [modelReport, setModelReport] = useState<PredictiveReport | null>(null);
@@ -366,6 +368,70 @@ export default function App() {
       setFeatureMessage(error instanceof Error ? error.message : "Feature export failed");
     } finally {
       setFeatureLoading(false);
+    }
+  };
+
+  const exportRawMarketData = async () => {
+    const symbol = researchSymbol || data.ranked[0]?.symbol;
+    if (!symbol) return;
+    setMarketDataLoading(true);
+    setMarketDataMessage("Auditing and exporting closed DEMO M1 OHLC history…");
+    try {
+      const params = new URLSearchParams({ bars_count: "50000" });
+      const response = await fetch(
+        `/api/research/market-data/${encodeURIComponent(symbol)}?${params.toString()}`,
+        { method: "POST" }
+      );
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Market-data export failed (${response.status})`);
+      if (!Array.isArray(body.bars) || !body.bars.length) {
+        throw new Error("The broker returned no closed M1 bars for this instrument.");
+      }
+      const columns = ["time", "open", "high", "low", "close", "tick_volume", "spread", "real_volume"];
+      const escapeCsv = (value: unknown) => {
+        const text = String(value ?? "");
+        return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+      };
+      const metadata = [
+        `# symbol=${body.symbol}`,
+        `# timeframe=${body.timeframe}`,
+        `# account_mode=${body.account_mode}`,
+        `# execution_mode=${body.execution_mode}`,
+        `# server=${body.server ?? "unknown"}`,
+        `# company=${body.company ?? "unknown"}`,
+        `# currency=${body.currency ?? "unknown"}`,
+        `# generated_at=${body.generated_at}`,
+        `# requested_bars=${body.requested_bars}`,
+        `# received_bars=${body.received_bars}`,
+        `# history_window=${JSON.stringify(body.history_window)}`,
+        `# history_quality=${JSON.stringify(body.history_quality)}`,
+        `# symbol_contract=${JSON.stringify(body.symbol_contract)}`,
+        "# commission_assumption=NOT_CAPTURED",
+        "# slippage_assumption=NOT_CAPTURED",
+        "# spread_field=broker-reported points per M1 bar; not tick-by-tick executable spread"
+      ];
+      const csv = [
+        ...metadata,
+        columns.join(","),
+        ...body.bars.map((bar: Record<string, unknown>) =>
+          columns.map(column => escapeCsv(bar[column])).join(",")
+        )
+      ].join("\n");
+      const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `KVR_M2_DEMO_M1_${symbol}_${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setMarketDataMessage(
+        `Exported ${body.received_bars} closed M1 bars for ${symbol}; ${body.history_quality.gap_count} elapsed-time gaps and ${body.history_quality.invalid_ohlc_count} invalid OHLC rows. Commission and slippage still require explicit assumptions.`
+      );
+    } catch (error) {
+      setMarketDataMessage(error instanceof Error ? error.message : "Market-data export failed");
+    } finally {
+      setMarketDataLoading(false);
     }
   };
 
@@ -663,12 +729,16 @@ export default function App() {
         <button className="secondary" onClick={() => void exportFeatureDataset()} disabled={!connected || !data.ranked.length || featureLoading}>
           {featureLoading ? "Building dataset…" : "Export causal feature dataset"}
         </button>
+        <button className="secondary" onClick={() => void exportRawMarketData()} disabled={!connected || !data.ranked.length || marketDataLoading}>
+          {marketDataLoading ? "Exporting M1 history…" : "Export raw DEMO M1 history"}
+        </button>
         <button onClick={() => void runPredictiveModel()} disabled={!connected || !data.ranked.length || modelLoading}>
           {modelLoading ? "Training / validating…" : "Train predictive baseline"}
         </button>
       </div>
       <p className="muted">Default model: EMA 9/21/50, five-bar holding period, 5,000-bar request (terminal history may return fewer). Only the final 30% is evaluated; earlier candles warm the indicators.</p>
       {featureMessage && <div className="notice">{featureMessage}</div>}
+      {marketDataMessage && <div className="notice">{marketDataMessage}</div>}
       {modelMessage && <div className="notice">{modelMessage}</div>}
       {modelReport && <div className="research-results">
         <div className="research-heading">
