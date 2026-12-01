@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import importlib.util
 import math
+from pathlib import Path
+from statistics import NormalDist
 
 import pytest
 
@@ -11,6 +14,29 @@ from kvr_rapid_fire.portfolio_confidence_self_normalized_candidate import (
     summarize_self_normalized_log_return_gate,
 )
 
+
+
+_RUNNER_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "run_portfolio_gate_self_normalized_candidate_calibration.py"
+)
+_RUNNER_SPEC = importlib.util.spec_from_file_location(
+    "run_portfolio_gate_self_normalized_candidate_calibration", _RUNNER_PATH
+)
+if _RUNNER_SPEC is None or _RUNNER_SPEC.loader is None:
+    raise RuntimeError("Could not load the self-normalized calibration runner.")
+_RUNNER = importlib.util.module_from_spec(_RUNNER_SPEC)
+_RUNNER_SPEC.loader.exec_module(_RUNNER)
+
+
+def test_calibration_runner_uses_full_wilson_z_multiplier() -> None:
+    lower, upper = _RUNNER._wilson_interval(
+        10, 400, NormalDist().inv_cdf(0.975)
+    )
+
+    assert lower == pytest.approx(0.0136350917, abs=1e-10)
+    assert upper == pytest.approx(0.0454015879, abs=1e-10)
 
 def _folds(count: int = 5) -> list[dict[str, int]]:
     return [{"trade_count": 20} for _ in range(count)]
