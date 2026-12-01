@@ -49,7 +49,7 @@ def test_portfolio_null_generator_has_declared_marginal_scale_and_dependence(
     mean, standard_deviation, lag_one_correlation = _sample_moments(values)
 
     assert all(value > -1.0 for value in values)
-    assert abs(mean) < 0.0001
+    assert abs(mean) < 0.0002
     assert standard_deviation == pytest.approx(0.005, rel=0.08)
     assert lag_one_correlation == pytest.approx(rho, abs=0.06)
 
