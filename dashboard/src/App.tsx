@@ -62,7 +62,8 @@ type MultiAssetReport = {
 type CostInputs = { spread: string; commission: string; slippage: string };
 type FeatureRow = {
   time: number; label_end_time: number; horizon_bars: number;
-  forward_return: number; features: Record<string, number>;
+  forward_return: number; regime: string; regime_separation_atr: number;
+  features: Record<string, number>;
 };
 type FeatureDatasetReport = {
   symbol: string; dataset_count: number; rows: FeatureRow[];
@@ -339,7 +340,7 @@ export default function App() {
       const report = body as FeatureDatasetReport;
       if (!report.rows.length) throw new Error("No feature rows were produced for this history window.");
       const featureNames = Object.keys(report.rows[0].features);
-      const columns = ["time", "label_end_time", "horizon_bars", "forward_return", ...featureNames];
+      const columns = ["time", "label_end_time", "horizon_bars", "forward_return", "regime", "regime_separation_atr", ...featureNames];
       const escapeCsv = (value: string | number) => {
         const text = String(value);
         return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -348,6 +349,7 @@ export default function App() {
         columns.map(escapeCsv).join(","),
         ...report.rows.map(row => [
           row.time, row.label_end_time, row.horizon_bars, row.forward_return,
+          row.regime, row.regime_separation_atr,
           ...featureNames.map(name => row.features[name])
         ].map(escapeCsv).join(","))
       ].join("\n");
