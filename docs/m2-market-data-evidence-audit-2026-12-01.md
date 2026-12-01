@@ -65,7 +65,9 @@ The live scanner labels the latest market state using EMA9/EMA50 separation rela
 - `RANGING` at separation at most 0.25 ATR;
 - `TRANSITIONAL` otherwise.
 
-The predictive walk-forward report does not currently provide held-out trade counts, net returns, drawdowns, or false-signal rates stratified by those regimes. The thresholds are heuristic scanner labels, not statistically validated market-state boundaries. Regime coverage is therefore **not yet demonstrated**.
+The predictive walk-forward pipeline now carries the same completed-bar regime label into every causal feature row and simulated trade. For each held-out fold and pooled test window it reports sample counts and shares by regime, plus gross/net trade metrics by regime; the 1.0×, 1.5×, 2.0×, and 3.0× cost-stress outputs also retain regime-specific trade metrics. The feature CSV and dashboard expose the labels and held-out breakdown.
+
+The regime rule is `abs(EMA9 - EMA50) / ATR14`: TRENDING at or above 0.8 ATR, RANGING at or below 0.25 ATR, TRANSITIONAL otherwise. It is computed from the completed signal bar only and is not added as a model predictor or trade filter. This closes the code/reporting gap, **not** the empirical-evidence gap: no local MT5/Deriv DEMO history has yet been committed or evaluated, so actual regime coverage, net performance, drawdowns, and false-signal rates remain unknown. The thresholds remain heuristic scanner labels, not statistically validated market-state boundaries.
 
 
 ### Independent high-precision inference confirmation
