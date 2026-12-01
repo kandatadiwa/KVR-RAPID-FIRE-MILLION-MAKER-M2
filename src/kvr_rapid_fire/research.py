@@ -903,12 +903,22 @@ def build_causal_feature_dataset(
         if any(not isfinite(value) for value in features.values()):
             raise ValueError("feature calculation produced a non-finite value")
 
+        regime_separation_atr = abs(ema9[index] - ema50[index]) / atr14
+        if regime_separation_atr >= 0.8:
+            regime = "TRENDING"
+        elif regime_separation_atr <= 0.25:
+            regime = "RANGING"
+        else:
+            regime = "TRANSITIONAL"
+
         future_index = index + horizon_bars
         records.append({
             "time": timestamps[index],
             "label_end_time": timestamps[future_index],
             "horizon_bars": horizon_bars,
             "forward_return": closes[future_index] / close - 1.0,
+            "regime": regime,
+            "regime_separation_atr": regime_separation_atr,
             "features": features,
         })
 
@@ -1096,9 +1106,46 @@ def _non_overlapping_model_trades(
             "probability_up": probability,
             "gross_forward_return": gross_return,
             "net_forward_return": gross_return - cost_return,
+            "regime": str(record.get("regime", "UNKNOWN")),
         })
         next_available_time = label_end_time
     return trades
+
+
+def _regime_sample_counts(records: list[dict[str, Any]]) -> dict[str, dict[str, float | int]]:
+    counts: dict[str, int] = {}
+    for record in records:
+        regime = str(record.get("regime", "UNKNOWN"))
+        counts[regime] = counts.get(regime, 0) + 1
+    total = len(records)
+    return {
+        regime: {
+            "sample_count": count,
+            "sample_fraction": count / total if total else 0.0,
+        }
+        for regime, count in sorted(counts.items())
+    }
+
+
+def _regime_trade_metrics(trades: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for trade in trades:
+        regime = str(trade.get("regime", "UNKNOWN"))
+        grouped.setdefault(regime, []).append(trade)
+    return {
+        regime: {
+            "trade_count": len(group),
+            "gross_metrics": summarize_forward_returns([
+                {"forward_return": trade["gross_forward_return"]}
+                for trade in group
+            ]),
+            "net_metrics": summarize_forward_returns([
+                {"forward_return": trade["net_forward_return"]}
+                for trade in group
+            ]),
+        }
+        for regime, group in sorted(grouped.items())
+    }
 
 
 def evaluate_predictive_model(
