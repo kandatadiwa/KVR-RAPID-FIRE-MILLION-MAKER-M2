@@ -6,6 +6,7 @@ import pytest
 
 from kvr_rapid_fire.bootstrap_calibration import (
     _exact_mcnemar_p_value,
+    _paired_rejection_difference_interval,
     _hac_mean_standard_error,
     _studentized_block_bootstrap_p_value,
     calibrate_studentized_bootstrap_null,
@@ -139,3 +140,26 @@ def test_exact_mcnemar_p_value_handles_discordant_pairs() -> None:
     assert _exact_mcnemar_p_value(8, 2) == pytest.approx(
         2 * sum(comb(10, k) for k in range(3)) / 2**10
     )
+
+
+def test_paired_rejection_difference_interval_uses_discordant_pairs() -> None:
+    difference, standard_error, lower, upper = _paired_rejection_difference_interval(
+        20, 10, 100
+    )
+    assert difference == pytest.approx(0.1)
+    assert standard_error > 0
+    assert lower < difference < upper
+    assert -1.0 <= lower <= upper <= 1.0
+
+
+def test_paired_rejection_difference_interval_handles_no_discordance() -> None:
+    assert _paired_rejection_difference_interval(0, 0, 100) == (0.0, 0.0, 0.0, 0.0)
+
+
+def test_paired_rejection_difference_interval_validates_counts() -> None:
+    with pytest.raises(ValueError, match="simulations"):
+        _paired_rejection_difference_interval(0, 0, 1)
+    with pytest.raises(ValueError, match="discordant pairs"):
+        _paired_rejection_difference_interval(51, 50, 100)
+    with pytest.raises(ValueError, match="raw_only"):
+        _paired_rejection_difference_interval(-1, 0, 100)
