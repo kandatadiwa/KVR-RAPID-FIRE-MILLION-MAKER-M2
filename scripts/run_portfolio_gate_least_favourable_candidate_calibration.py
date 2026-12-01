@@ -31,7 +31,6 @@ from kvr_rapid_fire.portfolio_confidence_least_favourable_candidate import (
 )
 
 FAMILY_ALPHA = 0.05
-SCENARIOS_PER_SAMPLE_SIZE = len(DISTRIBUTIONS) * len(PROCESSES)
 
 
 def _wilson_interval(successes: int, trials: int, z: float) -> tuple[float, float]:
@@ -69,7 +68,7 @@ def run_development(output: Path) -> dict[str, Any]:
             CALIBRATION_SIMULATIONS,
             quantile=0.975,
             family_alpha=CALIBRATION_FAMILY_ALPHA,
-            family_size=SCENARIOS_PER_SAMPLE_SIZE,
+            family_size=len(_scenario_list()),
         )
 
     for scenario_index, (distribution, process, sample_size) in enumerate(scenarios):
