@@ -59,6 +59,10 @@ def test_calibration_comparison_is_deterministic_and_reports_both_methods() -> N
     assert first == second
     assert first["production_method_changed"] is False
     assert len(first["scenarios"]) == 8
+    assert len(first["paired_comparisons"]) == 4
+    for row in first["paired_comparisons"]:
+        assert row["both_reject"] + row["raw_only_reject"] + row["studentized_only_reject"] + row["neither_reject"] == row["simulations"]
+        assert 0.0 <= row["exact_mcnemar_p_value"] <= 1.0
     assert {row["method"] for row in first["scenarios"]} == {
         "CENTERED_RAW_MEAN",
         "HAC_STUDENTIZED",
@@ -93,6 +97,9 @@ def test_calibration_runs_block_length_and_bandwidth_sensitivity() -> None:
         }
         assert len(paired_raw_rates) == 1
     assert result["production_method_changed"] is False
+    assert len(result["paired_comparisons"]) == 4
+    for row in result["paired_comparisons"]:
+        assert row["both_reject"] + row["raw_only_reject"] + row["studentized_only_reject"] + row["neither_reject"] == row["simulations"]
     for row in result["scenarios"]:
         assert row["monte_carlo_95_ci_lower"] <= row["empirical_type_i_error"]
         assert row["empirical_type_i_error"] <= row["monte_carlo_95_ci_upper"]
