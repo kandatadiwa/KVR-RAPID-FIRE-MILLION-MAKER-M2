@@ -59,10 +59,25 @@ class FakeResearchAdapter:
                 "high": max(open_price, close) + 0.25,
                 "low": min(open_price, close) - 0.25,
                 "close": close,
+                "tick_volume": index + 1,
+                "spread": 12,
+                "real_volume": 0,
             })
 
     def account_snapshot(self):
-        return {"trade_mode": self.trade_mode}
+        return {
+            "trade_mode": self.trade_mode,
+            "server": "Deriv-Demo",
+            "company": "Deriv.com Limited",
+            "currency": "USD",
+        }
+
+    def symbol_info(self, symbol):
+        return {
+            "digits": 2, "point": 0.01, "tick_size": 0.01, "tick_value": 1.0,
+            "volume_min": 0.01, "volume_step": 0.01, "contract_size": 100.0,
+            "currency_base": "XAU", "currency_profit": "USD", "currency_margin": "USD",
+        }
 
     def market_watch_symbols(self):
         return ["XAUUSD", "EURUSD"]
@@ -309,6 +324,48 @@ def test_feature_dataset_endpoint_returns_causal_read_only_demo_rows(monkeypatch
     assert "ema9_21_spread" in first["features"]
     assert "forward_return" not in first["features"]
     assert "future close" in body["interpretation"]
+
+
+def test_market_data_export_endpoint_returns_closed_demo_bars_and_audit(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/market-data/XAUUSD",
+            params={"bars_count": 250},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["symbol"] == "XAUUSD"
+    assert body["timeframe"] == "M1"
+    assert body["account_mode"] == "DEMO"
+    assert body["execution_mode"] == "READ_ONLY"
+    assert body["server"] == "Deriv-Demo"
+    assert body["currency"] == "USD"
+    assert body["requested_bars"] == 250
+    assert body["received_bars"] == len(body["bars"]) == 250
+    assert body["history_quality"]["bar_count"] == 250
+    assert body["history_quality"]["invalid_ohlc_count"] == 0
+    assert body["symbol_contract"]["volume_min"] == 0.01
+    assert body["cost_capture"]["commission_bps_round_trip"] is None
+    assert body["cost_capture"]["slippage_bps_per_side"] is None
+    assert body["bars"][0]["spread"] == 12
+
+
+def test_market_data_export_endpoint_rejects_real_accounts_and_unknown_symbols(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter("REAL"))
+        api.update_state(connection="CONNECTED")
+        blocked = client.post("/api/research/market-data/XAUUSD")
+        assert blocked.status_code == 403
+
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter())
+        unknown = client.post("/api/research/market-data/UNKNOWN")
+        assert unknown.status_code == 404
 
 
 def test_feature_dataset_endpoint_rejects_real_accounts_and_unknown_symbols(monkeypatch):
