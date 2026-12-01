@@ -8,6 +8,7 @@ on:
       - "scripts/run_bootstrap_calibration.py"
       - "src/kvr_rapid_fire/bootstrap_calibration.py"
       - ".github/workflows/bootstrap-confirmation.yml"
+      - "README.md"
 
 permissions:
   contents: read
