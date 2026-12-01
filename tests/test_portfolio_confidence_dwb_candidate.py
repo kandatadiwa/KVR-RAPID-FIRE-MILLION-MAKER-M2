@@ -5,11 +5,11 @@ import random
 
 import pytest
 
+from kvr_rapid_fire.portfolio_confidence_candidate import generate_null_log_returns
 from kvr_rapid_fire.portfolio_confidence_dwb_candidate import (
     CANDIDATE_ALPHA,
     _dependent_mammen_multipliers,
     _hac_mean_standard_error,
-    generate_null_log_returns,
     summarize_dependent_wild_log_return_gate,
 )
 
