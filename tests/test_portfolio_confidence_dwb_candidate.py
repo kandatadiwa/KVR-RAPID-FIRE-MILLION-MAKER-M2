@@ -7,7 +7,7 @@ import pytest
 
 from kvr_rapid_fire.portfolio_confidence_dwb_candidate import (
     CANDIDATE_ALPHA,
-    _dependent_gaussian_multipliers,
+    _dependent_mammen_multipliers,
     _hac_mean_standard_error,
     generate_null_log_returns,
     summarize_dependent_wild_log_return_gate,
@@ -29,8 +29,8 @@ def _lag_correlation(values: list[float], lag: int) -> float:
     return numerator / denominator
 
 
-def test_dependent_multiplier_kernel_matches_bartlett_covariance() -> None:
-    values = _dependent_gaussian_multipliers(
+def test_dependent_mammen_kernel_matches_bartlett_covariance() -> None:
+    values = _dependent_mammen_multipliers(
         random.Random(2026), sample_size=60_000, lag_count=4
     )
 
@@ -41,7 +41,7 @@ def test_dependent_multiplier_kernel_matches_bartlett_covariance() -> None:
     assert _lag_correlation(values, 5) == pytest.approx(0.0, abs=0.025)
 
 
-def test_dependent_multiplier_conditional_variance_matches_hac_estimator() -> None:
+def test_dependent_mammen_conditional_variance_matches_hac_estimator() -> None:
     residuals = [
         math.sin(index / 4.0) + 0.3 * math.cos(index / 9.0)
         for index in range(40)
@@ -65,7 +65,7 @@ def test_dependent_multiplier_conditional_variance_matches_hac_estimator() -> No
     assert direct_variance == pytest.approx(hac_variance, rel=1e-12, abs=1e-15)
 
 
-def test_dependent_wild_multiplier_variance_is_hac_consistent() -> None:
+def test_dependent_wild_mammen_variance_is_hac_consistent() -> None:
     residuals = [
         math.sin(index / 3.0) + 0.2 * math.cos(index / 5.0)
         for index in range(30)
@@ -79,7 +79,7 @@ def test_dependent_wild_multiplier_variance_is_hac_consistent() -> None:
     rng = random.Random(99173)
     bootstrap_means = []
     for _ in range(4_000):
-        multipliers = _dependent_gaussian_multipliers(
+        multipliers = _dependent_mammen_multipliers(
             rng, sample_size=len(residuals), lag_count=lag_count
         )
         bootstrap_means.append(
