@@ -159,7 +159,7 @@ python scripts/run_bootstrap_calibration.py
 ```
 
 The automated workflow defaults to a confirmatory synthetic run with 1,000
-null simulations and 499 bootstrap replicates per simulation for sample sizes
+null simulations and 999 bootstrap replicates per simulation for sample sizes
 50 and 100, Gaussian and standardized Student-t(5) innovations, and AR(1)
 coefficients 0.0 and 0.5. The initial 100-simulation / 199-resample screening
 run is retained as an exploratory baseline; it is not confirmatory evidence.

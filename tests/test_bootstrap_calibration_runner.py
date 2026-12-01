@@ -17,6 +17,7 @@ _floats = RUNNER._floats
 _integers = RUNNER._integers
 _strings = RUNNER._strings
 _write_csv = RUNNER._write_csv
+_write_paired_csv = RUNNER._write_paired_csv
 
 
 def test_calibration_runner_parses_parameter_lists() -> None:
@@ -52,3 +53,30 @@ def test_calibration_runner_writes_flat_csv(tmp_path) -> None:
 def test_calibration_runner_rejects_empty_csv(tmp_path) -> None:
     with pytest.raises(ValueError, match="no scenario rows"):
         _write_csv(tmp_path / "empty.csv", [])
+
+
+def test_calibration_runner_writes_paired_csv(tmp_path) -> None:
+    rows = [
+        {
+            "distribution": "GAUSSIAN",
+            "simulations": 100,
+            "both_reject": 2,
+            "raw_only_reject": 8,
+            "studentized_only_reject": 3,
+            "neither_reject": 87,
+            "raw_minus_studentized_rejection_rate": 0.05,
+            "exact_mcnemar_p_value": 0.2265625,
+        }
+    ]
+    output = tmp_path / "paired.csv"
+    _write_paired_csv(output, rows)
+    with output.open(encoding="utf-8", newline="") as handle:
+        parsed = list(csv.DictReader(handle))
+    assert parsed[0]["raw_only_reject"] == "8"
+    assert parsed[0]["studentized_only_reject"] == "3"
+    assert parsed[0]["exact_mcnemar_p_value"] == "0.2265625"
+
+
+def test_calibration_runner_rejects_empty_paired_csv(tmp_path) -> None:
+    with pytest.raises(ValueError, match="no paired comparison rows"):
+        _write_paired_csv(tmp_path / "empty.csv", [])
