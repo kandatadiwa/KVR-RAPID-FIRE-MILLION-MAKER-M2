@@ -63,6 +63,28 @@ Across the eight cells, mean rejection frequency was 8.36% for the raw-mean meth
 
 The higher-precision 1,000 × 1,999, 48-configuration confirmation remains a separate experiment. Run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288) was still running at this audit update. An optimized-source repeat, run [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845), is queued behind it; do not cancel either run.
 
+## Predeclared 48-configuration block/HAC sensitivity
+
+Run [46718718933](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718933), artifact **15525327336**, completed on source commit `87c83852b8e88a80bde12f2da0eb26d3e6b5fdbd`. It used seed 424244, 250 null simulations and 399 bootstrap replicates per cell. The predeclared grid was Gaussian and standardized Student-t(5), n=50/100, AR(1) rho=0.5, block lengths 2/4/8, and HAC lags 0/2/4/8: 48 paired configurations, each reporting raw-mean and HAC-studentized results. It is a lower-precision sensitivity screen; its intervals are pointwise 95% Wilson intervals, not simultaneous intervals.
+
+| Method | Mean rejection rate across 48 configurations | Range | 95% intervals containing 5% | Intervals wholly above 5% |
+|---|---:|---:|---:|---:|
+| Centered raw mean | 12.60% | 7.6%–19.2% | 4 / 48 | 44 / 48 |
+| HAC studentized | 9.75% | 4.8%–19.2% | 10 / 48 | 38 / 48 |
+
+By distribution and sample size:
+
+| Null | n | Raw mean rate | Raw intervals containing / above 5% | HAC rate | HAC intervals containing / above 5% |
+|---|---:|---:|---:|---:|---:|
+| Gaussian AR(1), rho=0.5 | 50 | 12.13% | 0 / 12 / 12 | 9.53% | 1 / 12 / 11 |
+| Gaussian AR(1), rho=0.5 | 100 | 9.47% | 4 / 12 / 8 | 6.77% | 9 / 12 / 3 |
+| Student-t(5) AR(1), rho=0.5 | 50 | 13.33% | 0 / 12 / 12 | 10.50% | 0 / 12 / 12 |
+| Student-t(5) AR(1), rho=0.5 | 100 | 15.47% | 0 / 12 / 12 | 12.20% | 0 / 12 / 12 |
+
+Across paired cells, raw rejection exceeded HAC in 45/48, tied in one, and was lower in two; mean paired difference was 2.85 percentage points. The paired Monte Carlo difference interval excluded zero in 31/48 cells. HAC bandwidths 4/8 generally reduced rejection relative to lag 0/2, but the heavy-tailed AR(1) cells remained severely inflated. This is not evidence for choosing a favourable lag or block length: no configuration may be selected from this sensitivity grid for production use.
+
+The result independently reinforces the earlier conclusion: HAC studentization can reduce raw-mean over-rejection, but it does not establish 5% calibration across the predeclared dependence/heavy-tail grid. The separate 1,000 × 1,999 confirmation remains the decisive pending experiment.
+
 ## Portfolio compounded-return confidence gate
 
 Run [46708735212](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46708735212) tested the current portfolio confidence gate with 2,000 null simulations and 1,999 bootstrap replicates per scenario at n=100. The zero-mean synthetic return process used volatility 0.5% per event; AR(1) cases used rho=0.5.
