@@ -309,7 +309,7 @@ def calibrate_studentized_bootstrap_null(
                                     rng=bootstrap_rng,
                                 )
                                 sample_mean = sum(sample) / sample_size
-                                if sample_mean >= 0.0:
+                                if sample_mean >= observed_mean:
                                     raw_exceedances += 1
                                 sample_se = _hac_mean_standard_error(
                                     sample, lag_count=hac_lag_count
