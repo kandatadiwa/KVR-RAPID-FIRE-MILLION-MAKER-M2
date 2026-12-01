@@ -314,12 +314,7 @@ async def research_market_data_export(
             )
         history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
         history_quality = await asyncio.to_thread(audit_ohlc_history, history)
-        info_reader = getattr(adapter, "symbol_info", None)
-        symbol_info = (
-            await asyncio.to_thread(info_reader, symbol)
-            if callable(info_reader)
-            else None
-        )
+        symbol_info = await asyncio.to_thread(adapter.symbol_info, symbol)
         timestamps = [int(row["time"]) for row in history if "time" in row]
         return {
             "symbol": symbol,
