@@ -22,6 +22,10 @@ type BacktestTrade = {
   entry_price: number; exit_price: number; gross_forward_return: number;
   net_forward_return: number;
 };
+type RegimeSampleCount = { sample_count: number; sample_fraction: number };
+type RegimeTradeMetrics = {
+  trade_count: number; gross_metrics: BacktestMetric; net_metrics: BacktestMetric;
+};
 type BacktestReport = {
   symbol: string; test_start_time: number; trade_count: number;
   gross_metrics: BacktestMetric | null; net_metrics: BacktestMetric | null;
@@ -58,7 +62,8 @@ type MultiAssetReport = {
 type CostInputs = { spread: string; commission: string; slippage: string };
 type FeatureRow = {
   time: number; label_end_time: number; horizon_bars: number;
-  forward_return: number; features: Record<string, number>;
+  forward_return: number; regime: string; regime_separation_atr: number;
+  features: Record<string, number>;
 };
 type FeatureDatasetReport = {
   symbol: string; dataset_count: number; rows: FeatureRow[];
@@ -196,16 +201,25 @@ type PredictiveWalkForwardBatchReport = {
       status: string; fold_count: number; evaluated_fold_count: number;
       qualified_fold_count: number; positive_net_fold_fraction: number | null;
       total_test_trades: number; pooled_net_test_metrics: BacktestMetric | null;
+      regime_definition: {
+        method: string; trending_minimum_atr: number; ranging_maximum_atr: number;
+        transitional: string; timing: string;
+      };
+      heldout_regime_sample_counts: Record<string, RegimeSampleCount>;
+      heldout_regime_trade_metrics: Record<string, RegimeTradeMetrics>;
       folds: Array<{
-        fold: number; status: string; test_trade_count: number;
+        fold: number; status: string; test_count: number; test_trade_count: number;
         selected_confidence_threshold: number | null;
         test_net_metrics: BacktestMetric | null;
+        test_regime_sample_counts: Record<string, RegimeSampleCount>;
+        test_regime_trade_metrics: Record<string, RegimeTradeMetrics>;
       }>;
       cost_stress: Array<{
         cost_multiplier: number; effective_total_round_trip_bps: number;
         total_test_trades: number; qualified_fold_count: number;
         positive_net_fold_fraction: number | null;
         pooled_net_test_metrics: BacktestMetric | null;
+        regime_trade_metrics: Record<string, RegimeTradeMetrics>;
         survives_positive_net_mean: boolean;
       }>;
       interpretation: string;
@@ -326,7 +340,7 @@ export default function App() {
       const report = body as FeatureDatasetReport;
       if (!report.rows.length) throw new Error("No feature rows were produced for this history window.");
       const featureNames = Object.keys(report.rows[0].features);
-      const columns = ["time", "label_end_time", "horizon_bars", "forward_return", ...featureNames];
+      const columns = ["time", "label_end_time", "horizon_bars", "forward_return", "regime", "regime_separation_atr", ...featureNames];
       const escapeCsv = (value: string | number) => {
         const text = String(value);
         return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
@@ -335,6 +349,7 @@ export default function App() {
         columns.map(escapeCsv).join(","),
         ...report.rows.map(row => [
           row.time, row.label_end_time, row.horizon_bars, row.forward_return,
+          row.regime, row.regime_separation_atr,
           ...featureNames.map(name => row.features[name])
         ].map(escapeCsv).join(","))
       ].join("\n");
@@ -767,6 +782,26 @@ export default function App() {
               <tbody>{item.report!.cost_stress.map(scenario => <tr key={scenario.cost_multiplier}><td>{scenario.cost_multiplier.toFixed(1)}×</td><td>{scenario.effective_total_round_trip_bps.toFixed(2)}</td><td>{scenario.total_test_trades}</td><td>{scenario.qualified_fold_count}</td><td>{scenario.positive_net_fold_fraction == null ? "—" : formatPercent(scenario.positive_net_fold_fraction)}</td><td>{scenario.pooled_net_test_metrics ? formatPercent(scenario.pooled_net_test_metrics.mean_forward_return) : "—"}</td><td>{scenario.pooled_net_test_metrics ? formatPercent(scenario.pooled_net_test_metrics.compounded_return) : "—"}</td><td>{scenario.pooled_net_test_metrics == null ? "—" : scenario.survives_positive_net_mean ? "Yes" : "No"}</td></tr>)}</tbody>
             </table></div>
           </div>)}
+          {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <section className="research-results" key={item.symbol + "-regimes"}>
+            <h4>{item.symbol} · Held-out regime coverage and outcomes</h4>
+            <p className="research-disclaimer">
+              {item.report!.regime_definition.method.replace(/_/g, " ")}; TRENDING ≥ {item.report!.regime_definition.trending_minimum_atr.toFixed(2)} ATR,
+              RANGING ≤ {item.report!.regime_definition.ranging_maximum_atr.toFixed(2)} ATR, TRANSITIONAL otherwise.
+              Labels are calculated from each completed signal bar.
+            </p>
+            <div className="table-wrap"><table><thead><tr>
+              <th>Regime</th><th>Held-out M1 samples</th><th>Sample share</th><th>Trades</th><th>Net mean</th><th>Net compounded</th><th>Win rate</th>
+            </tr></thead><tbody>{Object.entries(item.report!.heldout_regime_sample_counts).map(([regime, coverage]) => {
+              const metrics = item.report!.heldout_regime_trade_metrics[regime];
+              return <tr key={regime}>
+                <td>{regime}</td><td>{coverage.sample_count}</td><td>{formatPercent(coverage.sample_fraction)}</td>
+                <td>{metrics?.trade_count ?? 0}</td>
+                <td>{metrics?.net_metrics ? formatPercent(metrics.net_metrics.mean_forward_return) : "—"}</td>
+                <td>{metrics?.net_metrics ? formatPercent(metrics.net_metrics.compounded_return) : "—"}</td>
+                <td>{metrics?.net_metrics ? formatPercent(metrics.net_metrics.win_rate) : "—"}</td>
+              </tr>;
+            })}</tbody></table></div>
+          </section>)}
           {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <div key={item.symbol + "-folds"}>
             <h4>{item.symbol} · Fold diagnostics</h4>
             <div className="table-wrap"><table><thead><tr><th>Fold</th><th>Status</th><th>Selected threshold</th><th>Test trades</th><th>Net mean</th><th>Net drawdown</th></tr></thead>

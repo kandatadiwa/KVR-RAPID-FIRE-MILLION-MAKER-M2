@@ -903,12 +903,22 @@ def build_causal_feature_dataset(
         if any(not isfinite(value) for value in features.values()):
             raise ValueError("feature calculation produced a non-finite value")
 
+        regime_separation_atr = abs(ema9[index] - ema50[index]) / atr14
+        if regime_separation_atr >= 0.8:
+            regime = "TRENDING"
+        elif regime_separation_atr <= 0.25:
+            regime = "RANGING"
+        else:
+            regime = "TRANSITIONAL"
+
         future_index = index + horizon_bars
         records.append({
             "time": timestamps[index],
             "label_end_time": timestamps[future_index],
             "horizon_bars": horizon_bars,
             "forward_return": closes[future_index] / close - 1.0,
+            "regime": regime,
+            "regime_separation_atr": regime_separation_atr,
             "features": features,
         })
 
@@ -1096,9 +1106,46 @@ def _non_overlapping_model_trades(
             "probability_up": probability,
             "gross_forward_return": gross_return,
             "net_forward_return": gross_return - cost_return,
+            "regime": str(record.get("regime", "UNKNOWN")),
         })
         next_available_time = label_end_time
     return trades
+
+
+def _regime_sample_counts(records: list[dict[str, Any]]) -> dict[str, dict[str, float | int]]:
+    counts: dict[str, int] = {}
+    for record in records:
+        regime = str(record.get("regime", "UNKNOWN"))
+        counts[regime] = counts.get(regime, 0) + 1
+    total = len(records)
+    return {
+        regime: {
+            "sample_count": count,
+            "sample_fraction": count / total if total else 0.0,
+        }
+        for regime, count in sorted(counts.items())
+    }
+
+
+def _regime_trade_metrics(trades: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    grouped: dict[str, list[dict[str, Any]]] = {}
+    for trade in trades:
+        regime = str(trade.get("regime", "UNKNOWN"))
+        grouped.setdefault(regime, []).append(trade)
+    return {
+        regime: {
+            "trade_count": len(group),
+            "gross_metrics": summarize_forward_returns([
+                {"forward_return": trade["gross_forward_return"]}
+                for trade in group
+            ]),
+            "net_metrics": summarize_forward_returns([
+                {"forward_return": trade["net_forward_return"]}
+                for trade in group
+            ]),
+        }
+        for regime, group in sorted(grouped.items())
+    }
 
 
 def evaluate_predictive_model(
@@ -1416,6 +1463,7 @@ def evaluate_predictive_walk_forward(
 
     thresholds = (0.52, 0.55, 0.58, 0.60, 0.62, 0.65, 0.70)
     folds: list[dict[str, Any]] = []
+    heldout_test_records: list[dict[str, Any]] = []
     stress_multipliers = (1.0, 1.5, 2.0, 3.0)
     stress_pooled_trades: dict[float, list[dict[str, Any]]] = {
         multiplier: [] for multiplier in stress_multipliers
@@ -1472,6 +1520,7 @@ def evaluate_predictive_walk_forward(
             if next_test_start_time is None
             or int(row["label_end_time"]) < next_test_start_time
         ]
+        heldout_test_records.extend(test_records)
         fold_result: dict[str, Any] = {
             "fold": index + 1,
             "train_count": len(train),
@@ -1494,6 +1543,8 @@ def evaluate_predictive_walk_forward(
             "test_gross_metrics": None,
             "test_net_metrics": None,
             "test_classification": None,
+            "test_regime_sample_counts": _regime_sample_counts(test_records),
+            "test_regime_trade_metrics": {},
             "cost_stress": [],
             "status": "INSUFFICIENT_VALIDATION_TRADES",
         }
@@ -1538,6 +1589,7 @@ def evaluate_predictive_walk_forward(
                     "fold": index + 1,
                     "trade_count": len(scenario_trades),
                     "net_metrics": scenario_net_metrics,
+                    "regime_trade_metrics": _regime_trade_metrics(scenario_trades),
                 })
                 fold_cost_stress.append({
                     "cost_multiplier": multiplier,
@@ -1574,6 +1626,7 @@ def evaluate_predictive_walk_forward(
                     "net_metrics": None,
                 })
         fold_result["test_trades"] = base_test_trades
+        fold_result["test_regime_trade_metrics"] = _regime_trade_metrics(base_test_trades)
         fold_result["test_window_end_time"] = (
             next_test_start_time - 1
             if next_test_start_time is not None
@@ -1625,6 +1678,7 @@ def evaluate_predictive_walk_forward(
                 if qualified_scenario_folds else None
             ),
             "pooled_net_test_metrics": scenario_metrics,
+            "regime_trade_metrics": _regime_trade_metrics(scenario_trades),
             "survives_positive_net_mean": (
                 scenario_metrics["mean_forward_return"] > 0
                 if (
@@ -1657,6 +1711,15 @@ def evaluate_predictive_walk_forward(
         ),
         "total_test_trades": len(pooled_test_trades),
         "pooled_net_test_metrics": pooled_net_metrics,
+        "regime_definition": {
+            "method": "ABS_EMA9_EMA50_SEPARATION_DIVIDED_BY_ATR14",
+            "trending_minimum_atr": 0.8,
+            "ranging_maximum_atr": 0.25,
+            "transitional": "separation strictly between 0.25 and 0.8 ATR",
+            "timing": "computed from the completed signal bar only",
+        },
+        "heldout_regime_sample_counts": _regime_sample_counts(heldout_test_records),
+        "heldout_regime_trade_metrics": _regime_trade_metrics(pooled_test_trades),
         "cost_stress_method": "FIXED_VALIDATION_SELECTED_THRESHOLD_WITH_INCREASED_TEST_COSTS",
         "cost_stress": cost_stress_report,
         "embargo_bars": embargo_bars,

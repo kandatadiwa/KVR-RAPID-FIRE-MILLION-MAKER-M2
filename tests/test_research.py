@@ -453,6 +453,13 @@ def test_causal_feature_dataset_uses_only_past_and_current_bars():
     assert records[0]["time"] == bars[49]["time"]
     assert records[0]["label_end_time"] == bars[54]["time"]
     assert records[0]["horizon_bars"] == 5
+    separation = records[0]["regime_separation_atr"]
+    assert separation >= 0
+    assert records[0]["regime"] == (
+        "TRENDING" if separation >= 0.8
+        else "RANGING" if separation <= 0.25
+        else "TRANSITIONAL"
+    )
     assert records[0]["forward_return"] == pytest.approx(
         bars[54]["close"] / bars[49]["close"] - 1.0
     )
@@ -474,6 +481,8 @@ def test_causal_feature_dataset_uses_only_past_and_current_bars():
         changed_future, horizon_bars=5, min_history_bars=50
     )
     assert changed_records[0]["features"] == records[0]["features"]
+    assert changed_records[0]["regime"] == records[0]["regime"]
+    assert changed_records[0]["regime_separation_atr"] == pytest.approx(separation)
     assert changed_records[0]["forward_return"] != records[0]["forward_return"]
 
 
@@ -502,6 +511,7 @@ def test_causal_feature_dataset_rejects_bad_horizon_and_non_finite_prices():
 
 def make_model_records(count=1000):
     records = []
+    regimes = ("TRENDING", "RANGING", "TRANSITIONAL")
     for index in range(count):
         direction = 1.0 if index % 10 < 5 else -1.0
         noise = ((index * 17) % 11 - 5) * 0.0002
@@ -510,6 +520,7 @@ def make_model_records(count=1000):
             "label_end_time": (index + 6) * 60,
             "horizon_bars": 5,
             "forward_return": direction * 0.004 + noise,
+            "regime": regimes[index % len(regimes)],
             "features": {
                 "momentum": direction,
                 "volatility": (index % 7) / 10.0,
@@ -642,6 +653,15 @@ def test_predictive_walk_forward_uses_expanding_training_and_disjoint_test_folds
     assert report["test_folds_non_overlapping"] is True
     assert report["pooled_net_test_metrics"] is not None
     assert report["total_test_trades"] >= 15
+    assert report["regime_definition"]["method"] == "ABS_EMA9_EMA50_SEPARATION_DIVIDED_BY_ATR14"
+    regime_coverage = report["heldout_regime_sample_counts"]
+    assert set(regime_coverage) == {"TRENDING", "RANGING", "TRANSITIONAL"}
+    assert sum(row["sample_count"] for row in regime_coverage.values()) == sum(
+        fold["test_count"] for fold in report["folds"]
+    )
+    regime_trades = report["heldout_regime_trade_metrics"]
+    assert sum(row["trade_count"] for row in regime_trades.values()) == report["total_test_trades"]
+    assert all(row["net_metrics"] is not None for row in regime_trades.values())
     scenarios = report["cost_stress"]
     assert [row["cost_multiplier"] for row in scenarios] == [1.0, 1.5, 2.0, 3.0]
     assert scenarios[0]["pooled_net_test_metrics"]["mean_forward_return"] == pytest.approx(
@@ -653,11 +673,19 @@ def test_predictive_walk_forward_uses_expanding_training_and_disjoint_test_folds
         for index in range(len(scenarios) - 1)
     )
     assert len({row["total_test_trades"] for row in scenarios}) == 1
+    for scenario in scenarios:
+        assert sum(
+            row["trade_count"] for row in scenario["regime_trade_metrics"].values()
+        ) == scenario["total_test_trades"]
     for previous, current in zip(report["folds"], report["folds"][1:], strict=False):
         assert previous["train_count"] < current["train_count"]
         assert previous["test_end_time"] < current["test_start_time"]
         assert previous["next_test_start_time"] == current["test_start_time"]
         assert previous["selected_confidence_threshold"] is not None
+        assert sum(
+            row["sample_count"]
+            for row in previous["test_regime_sample_counts"].values()
+        ) == previous["test_count"]
 
 
 def test_walk_forward_threshold_is_not_selected_using_its_test_labels():
