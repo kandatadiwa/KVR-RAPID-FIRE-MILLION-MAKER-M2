@@ -41,7 +41,7 @@ on:
       seed:
         description: "Deterministic random seed"
         required: true
-        default: "161803"
+        default: "424243"
         type: string
   push:
     branches:
@@ -71,7 +71,7 @@ jobs:
       DISTRIBUTIONS: ${{ inputs.distributions || 'GAUSSIAN,STUDENT_T5' }}
       BLOCK_LENGTHS: ${{ inputs.block_lengths || '' }}
       HAC_LAGS: ${{ inputs.hac_lags || '' }}
-      SEED: ${{ inputs.seed || '161803' }}
+      SEED: ${{ inputs.seed || '424243' }}
     steps:
       - name: Check out source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
