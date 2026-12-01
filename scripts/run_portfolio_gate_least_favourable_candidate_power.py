@@ -45,7 +45,9 @@ def _wilson_interval(successes: int, trials: int) -> tuple[float, float]:
         proportion * (1.0 - proportion) / trials
         + z * z / (4.0 * trials * trials)
     ) / denominator
-    return max(0.0, center - margin), min(1.0, center + margin)
+    lower = max(0.0, min(proportion, center - margin))
+    upper = min(1.0, max(proportion, center + margin))
+    return lower, upper
 
 
 def _load_frozen_critical_values() -> dict[int, float]:
