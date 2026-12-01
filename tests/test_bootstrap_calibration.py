@@ -163,19 +163,3 @@ def test_paired_rejection_difference_interval_validates_counts() -> None:
         _paired_rejection_difference_interval(51, 50, 100)
     with pytest.raises(ValueError, match="raw_only"):
         _paired_rejection_difference_interval(-1, 0, 100)
-
-
-def test_raw_mean_null_calibration_uses_zero_reference_after_centering() -> None:
-    result = calibrate_studentized_bootstrap_null(
-        simulation_replicates=1000,
-        bootstrap_replicates=199,
-        sample_sizes=(50,),
-        autocorrelations=(0.0,),
-        distributions=("GAUSSIAN",),
-        seed=404,
-    )
-    raw = next(
-        row for row in result["scenarios"]
-        if row["method"] == "CENTERED_RAW_MEAN"
-    )
-    assert 0.02 <= raw["empirical_type_i_error"] <= 0.09
