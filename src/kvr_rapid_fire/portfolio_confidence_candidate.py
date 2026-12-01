@@ -100,7 +100,6 @@ def generate_null_log_returns(
     innovations: list[float] = []
     if process in {"GARCH11", "AR1_GARCH11"}:
         conditional_variance = 1.0
-        previous_innovation = 0.0
         for _ in range(total):
             shock = _standardized_innovation(rng, distribution)
             innovation = sqrt(conditional_variance) * shock
