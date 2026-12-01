@@ -252,7 +252,9 @@ def summarize_least_favourable_hac_gate(
             "status": "MISSING_CALIBRATED_CRITICAL_VALUE",
             "observation_count": observation_count,
             "fold_count": fold_count,
-            "interpretation": "No frozen least-favourable critical value exists for this sample size.",
+            "interpretation": (
+                "No frozen least-favourable critical value exists for this sample size."
+            ),
         }
 
     log_returns = np.asarray([log1p(float(value)) for value in returns], dtype=np.float64)
