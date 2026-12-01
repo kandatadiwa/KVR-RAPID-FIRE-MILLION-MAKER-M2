@@ -27,7 +27,7 @@ def _bootstrap_null_p_value(
                 if len(sample) == len(centered):
                     break
         null_mean = sum(sample) / len(sample)
-        if null_mean >= 0.0:
+        if null_mean >= observed_mean:
             exceedances += 1
     p_value = (exceedances + 1) / (replicates + 1)
     return observed_mean, p_value, block_length
