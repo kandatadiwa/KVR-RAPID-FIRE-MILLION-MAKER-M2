@@ -84,7 +84,9 @@ def _autocorrelations(value: str) -> tuple[float, ...]:
     except ValueError as exc:
         raise argparse.ArgumentTypeError("expected comma-separated autocorrelations") from exc
     if not result or any(not isfinite(rho) or not -0.95 <= rho <= 0.95 for rho in result):
-        raise argparse.ArgumentTypeError("autocorrelations must be finite values between -0.95 and 0.95")
+        raise argparse.ArgumentTypeError(
+            "autocorrelations must be finite values between -0.95 and 0.95"
+        )
     return result
 
 
