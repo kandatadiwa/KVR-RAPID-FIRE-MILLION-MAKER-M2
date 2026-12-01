@@ -315,6 +315,7 @@ def calibrate_studentized_bootstrap_null(
                     )
                 )
                 for block_index, block_length in enumerate(selected_blocks):
+                    config_index = block_index
                     if block_length > sample_size:
                         raise ValueError("block_lengths cannot exceed any sample size")
                     raw_rejections_by_lag = {lag: 0 for lag in selected_lags}
