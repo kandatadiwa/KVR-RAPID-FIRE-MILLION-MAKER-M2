@@ -21,6 +21,22 @@ The candidate passed the predeclared 54-cell synthetic null confirmation. This s
 - The null generators, volatility scale, burn-in, and HAC bandwidth rule are unchanged from the null-calibration study.
 - Report pointwise 95% Wilson intervals for descriptive power estimates; no cell selection or tuning rule is applied.
 
+## Results — descriptive synthetic power only
+
+The corrected deterministic run [46739549260](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46739549260), artifact 15535074968, completed all 216 cells (3 distributions × 6 processes × 3 sample sizes × 4 drift levels), with 2,000 simulations per cell and 432,000 total simulations. The critical values were unchanged.
+
+Average estimated power across the 18 distribution/process cells at each sample size was:
+
+| Sample size | Drift 0.00025 | Drift 0.0005 | Drift 0.001 | Drift 0.002 |
+|---:|---:|---:|---:|---:|
+| 100 | 0.78% | 1.73% | 7.76% | 42.58% |
+| 250 | 1.58% | 5.10% | 30.03% | 79.91% |
+| 500 | 2.50% | 13.50% | 56.42% | 94.94% |
+
+The drift values are hypothetical mean log-return increments per synthetic observation. They are not measured strategy returns. The candidate has low power for small effects and is intentionally conservative under this calibration. All 216 pointwise Wilson intervals were independently recomputed; the maximum endpoint discrepancy was below 3e-16. The first power run (46739317245) used the same seed and produced identical detections; the corrected artifact run only clamps a floating-point Wilson endpoint to include the observed proportion. It is a deterministic report correction, not a second independent power sample.
+
+No critical values or method parameters were changed using power results. Low power is not a reason to tune this candidate on the power dataset.
+
 ## Interpretation boundary
 
 A high synthetic power estimate only indicates sensitivity to that specified artificial drift under the chosen generator. It is not a forecast, a market return estimate, a profitability claim, or a strategy GO. Low power is not grounds to alter critical values using this dataset. Any new method or critical values would require a separately predeclared development and independent confirmation programme.
