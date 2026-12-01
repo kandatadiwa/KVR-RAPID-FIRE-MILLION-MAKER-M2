@@ -48,7 +48,7 @@ jobs:
             --sample-sizes 50,100 \
             --distributions GAUSSIAN,STUDENT_T5 \
             --autocorrelation 0.5 \
-            --seed 271828 \
+            --seed 424242 \
             --alpha 0.05 \
             --output artifacts/production-bootstrap-calibration
 
