@@ -12,9 +12,9 @@ from pathlib import Path
 from statistics import NormalDist
 from typing import Any
 
+from kvr_rapid_fire.portfolio_confidence_candidate import generate_null_log_returns
 from kvr_rapid_fire.portfolio_confidence_dwb_candidate import (
     CANDIDATE_ALPHA,
-    generate_null_log_returns,
     summarize_dependent_wild_log_return_gate,
 )
 
