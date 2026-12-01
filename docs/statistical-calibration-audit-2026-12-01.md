@@ -348,10 +348,20 @@ PR [#61](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/61)
 
 The post-merge M2 CI completed successfully. The new high-precision run is tracked at [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288).
 
+## Least-favourable finite-sample HAC candidate v5 — development screen: PASS; confirmation predeclared
+
+PR [#85](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/85) added a separate diagnostic candidate using a mean-log-return HAC statistic with least-favourable finite-sample critical values. It is not connected to production.
+
+Development run [46737808296](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46737808296), artifact **15536338460**, completed 54 predeclared scenarios: Gaussian, standardized Student-t(5), and standardized Student-t(3); IID, AR(1) rho=0.5/0.75, GARCH(1,1), and combined AR(1)+GARCH(1,1); sample sizes 100, 250, and 500. Each of 54 calibration cells used 3,000 simulations; a separate 2,000-simulation-per-cell holdout used a distinct seed.
+
+The frozen critical values were 3.7748544542915323 (n=100), 3.372077837920979 (n=250), and 3.1692089484085564 (n=500). The holdout false-qualification rates ranged from 0% to 1.8%; the maximum was 36/2,000 (1.8%) for Gaussian AR(1) rho=0.75 plus GARCH(1,1), n=250. No cell had a Bonferroni simultaneous Wilson lower bound above 2.5%, and no observed rate exceeded 5%. I independently recomputed all 54 pointwise and simultaneous Wilson intervals with zero endpoint discrepancy and verified that each critical value equals the maximum of the 18 calibration-cell upper order statistics for that sample size. The exact binomial upper-order rank was 2,954/3,000 for each sample size.
+
+This is a **development-screen pass only**, not independent confirmation, proof of calibration outside the frozen generator family, power evidence, market evidence, or a strategy GO. The confirmation profile was frozen before dispatch: 5,000 simulations per scenario, seed 3,030,303, the same 54 cells, unchanged critical values, and Bonferroni simultaneous Wilson intervals. The configuration records source run 46737808296, artifact 15536338460, and the development JSON SHA-256. No confirmation outcome may be used to change the method or critical values.
+
 ## Required next steps
 
 1. The optimized-source repeat [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845) is complete: CSV and paired CSV are byte-identical to run 46711177288, and JSON scenario results are identical apart from creation time. No further repeat is needed for this optimization.
-2. Keep candidate v1, dependent-wild v2, HAC t-reference v3, and self-normalized v4 failed and isolated. V2 and v3 failed their predeclared development screens; v1 and v4 failed independent confirmation. Any successor must be a separately specified method developed and screened on fresh development simulations before a new independent confirmation is dispatched.
+2. Keep candidates v1–v4 failed and isolated. Candidate v5 passed only its separate development holdout; its frozen 54-cell independent confirmation must complete before any further assessment. Do not change its critical values or method in response to confirmation data.
 3. Retain the existing percentile gate, raw/HAC p-values, and all candidate methods as diagnostic-only; do not alter production qualification or execution.
 4. Continue M2 market-data evidence work using the new regime-stratified walk-forward outputs: obtain actual closed M1 history, explicit per-symbol spread/commission/slippage assumptions, verify held-out boundaries and sample sizes, and assess cost stress and multiple-testing only after individual inference is calibrated. Actual local MT5/Deriv DEMO data is still required for empirical conclusions.
 
