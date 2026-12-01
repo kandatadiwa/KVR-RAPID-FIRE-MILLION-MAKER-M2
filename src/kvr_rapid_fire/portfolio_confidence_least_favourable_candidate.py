@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from math import ceil, exp, expm1, floor, fsum, isfinite, lgamma, log, log1p, sqrt
+from math import exp, expm1, floor, fsum, isfinite, lgamma, log, log1p, sqrt
 from typing import Any
 
 import numpy as np
