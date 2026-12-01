@@ -76,10 +76,10 @@ By distribution and sample size:
 
 | Null | n | Raw mean rate | Raw intervals containing / above 5% | HAC rate | HAC intervals containing / above 5% |
 |---|---:|---:|---:|---:|---:|
-| Gaussian AR(1), rho=0.5 | 50 | 12.13% | 0 / 12 / 12 | 9.53% | 1 / 12 / 11 |
-| Gaussian AR(1), rho=0.5 | 100 | 9.47% | 4 / 12 / 8 | 6.77% | 9 / 12 / 3 |
-| Student-t(5) AR(1), rho=0.5 | 50 | 13.33% | 0 / 12 / 12 | 10.50% | 0 / 12 / 12 |
-| Student-t(5) AR(1), rho=0.5 | 100 | 15.47% | 0 / 12 / 12 | 12.20% | 0 / 12 / 12 |
+| Gaussian AR(1), rho=0.5 | 50 | 12.13% | 0 / 12 | 9.53% | 1 / 11 |
+| Gaussian AR(1), rho=0.5 | 100 | 9.47% | 4 / 8 | 6.77% | 9 / 3 |
+| Student-t(5) AR(1), rho=0.5 | 50 | 13.33% | 0 / 12 | 10.50% | 0 / 12 |
+| Student-t(5) AR(1), rho=0.5 | 100 | 15.47% | 0 / 12 | 12.20% | 0 / 12 |
 
 Across paired cells, raw rejection exceeded HAC in 45/48, tied in one, and was lower in two; mean paired difference was 2.85 percentage points. The paired Monte Carlo difference interval excluded zero in 31/48 cells. HAC bandwidths 4/8 generally reduced rejection relative to lag 0/2, but the heavy-tailed AR(1) cells remained severely inflated. This is not evidence for choosing a favourable lag or block length: no configuration may be selected from this sensitivity grid for production use.
 
