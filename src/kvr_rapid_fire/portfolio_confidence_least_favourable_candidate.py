@@ -6,6 +6,8 @@ from typing import Any
 import numpy as np
 
 CANDIDATE_ALPHA = 0.025
+MINIMUM_OBSERVATIONS = 100
+MINIMUM_FOLDS = 5
 SUPPORTED_SAMPLE_SIZES = (100, 250, 500)
 DISTRIBUTIONS = ("GAUSSIAN", "STUDENT_T5", "STUDENT_T3")
 PROCESSES = (
@@ -192,19 +194,8 @@ def summarize_least_favourable_hac_gate(
     folds: list[dict[str, Any]],
     *,
     critical_values: dict[int, float],
-    minimum_observations: int = 100,
-    minimum_folds: int = 5,
 ) -> dict[str, Any]:
     """Diagnostic-only finite-sample HAC gate using frozen least-favourable criticals."""
-    if (
-        not isinstance(minimum_observations, int)
-        or isinstance(minimum_observations, bool)
-        or minimum_observations < 2
-        or not isinstance(minimum_folds, int)
-        or isinstance(minimum_folds, bool)
-        or minimum_folds < 1
-    ):
-        raise ValueError("minimum evidence thresholds must be positive integers")
     if not isinstance(returns, list) or not isinstance(folds, list):
         raise ValueError("returns and folds must be lists")
     if any(
@@ -252,13 +243,13 @@ def summarize_least_favourable_hac_gate(
             "supported_sample_sizes": list(SUPPORTED_SAMPLE_SIZES),
             "interpretation": "The candidate is restricted to its predeclared sample sizes.",
         }
-    if observation_count < minimum_observations or fold_count < minimum_folds:
+    if observation_count < MINIMUM_OBSERVATIONS or fold_count < MINIMUM_FOLDS:
         return {
             "status": "INSUFFICIENT_EVIDENCE",
             "observation_count": observation_count,
             "fold_count": fold_count,
-            "minimum_observations": minimum_observations,
-            "minimum_folds": minimum_folds,
+            "minimum_observations": MINIMUM_OBSERVATIONS,
+            "minimum_folds": MINIMUM_FOLDS,
             "interpretation": "The candidate retains minimum observation and fold requirements.",
         }
     critical = critical_values.get(observation_count)
