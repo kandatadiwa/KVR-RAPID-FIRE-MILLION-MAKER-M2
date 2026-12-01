@@ -160,7 +160,7 @@ By distribution and sample size, raw/HAC mean rejection rates were: Gaussian n=5
 | STUDENT_T5 | 100 | 16 | 8 | 83 | 8.30% | 6.75%–10.17% |
 | STUDENT_T5 | 100 | 16 | 12 | 78 | 7.80% | 6.29%–9.63% |
 
-An optimized-source repeat, run [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845), remains in progress on commit `87c83852b8e88a80bde12f2da0eb26d3e6b5fdbd`. It uses the same seed and predeclared workload to check that PR #67's bootstrap-draw reuse preserves exact deterministic results. Do not cancel it.
+The optimized-source repeat, run [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845), completed successfully on commit `87c83852b8e88a80bde12f2da0eb26d3e6b5fdbd`, artifact **15536275099** (SHA-256 `3a14f8d4e818ac55c15ddb16d8f1accf60d67e061f705a1acc90673aa9dd5a61`). Its scenario CSV and paired-comparison CSV are byte-for-byte identical to run 46711177288; the JSON `results` object is also identical, with only the run timestamp differing. This independently confirms that PR #67's bootstrap-draw reuse preserved the deterministic statistical outputs.
 
 ## Predeclared 48-configuration block/HAC sensitivity
 
@@ -350,8 +350,8 @@ The post-merge M2 CI completed successfully. The new high-precision run is track
 
 ## Required next steps
 
-1. Complete the optimized-source repeat [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845) and compare every result row with run 46711177288. Exact equality is expected because only redundant deterministic bootstrap generation was removed.
-2. Keep candidate v1 and candidate v2 failed and isolated. Do not launch candidate v2's independent confirmation after its development screen failed. Any future successor must be a separately specified method developed and screened on new development data before a fresh independent confirmation is dispatched.
+1. The optimized-source repeat [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845) is complete: CSV and paired CSV are byte-identical to run 46711177288, and JSON scenario results are identical apart from creation time. No further repeat is needed for this optimization.
+2. Keep candidate v1, dependent-wild v2, HAC t-reference v3, and self-normalized v4 failed and isolated. V2 and v3 failed their predeclared development screens; v1 and v4 failed independent confirmation. Any successor must be a separately specified method developed and screened on fresh development simulations before a new independent confirmation is dispatched.
 3. Retain the existing percentile gate, raw/HAC p-values, and all candidate methods as diagnostic-only; do not alter production qualification or execution.
 4. Continue M2 market-data evidence work using the new regime-stratified walk-forward outputs: obtain actual closed M1 history, explicit per-symbol spread/commission/slippage assumptions, verify held-out boundaries and sample sizes, and assess cost stress and multiple-testing only after individual inference is calibrated. Actual local MT5/Deriv DEMO data is still required for empirical conclusions.
 
