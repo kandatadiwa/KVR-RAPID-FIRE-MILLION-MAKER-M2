@@ -304,8 +304,15 @@ def calibrate_studentized_bootstrap_null(
                 selected_blocks = block_lengths or (
                     min(sample_size, max(2, round(sample_size ** (1 / 3)))),
                 )
-                selected_lags: tuple[int | None, ...] = (
-                    hac_lag_counts if hac_lag_counts is not None else (None,)
+                selected_lags: tuple[int, ...] = (
+                    hac_lag_counts
+                    if hac_lag_counts is not None
+                    else (
+                        min(
+                            sample_size - 1,
+                            max(1, floor(4 * (sample_size / 100) ** (2 / 9))),
+                        ),
+                    )
                 )
                 for block_index, block_length in enumerate(selected_blocks):
                     if block_length > sample_size:
