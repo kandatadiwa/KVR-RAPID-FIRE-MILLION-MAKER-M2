@@ -228,6 +228,20 @@ window, but it is still historical research, not proof of future profitability.
 The endpoint is DEMO-only and READ-ONLY:
 `POST /api/research/model-walk-forward-all`.
 
+The causal feature dataset also records the signal-bar regime and its
+EMA9/EMA50 separation in ATR14 units. The shared labels are TRENDING at or above
+0.8 ATR, RANGING at or below 0.25 ATR, and TRANSITIONAL otherwise. The
+walk-forward report includes held-out sample coverage and gross/net trade
+metrics by regime for each fold and the pooled test window. Regime-specific
+trade metrics are also included in each transaction-cost stress scenario.
+The CSV feature export includes `regime` and `regime_separation_atr`.
+
+These labels are diagnostic strata only; they are not model predictors, trading
+filters, or statistically validated market-state boundaries. Empirical
+regime conclusions still require actual DEMO history and instrument-specific
+cost assumptions.
+
+
 
 ### Walk-forward transaction-cost stress
 
