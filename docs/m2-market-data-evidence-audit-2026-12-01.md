@@ -53,9 +53,9 @@ These are explicit assumptions, not verified broker costs or simulated fills. Th
 - Invalid and underpowered completed symbols remain in the family with conservative p=1 placeholders; they are not silently dropped.
 - The current raw-mean circular block-bootstrap p-values are marked uncalibrated. The report sets `inference_enabled=false`, `family_wise_significant=null`, and diagnostic-only status.
 - The independent portfolio-gate confirmation (run [46714768202](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46714768202), artifact 15524673212) found excess false qualification under the existing percentile gate. The audit is recorded in [statistical-calibration-audit-2026-12-01.md](statistical-calibration-audit-2026-12-01.md).
-- A separate studentized log-return candidate is under independent null confirmation. It is not connected to production.
+- A separate studentized log-return candidate completed independent synthetic null confirmation in run [46721464993](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46721464993), artifact 15527846426. Its predeclared 16-scenario screen failed because one Bonferroni simultaneous Wilson lower bound exceeded the 2.5% one-sided target. Candidate v1 remains diagnostic-only and is not connected to production.
 
-Holm adjustment does not repair invalid individual p-values. No family-wise significance claim is permitted until the candidate or another method has passed independent calibration.
+Holm adjustment does not repair invalid individual p-values. No family-wise significance claim is permitted: the production p-values remain uncalibrated, and candidate v1 failed its independent calibration screen.
 
 ### Regime coverage
 

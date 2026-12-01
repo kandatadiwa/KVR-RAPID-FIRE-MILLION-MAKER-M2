@@ -115,6 +115,37 @@ An independent recomputation of all eight Wilson intervals from the integer coun
 
 The 2,000-simulation artifact does not establish market validity, power, or a tradable edge. It leaves the production gate, qualification rules, strategy, risk controls, and execution permissions unchanged. Do not promote any synthetic null result to a strategy qualification.
 
+## Independent candidate gate calibration — result: FAIL
+
+Run [46721464993](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46721464993) completed successfully as a computation, but its predeclared calibration screen **failed**. Artifact **15527846426** was generated from source commit `634a4a5c92c03e4dff5a02ba9df7eda36331dbbe`. The candidate remains isolated from production.
+
+The frozen grid contained 16 scenarios: Gaussian and standardized Student-t(5) innovations; IID, AR(1) with rho=0.5, GARCH(1,1), and combined AR(1)+GARCH(1,1); sample sizes 100 and 250; 1,000 simulations and 499 bootstrap replicates per simulation; seed 8675309; volatility 0.5% per log event; 500 burn-in observations. The candidate used a circular block bootstrap-t on mean log return, block length `ceil(n^(1/3))`, and HAC bandwidth `floor(4 * (n / 100)^(2/9))` bounded to `[1,n-1]`.
+
+The one-sided null tail was predeclared at 2.5%. The screen used Bonferroni-adjusted two-sided Wilson intervals across all 16 scenarios (family alpha 5%) and failed if any simultaneous lower bound exceeded 2.5%, or any observed false-qualification rate exceeded 5%.
+
+| Distribution | Null process | n | False qualifications / 1,000 | Rate | Pointwise 95% Wilson CI | Bonferroni simultaneous 95% Wilson CI |
+|---|---|---:|---:|---:|---:|---:|
+| GAUSSIAN | IID | 100 | 25 | 2.500% | 1.699–3.665% | 1.401–4.421% |
+| GAUSSIAN | IID | 250 | 28 | 2.800% | 1.944–4.017% | 1.620–4.797% |
+| GAUSSIAN | AR(1) | 100 | 20 | 2.000% | 1.298–3.069% | 1.048–3.783% |
+| GAUSSIAN | AR(1) | 250 | 29 | 2.900% | 2.027–4.134% | 1.694–4.921% |
+| GAUSSIAN | GARCH(1,1) | 100 | 39 | 3.900% | 2.866–5.287% | 2.454–6.144% |
+| GAUSSIAN | GARCH(1,1) | 250 | 33 | 3.300% | 2.359–4.598% | 1.994–5.415% |
+| GAUSSIAN | AR(1)+GARCH(1,1) | 100 | 34 | 3.400% | 2.443–4.714% | 2.070–5.537% |
+| GAUSSIAN | AR(1)+GARCH(1,1) | 250 | 30 | 3.000% | 2.109–4.250% | 1.768–5.045% |
+| STUDENT_T5 | IID | 100 | 35 | 3.500% | 2.527–4.829% | 2.146–5.659% |
+| STUDENT_T5 | IID | 250 | 27 | 2.700% | 1.862–3.900% | 1.547–4.672% |
+| STUDENT_T5 | AR(1) | 100 | 37 | 3.700% | 2.696–5.058% | 2.299–5.902% |
+| STUDENT_T5 | AR(1) | 250 | 28 | 2.800% | 1.944–4.017% | 1.620–4.797% |
+| STUDENT_T5 | GARCH(1,1) | 100 | 28 | 2.800% | 1.944–4.017% | 1.620–4.797% |
+| STUDENT_T5 | GARCH(1,1) | 250 | 25 | 2.500% | 1.699–3.665% | 1.401–4.421% |
+| STUDENT_T5 | AR(1)+GARCH(1,1) | 100 | 41 | 4.100% | 3.036–5.515% | 2.610–6.385% |
+| STUDENT_T5 | AR(1)+GARCH(1,1) | 250 | 36 | 3.600% | 2.612–4.944% | 2.222–5.781% |
+
+Independent recomputation of all 16 pointwise and Bonferroni Wilson intervals from the integer counts matched the artifact to the reported precision. Observed rates ranged from 2.0% to 4.1% (mean 3.094%); no point estimate exceeded the looser 5% ceiling. Five of 16 pointwise lower bounds exceeded 2.5%. Crucially, one of 16 **simultaneous** lower bounds also exceeded 2.5%: Student-t(5) AR(1)+GARCH(1,1), n=100, with 41/1,000 false qualifications (4.1%) and simultaneous interval 2.610%–6.385%. Therefore the frozen screen status is `CALIBRATION_SCREEN_FAIL`.
+
+This is a failed diagnostic screen, not evidence of strategy performance. Do not tune the method, block length, HAC bandwidth, or scenario selection against this confirmation grid. Any successor must be a separately specified method, developed on separate development simulations, then frozen and evaluated on a new seed/grid before its results are examined. The candidate remains diagnostic-only; production gate, qualification thresholds, risk controls and execution permissions are unchanged.
+
 ## Workflow hardening
 
 PR [#61](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/61) was merged as commit `8677c53e1e8b0be57756791ac4ef948a55ba6a8a`. It:
@@ -127,10 +158,9 @@ The post-merge M2 CI completed successfully. The new high-precision run is track
 
 ## Required next steps
 
-1. Retrieve and analyse the still-running 1,000 × 1,999 raw/HAC confirmation artifact across all 48 configurations. Run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288) was still active at this audit update; do not cancel it.
-2. Design and predeclare a separate candidate for the portfolio confidence gate, using a one-sided studentized block-bootstrap interval on cumulative log returns as a research candidate only. Freeze the null grid and seeds before running it.
-3. Independently validate the candidate over IID, serially dependent, heavy-tailed, and combined dependence/heteroskedasticity cases. Do not use the completed confirmation data to select tuning parameters.
-4. Retain the existing percentile gate and multiple-testing procedure as diagnostic-only; do not alter production qualification or execution.
-5. After inference work, resume the M2 market-data evidence audit: held-out boundaries, trade counts, regime coverage, realistic spread/commission/slippage, multiple-testing control, and walk-forward robustness.
+1. Retrieve and analyse the still-running 1,000 × 1,999 raw/HAC confirmation artifact across all 48 configurations in run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288); do not cancel it. The optimized-source repeat [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845) remains queued and must be retained for reproducibility comparison.
+2. Keep the v1 studentized log-return candidate failed and isolated. If developing a successor, use a distinct development simulation set, predeclare its method and grid, and only then launch a new independent confirmation with a fresh seed.
+3. Retain the existing percentile gate, raw/HAC p-values, and candidate v1 as diagnostic-only; do not alter production qualification or execution.
+4. Continue M2 market-data evidence work: held-out timestamp boundaries, per-symbol sample counts, regime-stratified outcomes, broker-specific spread/commission/slippage captures, multiple-testing control, and walk-forward robustness. Actual local MT5/Deriv DEMO data is still required for empirical conclusions.
 
 **Safety boundary:** These experiments do not modify production p-values, qualification thresholds, strategy parameters, risk limits, or execution permissions. Research qualification is not authorization to trade.
