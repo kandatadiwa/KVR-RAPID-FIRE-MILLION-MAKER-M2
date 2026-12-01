@@ -169,7 +169,7 @@ def run_development(output: Path) -> dict[str, Any]:
             "critical_value_method": (
                 "For each n, take the maximum across all 18 distribution/process cells "
                 "of the upper order statistic bounding the 97.5th percentile with "
-                "99% family-wise confidence using a conservative normal approximation."
+                "99% family-wise confidence using an exact binomial order-statistic bound."
             ),
             "calibration_simulations_per_scenario": CALIBRATION_SIMULATIONS,
             "calibration_seed": CALIBRATION_SEED,
