@@ -27,7 +27,7 @@ def _bootstrap_null_p_value(
                 if len(sample) == len(centered):
                     break
         null_mean = sum(sample) / len(sample)
-        if null_mean >= observed_mean:
+        if null_mean >= 0.0:
             exceedances += 1
     p_value = (exceedances + 1) / (replicates + 1)
     return observed_mean, p_value, block_length
@@ -485,6 +485,12 @@ def calibrate_block_bootstrap_null(
             else:
                 innovation_scale = sqrt(1.0 - rho * rho)
                 previous = draw_innovation(data_rng)
+                ar1_burn_in_steps = 200 if distribution == "STUDENT_T5" else 0
+                for _ in range(ar1_burn_in_steps):
+                    previous = (
+                        rho * previous
+                        + innovation_scale * draw_innovation(data_rng)
+                    )
                 values = [previous]
                 for _ in range(sample_size - 1):
                     previous = rho * previous + innovation_scale * draw_innovation(data_rng)
@@ -520,6 +526,7 @@ def calibrate_block_bootstrap_null(
         "bootstrap_replicates_per_simulation": bootstrap_replicates,
         "sample_size": sample_size,
         "distribution": distribution,
+        "ar1_burn_in_steps": 200 if distribution == "STUDENT_T5" else 0,
         "production_block_length_rule": "ceil(sqrt(sample_size))",
         "alpha": float(alpha),
         "seed": seed,
