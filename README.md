@@ -487,3 +487,21 @@ warning that the production test may be anti-conservative under that synthetic
 null. Inclusion is not proof of validity. The run cannot validate market
 returns, remove multiple-testing or strategy-selection bias, change qualification
 gates, or authorize trading.
+
+
+## Portfolio qualification-gate null calibration
+
+The Portfolio Confidence Gate Null Calibration workflow exercises the exact
+portfolio qualification function under zero-mean Gaussian and standardized
+Student-t(5) return processes, both iid and stationary AR(1) with rho=0.5.
+It uses the minimum 100 held-out exit-event observations, five active folds,
+500 outer simulations per scenario, and 999 bootstrap resamples per simulation.
+The existing production square-root block-length rule is preserved.
+
+The calibration records how often a zero-mean synthetic process is incorrectly
+labelled QUALIFIED_FOR_FURTHER_DEMO_RESEARCH, with Wilson 95% Monte Carlo
+intervals. Block-length sensitivity resampling is omitted in this calibration
+because it is descriptive only and does not participate in the gate decision;
+the production gate's return interval and positive-return probability are
+computed by the existing function unchanged. No gate threshold or execution
+permission is modified.
