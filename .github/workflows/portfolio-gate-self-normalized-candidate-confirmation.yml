@@ -2,6 +2,13 @@ name: KVR Self-Normalized Mean Candidate Independent Confirmation
 
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows:
+      - KVR Self-Normalized Mean Candidate Development
+    types:
+      - completed
+    branches:
+      - main
 
 permissions:
   contents: read
@@ -12,6 +19,9 @@ concurrency:
 
 jobs:
   independent-confirmation:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      github.event.workflow_run.conclusion == 'success'
     name: Independent self-normalized null confirmation
     runs-on: ubuntu-latest
     timeout-minutes: 120
