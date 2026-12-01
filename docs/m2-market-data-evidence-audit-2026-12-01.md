@@ -55,6 +55,8 @@ These are explicit assumptions, not verified broker costs or simulated fills. Th
 - The independent portfolio-gate confirmation (run [46714768202](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46714768202), artifact 15524673212) found excess false qualification under the existing percentile gate. The audit is recorded in [statistical-calibration-audit-2026-12-01.md](statistical-calibration-audit-2026-12-01.md).
 - A separate studentized log-return candidate completed independent synthetic null confirmation in run [46721464993](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46721464993), artifact 15527846426. Its predeclared 16-scenario screen failed because one Bonferroni simultaneous Wilson lower bound exceeded the 2.5% one-sided target. Candidate v1 remains diagnostic-only and is not connected to production.
 
+Candidate v2, a dependent-wild/Mammen method, failed its separate development screen [46727955306](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46727955306), artifact 15531771089: six of 16 Bonferroni simultaneous Wilson lower bounds exceeded 2.5%, and five observed rates exceeded 5%. Its independent confirmation was not launched because the predeclared development screen failed. It remains diagnostic-only and disconnected from production.
+
 Holm adjustment does not repair invalid individual p-values. No family-wise significance claim is permitted: the production p-values remain uncalibrated, and candidate v1 failed its independent calibration screen.
 
 ### Regime coverage
