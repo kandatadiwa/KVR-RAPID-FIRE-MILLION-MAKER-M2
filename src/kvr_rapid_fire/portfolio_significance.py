@@ -465,8 +465,11 @@ def calibrate_block_bootstrap_null(
         return numerator / sqrt(chi_square / 5.0) / sqrt(5.0 / 3.0)
 
     scenarios = (
-        (f"IID_{distribution}", 0.0),
-        (f"STATIONARY_AR1_{distribution}", float(autocorrelation)),
+        ("IID_GAUSSIAN", 0.0),
+        ("STATIONARY_AR1", float(autocorrelation)),
+    ) if distribution == "GAUSSIAN" else (
+        ("IID_STUDENT_T5", 0.0),
+        ("STATIONARY_AR1_STUDENT_T5", float(autocorrelation)),
     )
     scenario_results: list[dict[str, Any]] = []
     for scenario_index, (scenario_name, rho) in enumerate(scenarios):
