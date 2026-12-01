@@ -44,7 +44,7 @@ jobs:
           python scripts/run_portfolio_confidence_gate_calibration.py \
             --simulations 2000 \
             --bootstrap-replicates 1999 \
-            --sample-size 100 \
+            --sample-sizes 100,250 \
             --volatility 0.005 \
             --distributions GAUSSIAN,STUDENT_T5 \
             --autocorrelations 0,0.5 \

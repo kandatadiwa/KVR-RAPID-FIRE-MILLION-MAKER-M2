@@ -71,6 +71,18 @@ def _wilson_interval(successes: int, trials: int) -> tuple[float, float]:
 
 
 
+
+
+def _integers(value: str) -> tuple[int, ...]:
+    try:
+        result = tuple(int(item.strip()) for item in value.split(",") if item.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected comma-separated sample sizes") from exc
+    if not result or any(size < 100 for size in result):
+        raise argparse.ArgumentTypeError("every sample size must be at least 100")
+    return result
+
+
 def _distributions(value: str) -> tuple[str, ...]:
     result = tuple(item.strip().upper() for item in value.split(",") if item.strip())
     if not result or any(item not in {"GAUSSIAN", "STUDENT_T5"} for item in result):
@@ -99,10 +111,15 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--simulations", type=int, default=500)
     parser.add_argument("--bootstrap-replicates", type=int, default=999)
-    parser.add_argument("--sample-size", type=int, default=100)
+    parser.add_argument("--sample-size", type=int, default=None)
+    parser.add_argument("--sample-sizes", type=_integers, default=None)
     parser.add_argument("--volatility", type=float, default=0.005)
-    parser.add_argument("--distributions", type=_distributions, default=("GAUSSIAN", "STUDENT_T5"))
-    parser.add_argument("--autocorrelations", type=_autocorrelations, default=(0.0, 0.5))
+    parser.add_argument(
+        "--distributions", type=_distributions, default=("GAUSSIAN", "STUDENT_T5")
+    )
+    parser.add_argument(
+        "--autocorrelations", type=_autocorrelations, default=(0.0, 0.5)
+    )
     parser.add_argument("--seed", type=int, default=314159)
     parser.add_argument("--output", type=Path, default=Path("artifacts/portfolio-gate-calibration"))
     args = parser.parse_args()
@@ -110,8 +127,15 @@ def parse_args() -> argparse.Namespace:
         parser.error("--simulations must be at least 100")
     if args.bootstrap_replicates < 100:
         parser.error("--bootstrap-replicates must be at least 100")
-    if args.sample_size < 100:
+    if args.sample_size is not None and args.sample_sizes is not None:
+        parser.error("use either --sample-size or --sample-sizes, not both")
+    if args.sample_size is not None and args.sample_size < 100:
         parser.error("--sample-size must be at least the production minimum of 100")
+    args.sample_sizes = (
+        args.sample_sizes
+        if args.sample_sizes is not None
+        else (args.sample_size if args.sample_size is not None else 100,)
+    )
     if not isfinite(args.volatility) or not 0 < args.volatility < 0.1:
         parser.error("--volatility must be finite and between zero and 0.1")
     return args
@@ -120,12 +144,13 @@ def parse_args() -> argparse.Namespace:
 def main() -> int:
     args = parse_args()
     scenarios = [
-        (distribution, rho)
+        (distribution, rho, sample_size)
         for distribution in args.distributions
         for rho in args.autocorrelations
+        for sample_size in args.sample_sizes
     ]
     rows: list[dict[str, Any]] = []
-    for scenario_index, (distribution, rho) in enumerate(scenarios):
+    for scenario_index, (distribution, rho, sample_size) in enumerate(scenarios):
         qualified = 0
         statuses: dict[str, int] = {}
         for simulation_index in range(args.simulations):
@@ -134,7 +159,7 @@ def main() -> int:
             )
             returns = _null_returns(
                 data_rng,
-                sample_size=args.sample_size,
+                sample_size=sample_size,
                 distribution=distribution,
                 autocorrelation=rho,
                 volatility=args.volatility,
@@ -145,7 +170,7 @@ def main() -> int:
                 equity *= 1.0 + value
                 curve.append({"time": timestamp, "equity": equity})
             folds = [
-                {"trade_count": args.sample_size // 5}
+                {"trade_count": sample_size // 5}
                 for _ in range(5)
             ]
             report = summarize_bootstrap_edge_confidence(
@@ -165,7 +190,7 @@ def main() -> int:
         rate = qualified / args.simulations
         rows.append({
             "distribution": distribution,
-            "sample_size": args.sample_size,
+            "sample_size": sample_size,
             "null_autocorrelation": rho,
             "volatility_per_event": args.volatility,
             "simulations": args.simulations,
@@ -186,7 +211,7 @@ def main() -> int:
         "design": {
             "simulations_per_scenario": args.simulations,
             "bootstrap_replicates_per_simulation": args.bootstrap_replicates,
-            "sample_size": args.sample_size,
+            "sample_sizes": list(args.sample_sizes),
             "distributions": list(args.distributions),
             "autocorrelations": list(args.autocorrelations),
             "volatility_per_event": args.volatility,
