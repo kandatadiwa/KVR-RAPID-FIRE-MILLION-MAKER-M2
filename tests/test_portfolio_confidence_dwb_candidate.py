@@ -46,6 +46,8 @@ def test_dependent_multiplier_conditional_variance_matches_hac_estimator() -> No
         math.sin(index / 4.0) + 0.3 * math.cos(index / 9.0)
         for index in range(40)
     ]
+    mean = sum(residuals) / len(residuals)
+    residuals = [value - mean for value in residuals]
     lag_count = 4
     hac_variance = _hac_mean_standard_error(
         residuals, lag_count=lag_count
@@ -68,6 +70,8 @@ def test_dependent_wild_multiplier_variance_is_hac_consistent() -> None:
         math.sin(index / 3.0) + 0.2 * math.cos(index / 5.0)
         for index in range(30)
     ]
+    mean = sum(residuals) / len(residuals)
+    residuals = [value - mean for value in residuals]
     lag_count = 3
     expected_variance = _hac_mean_standard_error(
         residuals, lag_count=lag_count
