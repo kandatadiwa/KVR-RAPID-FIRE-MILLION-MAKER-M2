@@ -1,13 +1,26 @@
 from __future__ import annotations
 
 import csv
+import importlib.util
 import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from scripts.audit_demo_market_data_export import audit_market_data_export
+_MODULE_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "audit_demo_market_data_export.py"
+)
+_MODULE_SPEC = importlib.util.spec_from_file_location(
+    "audit_demo_market_data_export", _MODULE_PATH
+)
+if _MODULE_SPEC is None or _MODULE_SPEC.loader is None:
+    raise RuntimeError("Could not load the DEMO M1 export audit script.")
+_MODULE = importlib.util.module_from_spec(_MODULE_SPEC)
+_MODULE_SPEC.loader.exec_module(_MODULE)
+audit_market_data_export = _MODULE.audit_market_data_export
 
 
 def _write_export(
@@ -60,19 +73,34 @@ def _write_export(
         "# generated_at=2026-12-01T20:00:00+00:00",
         "# requested_bars=50000",
         f"# received_bars={len(bars)}",
-        f"# history_window={json.dumps({'first_bar_time': timestamps[0] if timestamps else None, 'last_bar_time': timestamps[-1] if timestamps else None})}",
+        (
+            "# history_window="
+            f"{json.dumps({'first_bar_time': timestamps[0] if timestamps else None, 'last_bar_time': timestamps[-1] if timestamps else None})}"
+        ),
         f"# history_quality={json.dumps(quality)}",
-        f"# symbol_contract={json.dumps({'digits': 2, 'point': 0.01, 'tick_size': 0.01})}",
+        (
+            "# symbol_contract="
+            f"{json.dumps({'digits': 2, 'point': 0.01, 'tick_size': 0.01})}"
+        ),
         "# commission_assumption=NOT_CAPTURED",
         "# slippage_assumption=NOT_CAPTURED",
         "# spread_field=broker-reported points per M1 bar",
     ]
     with path.open("w", newline="", encoding="utf-8") as handle:
         handle.write("\n".join(metadata) + "\n")
-        writer = csv.DictWriter(handle, fieldnames=[
-            "time", "open", "high", "low", "close",
-            "tick_volume", "spread", "real_volume",
-        ])
+        writer = csv.DictWriter(
+            handle,
+            fieldnames=[
+                "time",
+                "open",
+                "high",
+                "low",
+                "close",
+                "tick_volume",
+                "spread",
+                "real_volume",
+            ],
+        )
         writer.writeheader()
         writer.writerows(bars)
 
