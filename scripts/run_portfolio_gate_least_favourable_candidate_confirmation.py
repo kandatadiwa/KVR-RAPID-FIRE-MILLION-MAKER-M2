@@ -15,7 +15,6 @@ from typing import Any
 import numpy as np
 
 from kvr_rapid_fire.portfolio_confidence_least_favourable_candidate import (
-    CONFIRMATION_FAMILY_ALPHA,
     CONFIRMATION_SEED,
     DISTRIBUTIONS,
     PROCESSES,
@@ -24,6 +23,7 @@ from kvr_rapid_fire.portfolio_confidence_least_favourable_candidate import (
     hac_t_statistics,
 )
 
+CONFIRMATION_FAMILY_ALPHA = 0.05
 CONFIRMATION_SIMULATIONS = 5000
 EXPECTED_CRITICAL_VALUES = {
     100: 3.7748544542915323,
