@@ -518,3 +518,9 @@ outer simulations and 1,999 bootstrap resamples each, at the minimum 100-event
 sample size. It uses a fresh seed and 200-step AR(1) burn-in for heavy-tailed
 innovations. This confirmation measures the false-qualification rate of the
 existing gate; it does not alter thresholds or authorize execution.
+
+
+The independent portfolio-gate confirmation also compares the minimum 100-event
+sample with a 250-event sample under the same four null processes. This tests
+whether requiring more held-out observations reduces false qualification before
+any minimum-sample threshold is changed.
