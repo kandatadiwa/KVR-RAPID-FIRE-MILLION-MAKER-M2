@@ -466,3 +466,21 @@ calibration grid remains a screening run; higher simulation and bootstrap
 replicate counts are required for precise size estimates. These diagnostics
 remain separate from production significance, Holm adjustment, qualification,
 and execution permissions.
+
+
+## Production significance-method null calibration
+
+The separate Production Bootstrap Null Calibration workflow tests the exact
+centered circular moving-block bootstrap p-value routine used by the per-symbol
+significance report. It uses the production block-length rule ceil(sqrt(n)),
+1,000 null simulations and 999 bootstrap resamples for each combination of
+sample size (50/100), distribution (Gaussian/standardized Student-t(5)), and
+null structure (iid/stationary AR(1), with AR(1) rho=0.5). The workflow stores
+the full JSON and scenario CSV reports for 90 days.
+
+This is distinct from the exploratory HAC-studentized comparison: it calibrates
+the production raw-mean test itself. An interval excluding nominal 5% is a
+warning that the production test may be anti-conservative under that synthetic
+null. Inclusion is not proof of validity. The run cannot validate market
+returns, remove multiple-testing or strategy-selection bias, change qualification
+gates, or authorize trading.

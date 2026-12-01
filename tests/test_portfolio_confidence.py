@@ -434,3 +434,28 @@ def test_null_calibration_rejects_invalid_configuration() -> None:
         calibrate_block_bootstrap_null(autocorrelation=1.0)
     with pytest.raises(ValueError, match="sample_size"):
         calibrate_block_bootstrap_null(sample_size=10)
+
+
+def test_production_null_calibration_supports_standardized_student_t5() -> None:
+    from kvr_rapid_fire.portfolio_significance import calibrate_block_bootstrap_null
+
+    result = calibrate_block_bootstrap_null(
+        simulation_replicates=100,
+        bootstrap_replicates=100,
+        sample_size=30,
+        seed=29,
+        distribution="STUDENT_T5",
+    )
+    assert result["distribution"] == "STUDENT_T5"
+    assert result["production_block_length_rule"] == "ceil(sqrt(sample_size))"
+    assert [row["scenario"] for row in result["scenarios"]] == [
+        "IID_STUDENT_T5",
+        "STATIONARY_AR1_STUDENT_T5",
+    ]
+
+
+def test_production_null_calibration_rejects_unknown_distribution() -> None:
+    from kvr_rapid_fire.portfolio_significance import calibrate_block_bootstrap_null
+
+    with pytest.raises(ValueError, match="distribution"):
+        calibrate_block_bootstrap_null(distribution="UNKNOWN")
