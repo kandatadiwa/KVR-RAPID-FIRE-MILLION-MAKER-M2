@@ -274,6 +274,37 @@ Independent recomputation of the pointwise and Bonferroni Wilson intervals from 
 
 The separately predeclared independent-confirmation profile (seed 2718281828; 2,000 simulations × 999 bootstrap replicates) was **not launched**, because the development screen failed. This is deliberate: no confirmation resources are spent on a method that failed its development gate, and no parameters are being tuned against a confirmation set. Candidate v2 remains diagnostic-only and disconnected from production.
 
+## HAC t-reference candidate v3 — development screen: FAIL
+
+PR [#80](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/80) added a third, separate diagnostic-only candidate. CI run [46731996954](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46731996954) passed. The predeclared development screen [46731894017](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46731894017) completed with artifact **15532333797** on source commit `0ec3ec8dc641c3383e03f4c62fb756e930bceacb`.
+
+The method uses the mean log return, Newey-West/Bartlett HAC standard error, and a one-sided Student-t reference. Its degrees of freedom are fixed as `floor(n / (2 * HAC_lag + 1)) - 1`, where the HAC lag rule is `floor(4 * (n / 100)^(2/9))`, bounded to `[1,n-1]`. The t critical value uses a Cornish-Fisher expansion through order `df^-4`. This is a small-sample approximation motivated by dependence-width blocks, not an exact finite-sample result.
+
+The fresh development grid used seed 141421356, 400 simulations per scenario, zero-mean log returns, 0.5% volatility per event, 500-step burn-in, Gaussian and standardized Student-t(5) innovations, IID/AR(1)/GARCH(1,1)/combined AR(1)+GARCH(1,1), and n=100/250 (16 scenarios). The candidate did not use bootstrap resampling. The one-sided target remained 2.5%; the screen used Bonferroni simultaneous Wilson intervals across the 16 scenarios and failed if any simultaneous lower endpoint exceeded 2.5% or any observed rate exceeded 5%.
+
+| Distribution | Process | n | False qualifications / 400 | Rate | Pointwise 95% Wilson CI | Bonferroni simultaneous 95% Wilson CI |
+|---|---|---:|---:|---:|---:|---:|
+| GAUSSIAN | IID | 100 | 6 | 1.50% | 0.689–3.233% | 0.479–4.593% |
+| GAUSSIAN | IID | 250 | 10 | 2.50% | 1.364–4.540% | 1.017–6.012% |
+| GAUSSIAN | AR(1) | 100 | 14 | 3.50% | 2.096–5.789% | 1.629–7.358% |
+| GAUSSIAN | AR(1) | 250 | 19 | 4.75% | 3.062–7.299% | 2.461–8.973% |
+| GAUSSIAN | GARCH(1,1) | 100 | 8 | 2.00% | 1.017–3.896% | 0.737–5.315% |
+| GAUSSIAN | GARCH(1,1) | 250 | 8 | 2.00% | 1.017–3.896% | 0.737–5.315% |
+| GAUSSIAN | AR(1)+GARCH(1,1) | 100 | 17 | 4.25% | 2.670–6.700% | 2.121–8.334% |
+| GAUSSIAN | AR(1)+GARCH(1,1) | 250 | 14 | 3.50% | 2.096–5.789% | 1.629–7.358% |
+| STUDENT_T5 | IID | 100 | 1 | 0.25% | 0.044–1.402% | 0.024–2.602% |
+| STUDENT_T5 | IID | 250 | 8 | 2.00% | 1.017–3.896% | 0.737–5.315% |
+| STUDENT_T5 | AR(1) | 100 | 17 | 4.25% | 2.670–6.700% | 2.121–8.334% |
+| STUDENT_T5 | AR(1) | 250 | 13 | 3.25% | 1.909–5.480% | 1.471–7.027% |
+| STUDENT_T5 | GARCH(1,1) | 100 | 9 | 2.25% | 1.188–4.220% | 0.874–5.666% |
+| STUDENT_T5 | GARCH(1,1) | 250 | 6 | 1.50% | 0.689–3.233% | 0.479–4.593% |
+| STUDENT_T5 | AR(1)+GARCH(1,1) | 100 | 21 | 5.25% | 3.459–7.892% | 2.809–9.604% |
+| STUDENT_T5 | AR(1)+GARCH(1,1) | 250 | 14 | 3.50% | 2.096–5.789% | 1.629–7.358% |
+
+Independent recomputation of all 16 pointwise and Bonferroni Wilson intervals from integer counts matched the artifact exactly (maximum endpoint difference 0). The aggregate was 185/6,400 false qualifications (2.891%), with rates from 0.25% to 5.25%. One scenario failed the frozen screen: Student-t(5) AR(1)+GARCH(1,1), n=100, with 21/400 false qualifications (5.25%) and a simultaneous interval of 2.809%–9.604%. The candidate therefore remains `CALIBRATION_SCREEN_FAIL`.
+
+No independent confirmation was launched because the predeclared development screen failed. Do not change the HAC lag, degrees-of-freedom rule, or scenario grid in response to this result and do not promote the candidate. It remains diagnostic-only and disconnected from production. The candidate's development result is not market evidence.
+
 ## Workflow hardening
 
 PR [#61](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/61) was merged as commit `8677c53e1e8b0be57756791ac4ef948a55ba6a8a`. It:
