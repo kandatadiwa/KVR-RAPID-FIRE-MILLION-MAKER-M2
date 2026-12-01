@@ -29,6 +29,20 @@ def _lag_correlation(values: list[float], lag: int) -> float:
     return numerator / denominator
 
 
+def test_mammen_innovations_have_declared_first_three_moments() -> None:
+    values = _dependent_mammen_multipliers(
+        random.Random(20261201), sample_size=60_000, lag_count=0
+    )
+    mean = sum(values) / len(values)
+    centered = [value - mean for value in values]
+    variance = sum(value * value for value in centered) / len(centered)
+    third_moment = sum(value**3 for value in centered) / len(centered)
+
+    assert mean == pytest.approx(0.0, abs=0.015)
+    assert variance == pytest.approx(1.0, abs=0.025)
+    assert third_moment == pytest.approx(1.0, abs=0.04)
+
+
 def test_dependent_mammen_kernel_matches_bartlett_covariance() -> None:
     values = _dependent_mammen_multipliers(
         random.Random(2026), sample_size=60_000, lag_count=4
