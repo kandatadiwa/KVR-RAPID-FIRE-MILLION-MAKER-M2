@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - research/self-normalized-mean-candidate
+      - main
     paths:
       - "src/kvr_rapid_fire/portfolio_confidence_self_normalized_candidate.py"
       - "scripts/run_portfolio_gate_self_normalized_candidate_calibration.py"
@@ -53,3 +54,23 @@ jobs:
           path: artifacts/portfolio-gate-self-normalized-candidate-development/*
           if-no-files-found: error
           retention-days: 90
+
+      - name: Require a passing development screen before confirmation
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(
+              Path(
+                  "artifacts/portfolio-gate-self-normalized-candidate-development/"
+                  "portfolio_gate_self_normalized_candidate_calibration.json"
+              ).read_text(encoding="utf-8")
+          )
+          status = report["screen_status"]
+          print(f"Development screen: {status}")
+          if status != "NO_FAMILYWISE_EVIDENCE_OF_INFLATION":
+              raise SystemExit(
+                  "Development screen failed; independent confirmation is not authorized."
+              )
+          PY
