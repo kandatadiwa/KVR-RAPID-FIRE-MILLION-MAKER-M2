@@ -411,8 +411,9 @@ def calibrate_block_bootstrap_null(
     seed: int = 314159,
     alpha: float = 0.05,
     autocorrelation: float = 0.5,
+    distribution: str = "GAUSSIAN",
 ) -> dict[str, Any]:
-    """Estimate empirical type-I error under iid and stationary AR(1) zero-mean nulls.
+    """Estimate empirical type-I error for the production test under iid and AR(1) nulls.
 
     This is an explicit research diagnostic, separate from strategy qualification.
     It reuses the production p-value routine and reports Monte Carlo uncertainty;
@@ -453,9 +454,19 @@ def calibrate_block_bootstrap_null(
     ):
         raise ValueError("autocorrelation must be finite and between -0.95 and 0.95")
 
+    if distribution not in {"GAUSSIAN", "STUDENT_T5"}:
+        raise ValueError("distribution must be GAUSSIAN or STUDENT_T5")
+
+    def draw_innovation(rng: random.Random) -> float:
+        if distribution == "GAUSSIAN":
+            return rng.gauss(0.0, 1.0)
+        numerator = rng.gauss(0.0, 1.0)
+        chi_square = sum(rng.gauss(0.0, 1.0) ** 2 for _ in range(5))
+        return numerator / sqrt(chi_square / 5.0) / sqrt(5.0 / 3.0)
+
     scenarios = (
-        ("IID_GAUSSIAN", 0.0),
-        ("STATIONARY_AR1", float(autocorrelation)),
+        (f"IID_{distribution}", 0.0),
+        (f"STATIONARY_AR1_{distribution}", float(autocorrelation)),
     )
     scenario_results: list[dict[str, Any]] = []
     for scenario_index, (scenario_name, rho) in enumerate(scenarios):
@@ -463,16 +474,13 @@ def calibrate_block_bootstrap_null(
         rejected = 0
         for simulation_index in range(simulation_replicates):
             if rho == 0.0:
-                values = [data_rng.gauss(0.0, 1.0) for _ in range(sample_size)]
+                values = [draw_innovation(data_rng) for _ in range(sample_size)]
             else:
                 innovation_scale = sqrt(1.0 - rho * rho)
-                previous = data_rng.gauss(0.0, 1.0)
+                previous = draw_innovation(data_rng)
                 values = [previous]
                 for _ in range(sample_size - 1):
-                    previous = (
-                        rho * previous
-                        + innovation_scale * data_rng.gauss(0.0, 1.0)
-                    )
+                    previous = rho * previous + innovation_scale * draw_innovation(data_rng)
                     values.append(previous)
             _, p_value, _ = _bootstrap_null_p_value(
                 values,
@@ -504,12 +512,14 @@ def calibrate_block_bootstrap_null(
         "simulation_replicates": simulation_replicates,
         "bootstrap_replicates_per_simulation": bootstrap_replicates,
         "sample_size": sample_size,
+        "distribution": distribution,
+        "production_block_length_rule": "ceil(sqrt(sample_size))",
         "alpha": float(alpha),
         "seed": seed,
         "scenarios": scenario_results,
         "interpretation": (
             "Empirical null rejection rates with Wilson Monte Carlo intervals. "
-            "The iid Gaussian and stationary AR(1) scenarios are controlled "
+            f"The iid and stationary AR(1) {distribution} scenarios are controlled "
             "synthetic nulls, not a complete model of market returns. An interval "
             "that excludes nominal alpha is a calibration warning; an interval "
             "that includes alpha is not proof of validity. This diagnostic does "
