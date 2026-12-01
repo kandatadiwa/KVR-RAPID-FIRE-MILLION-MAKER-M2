@@ -222,6 +222,7 @@ def summarize_dependent_wild_log_return_gate(
         "observation_count": observation_count,
         "fold_count": fold_count,
         "bootstrap_replicates": bootstrap_replicates,
+        "alpha_one_sided": CANDIDATE_ALPHA,
         "hac_lag_count": hac_lag_count,
         "multiplier_kernel": "BARTLETT_DEPENDENT_GAUSSIAN",
         "observed_mean_log_return": observed_mean,
