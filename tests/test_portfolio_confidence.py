@@ -385,11 +385,20 @@ def test_significance_block_length_sensitivity_recalculates_holm() -> None:
             row["holm_adjusted_p_value"] >= row["raw_one_sided_p_value"]
             for row in rows
         )
+        assert all(row["family_wise_significant"] is None for row in rows)
         assert all(
-            row["family_wise_significant"]
+            row["nominal_holm_threshold_crossed"]
             == (row["holm_adjusted_p_value"] <= first["alpha"])
             for row in rows
         )
+        assert candidate["family_wise_significant"] is None
+        assert candidate["status"] == "INFERENCE_UNCALIBRATED"
+        assert candidate["nominal_holm_threshold_crossed"] == (
+            candidate["holm_adjusted_p_value"] <= first["alpha"]
+        )
+    assert first["inference_enabled"] is False
+    assert first["inference_status"] == "UNCALIBRATED_FOR_TESTED_SYNTHETIC_NULLS"
+    assert first["holm_adjusted_p_values_are_diagnostic_only"] is True
 
 
 
