@@ -91,6 +91,20 @@ Consequently, the following remain unknown and must not be inferred:
 
 The local endpoint is `POST /api/research/model-walk-forward-all`. It requires a running local API connected to a verified DEMO MT5 account and explicit per-symbol cost assumptions. This environment cannot execute that request against the user's desktop terminal.
 
+### DEMO export and independent import audit
+
+PR [#78](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/78) was merged as `79ea41a74d16e756da775a86370ce4d0e53895d0`. The dashboard can now export up to 100,000 closed DEMO M1 bars with broker/server metadata, symbol contract fields, per-bar broker-reported spread points, and the source OHLC/timestamp audit. The endpoint rechecks DEMO mode and Market Watch membership and is READ-ONLY.
+
+The companion `scripts/audit_demo_market_data_export.py` utility independently recomputes the integrity counters, compares them with the exporter metadata, calculates a SHA-256 checksum, and summarizes the broker-reported spread-point observations. It does not alter the source rows. Time gaps above 90 seconds remain elapsed-time observations; no market calendar or missing-session classification is inferred. Commission and slippage remain explicitly uncaptured.
+
+After exporting a symbol from the local dashboard, preserve the CSV and run:
+
+```powershell
+python scripts/audit_demo_market_data_export.py "C:\path\to\KVR_M2_DEMO_M1_XAUUSD.csv"
+```
+
+The companion audit JSON is suitable for attaching alongside the raw CSV. It is not a substitute for per-symbol cost capture or the held-out walk-forward. The GitHub runner cannot access the local MT5 terminal, and no actual broker history or empirical walk-forward result is present in this repository yet.
+
 ## Required evidence before M2 can advance
 
 1. Export or capture the exact closed M1 history used for every Market Watch instrument, with symbol, broker/server, account mode, retrieval timestamp, first/last bar time, requested/received count, and SHA-256 checksum.

@@ -117,6 +117,14 @@ Provide instrument-specific commission and slippage assumptions separately
 before interpreting net performance. The export is local DEMO data and does
 not submit, modify, or close broker orders.
 
+The dashboard export can be independently checked before research ingestion. Preserve the original CSV and run:
+
+```powershell
+python scripts/audit_demo_market_data_export.py "C:\path\to\KVR_M2_DEMO_M1_XAUUSD.csv"
+```
+
+The command writes a companion `.audit.json` with the source SHA-256, independently recomputed OHLC/timestamp checks, a comparison against the exporter audit, elapsed gaps, and descriptive spread-point statistics. It never repairs, fills, deduplicates, or reorders bars. A `PASS_INTEGRITY_WITH_REVIEWABLE_TIME_GAPS` result still requires review of the timestamps; gaps are not automatically classified as missing market bars. Commission and slippage remain uncaptured.
+
 ## Causal M1 feature dataset export
 
 In the Historical M1 Research Backtest panel, select a Market Watch instrument,
