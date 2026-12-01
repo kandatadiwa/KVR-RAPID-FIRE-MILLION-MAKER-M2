@@ -4,9 +4,6 @@ import random
 from math import expm1, floor, fsum, isfinite, log1p, sqrt
 from typing import Any
 
-from kvr_rapid_fire.portfolio_confidence_candidate import (
-    generate_null_log_returns,
-)
 
 CANDIDATE_ALPHA = 0.025
 
