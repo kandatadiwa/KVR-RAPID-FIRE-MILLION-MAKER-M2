@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-from math import expm1, floor, isfinite, log1p, sqrt
-from statistics import NormalDist
+from math import ceil, exp, expm1, floor, fsum, isfinite, lgamma, log, log1p, sqrt
 from typing import Any
 
 import numpy as np
@@ -148,7 +147,7 @@ def upper_order_statistic_rank(
     family_alpha: float = CALIBRATION_FAMILY_ALPHA,
     family_size: int,
 ) -> int:
-    """Conservative normal-approximation rank for a family-wise upper quantile bound."""
+    """Exact-binomial rank for a family-wise upper quantile bound."""
     if (
         not isinstance(simulations, int)
         or isinstance(simulations, bool)
@@ -161,10 +160,31 @@ def upper_order_statistic_rank(
         raise ValueError("family_alpha must be between zero and one")
     if not isinstance(family_size, int) or isinstance(family_size, bool) or family_size < 1:
         raise ValueError("family_size must be a positive integer")
-    z = NormalDist().inv_cdf(1.0 - family_alpha / family_size)
-    standard_deviation = sqrt(simulations * quantile * (1.0 - quantile))
-    rank = int(np.ceil(simulations * quantile + z * standard_deviation + 1.0))
-    return min(simulations, max(1, rank))
+    tail_probability = family_alpha / family_size
+    mode = min(simulations, floor((simulations + 1) * quantile))
+    log_mass = (
+        lgamma(simulations + 1)
+        - lgamma(mode + 1)
+        - lgamma(simulations - mode + 1)
+        + mode * log(quantile)
+        + (simulations - mode) * log1p(-quantile)
+    )
+    masses = [0.0] * (simulations + 1)
+    masses[mode] = exp(log_mass)
+    for index in range(mode, simulations):
+        masses[index + 1] = (
+            masses[index]
+            * (simulations - index)
+            / (index + 1)
+            * quantile
+            / (1.0 - quantile)
+        )
+    upper_tail = 0.0
+    for index in range(simulations, mode - 1, -1):
+        upper_tail = fsum((upper_tail, masses[index]))
+        if upper_tail > tail_probability:
+            return min(simulations, max(1, index + 1))
+    return max(1, mode)
 
 
 def summarize_least_favourable_hac_gate(
