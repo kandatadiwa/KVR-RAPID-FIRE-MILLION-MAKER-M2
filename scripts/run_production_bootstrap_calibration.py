@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+from math import ceil, sqrt
 import platform
 import sys
 from datetime import UTC, datetime
@@ -84,7 +85,7 @@ def main() -> int:
                 scenarios.append({
                     "distribution": distribution,
                     "sample_size": sample_size,
-                    "production_block_length": min(sample_size, max(2, int(sample_size**0.5 + 0.999999))),
+                    "production_block_length": min(sample_size, max(2, ceil(sqrt(sample_size)))),
                     **row,
                 })
 
