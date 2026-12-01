@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from kvr_rapid_fire.bootstrap_calibration import (
+    _exact_mcnemar_p_value,
     _hac_mean_standard_error,
     _studentized_block_bootstrap_p_value,
     calibrate_studentized_bootstrap_null,
@@ -126,3 +127,13 @@ def test_calibration_comparison_validates_grid() -> None:
         calibrate_studentized_bootstrap_null(block_lengths=(0,))
     with pytest.raises(ValueError, match="hac_lag_counts"):
         calibrate_studentized_bootstrap_null(hac_lag_counts=(-1,))
+
+
+def test_exact_mcnemar_p_value_handles_discordant_pairs() -> None:
+    assert _exact_mcnemar_p_value(0, 0) == 1.0
+    assert _exact_mcnemar_p_value(10, 0) == pytest.approx(2 / 2**10)
+    assert _exact_mcnemar_p_value(0, 10) == pytest.approx(2 / 2**10)
+    assert _exact_mcnemar_p_value(5, 5) == 1.0
+    assert _exact_mcnemar_p_value(8, 2) == pytest.approx(
+        2 * sum(__import__("math").comb(10, k) for k in range(3)) / 2**10
+    )
