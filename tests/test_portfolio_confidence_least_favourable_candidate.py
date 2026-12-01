@@ -79,6 +79,9 @@ def test_upper_order_rank_is_conservative_and_monotone() -> None:
     assert 2925 < rank_small < 3000
     assert rank_large > rank_small
     assert upper_order_statistic_rank(
+        3000, quantile=0.975, family_alpha=0.01, family_size=54
+    ) == 2954
+    assert upper_order_statistic_rank(
         3000, quantile=0.975, family_alpha=0.01, family_size=36
     ) >= rank_small
 
