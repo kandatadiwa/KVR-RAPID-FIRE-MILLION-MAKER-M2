@@ -290,6 +290,100 @@ async def research_backtest(
 
 
 
+@app.post("/api/research/market-data/{symbol}")
+async def research_market_data_export(
+    symbol: str,
+    bars_count: int = Query(default=50000, ge=100, le=100000),
+) -> dict[str, Any]:
+    """Export closed DEMO M1 OHLC and broker-reported bar spread for external audit."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    try:
+        account = await asyncio.to_thread(adapter.account_snapshot)
+        if account.get("trade_mode") != "DEMO":
+            raise HTTPException(
+                status_code=403,
+                detail="M2 safety block: market-data export requires a DEMO account.",
+            )
+        visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+        if symbol not in visible_symbols:
+            raise HTTPException(
+                status_code=404,
+                detail="Symbol is not present in the visible Market Watch universe.",
+            )
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        history_quality = await asyncio.to_thread(audit_ohlc_history, history)
+        symbol_info = await asyncio.to_thread(adapter.symbol_info, symbol)
+        timestamps = [int(row["time"]) for row in history if "time" in row]
+        return {
+            "symbol": symbol,
+            "timeframe": "M1",
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY",
+            "server": account.get("server"),
+            "company": account.get("company"),
+            "currency": account.get("currency"),
+            "generated_at": datetime.now(UTC).isoformat(),
+            "requested_bars": bars_count,
+            "received_bars": len(history),
+            "history_window": {
+                "first_bar_time": timestamps[0] if timestamps else None,
+                "last_bar_time": timestamps[-1] if timestamps else None,
+                "span_days": (
+                    (timestamps[-1] - timestamps[0]) / 86400.0
+                    if len(timestamps) >= 2
+                    else 0.0
+                ),
+            },
+            "history_quality": history_quality,
+            "symbol_contract": (
+                {
+                    key: symbol_info.get(key)
+                    for key in (
+                        "digits",
+                        "point",
+                        "tick_size",
+                        "tick_value",
+                        "volume_min",
+                        "volume_step",
+                        "contract_size",
+                        "currency_base",
+                        "currency_profit",
+                        "currency_margin",
+                    )
+                }
+                if symbol_info
+                else None
+            ),
+            "cost_capture": {
+                "bar_spread_field": "spread in broker points per M1 bar",
+                "commission_bps_round_trip": None,
+                "slippage_bps_per_side": None,
+                "note": (
+                    "Commission and slippage are not present in OHLC history and "
+                    "must be supplied explicitly for net-return evaluation."
+                ),
+            },
+            "bars": history,
+            "interpretation": (
+                "The export contains closed M1 bars only; the current forming candle "
+                "is excluded by the MT5 adapter. Broker-reported spread is retained "
+                "in points when available. It is not a tick-by-tick executable spread "
+                "series. Commission and slippage are not inferred. Gaps are elapsed-time "
+                "observations and are not automatically classified as missing sessions. "
+                "This endpoint is DEMO-only and READ-ONLY."
+            ),
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("DEMO M1 market-data export failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
 @app.post("/api/research/features/{symbol}")
 async def research_feature_dataset(
     symbol: str,
