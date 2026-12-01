@@ -74,7 +74,11 @@ def _write_export(
         "# requested_bars=50000",
         f"# received_bars={len(bars)}",
         (
-            "# history_window="
+    history_window = {
+        "first_bar_time": timestamps[0] if timestamps else None,
+        "last_bar_time": timestamps[-1] if timestamps else None,
+    }
+            f"{json.dumps(history_window)}"
             f"{json.dumps({'first_bar_time': timestamps[0] if timestamps else None, 'last_bar_time': timestamps[-1] if timestamps else None})}"
         ),
         f"# history_quality={json.dumps(quality)}",
