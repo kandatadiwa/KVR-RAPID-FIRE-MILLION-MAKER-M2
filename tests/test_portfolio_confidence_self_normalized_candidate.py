@@ -8,9 +8,9 @@ from statistics import NormalDist
 import pytest
 
 from kvr_rapid_fire.portfolio_confidence_self_normalized_candidate import (
-    _self_normalized_mean_statistic,
     CANDIDATE_ALPHA,
     SELF_NORMALIZED_CRITICAL,
+    _self_normalized_mean_statistic,
     summarize_self_normalized_log_return_gate,
 )
 
