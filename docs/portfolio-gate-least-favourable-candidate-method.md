@@ -1,0 +1,45 @@
+# Least-favourable finite-sample HAC candidate — predeclared development design
+
+## Separation
+
+This candidate is a separate diagnostic research method. It is not imported by the production API, existing portfolio confidence gate, multiple-testing family, order engine, risk controls, or execution permissions. The production gate and all earlier candidates remain unchanged.
+
+## Statistic
+
+The null hypothesis is:
+
+\`H0: E[log(1 + simple_return)] <= 0\`
+
+For each sample, the candidate calculates the mean log return and a Newey-West/Bartlett HAC standard error using the fixed lag rule:
+
+\`floor(4 * (n / 100)^(2/9))\`, bounded to \`[1, n-1]\`.
+
+The test statistic is the mean log return divided by its HAC standard error. The one-sided target remains 2.5%, matching the lower-tail requirement of the existing two-sided 95% interval.
+
+## Least-favourable critical-value construction
+
+For each supported sample size (100, 250, 500), the calibration sample contains 3,000 simulations in each of 18 predeclared distribution/process cells. For each cell, the 97.5th-percentile upper order-statistic bound is calculated using a conservative normal approximation with 99% family-wise coverage across the 18 cells at that sample size. The candidate critical value for that sample size is the maximum of those 18 upper bounds.
+
+The critical value is not selected from the development holdout or independent confirmation outcomes. It is derived only from the separate calibration seed and frozen before either evaluation sample is generated.
+
+## Frozen null grid
+
+- Distributions: Gaussian, standardized Student-t(5), and standardized Student-t(3).
+- Processes: IID; AR(1) rho=0.5; AR(1) rho=0.75; GARCH(1,1); AR(1) rho=0.5 plus GARCH(1,1); AR(1) rho=0.75 plus GARCH(1,1).
+- Sample sizes: 100, 250, and 500; 54 total scenarios.
+- Zero-mean log returns; 0.5% volatility per event; 500 burn-in observations.
+- GARCH(1,1): omega=0.04, alpha=0.08, beta=0.88, unconditional variance 1.
+- AR(1) recursion uses the stationary variance-preserving innovation scale \`sqrt(1-rho^2)\`.
+- Calibration: 3,000 simulations per scenario, base seed 1,010,101.
+- Independent development holdout: 2,000 simulations per scenario, base seed 2,020,202.
+- Independent confirmation seed reserved before development: 3,030,303; confirmation is not launched unless the development holdout screen passes.
+
+The calibration and holdout use separate deterministic per-scenario seed streams. The confirmation seed is distinct from both.
+
+## Frozen development screen
+
+Each holdout scenario reports a pointwise 95% Wilson interval and a Bonferroni simultaneous Wilson interval across all 54 cells. The screen fails if any simultaneous lower endpoint exceeds 2.5% or any observed false-qualification rate exceeds 5%. A passing screen is only permission to run the independent confirmation; it is not proof of exact calibration, power, market validity, profitability, or a strategy GO.
+
+## Safety boundary
+
+All results are synthetic null diagnostics. The candidate remains disconnected from production regardless of outcome. No production inference, qualification threshold, strategy parameter, risk control, or execution permission is changed.
