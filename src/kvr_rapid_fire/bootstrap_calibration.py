@@ -162,6 +162,9 @@ def _null_sample(
 
     scale = sqrt(1.0 - rho * rho)
     previous = innovation()
+    if distribution == "STUDENT_T5" and rho != 0.0:
+        for _ in range(200):
+            previous = rho * previous + scale * innovation()
     values = [previous]
     for _ in range(sample_size - 1):
         previous = rho * previous + scale * innovation()
@@ -306,7 +309,7 @@ def calibrate_studentized_bootstrap_null(
                                     rng=bootstrap_rng,
                                 )
                                 sample_mean = sum(sample) / sample_size
-                                if sample_mean >= observed_mean:
+                                if sample_mean >= 0.0:
                                     raw_exceedances += 1
                                 sample_se = _hac_mean_standard_error(
                                     sample, lag_count=hac_lag_count
@@ -404,6 +407,7 @@ def calibrate_studentized_bootstrap_null(
         "hac_lag_counts": (
             list(hac_lag_counts) if hac_lag_counts is not None else "automatic"
         ),
+        "student_t5_ar1_burn_in_steps": 200,
         "scenarios": rows,
         "paired_comparisons": paired_rows,
         "interpretation": (
