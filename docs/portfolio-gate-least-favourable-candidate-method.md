@@ -18,7 +18,7 @@ The test statistic is the mean log return divided by its HAC standard error. The
 
 ## Least-favourable critical-value construction
 
-For each supported sample size (100, 250, 500), the calibration sample contains 3,000 simulations in each of 18 predeclared distribution/process cells. For each cell, the 97.5th-percentile upper order-statistic bound is calculated using a conservative normal approximation with 99% family-wise coverage across all 54 distribution/process/sample-size cells. The candidate critical value for that sample size is the maximum of those 18 upper bounds.
+For each supported sample size (100, 250, 500), the calibration sample contains 3,000 simulations in each of 18 predeclared distribution/process cells. For each cell, the 97.5th-percentile upper order-statistic bound is calculated using the exact binomial order-statistic bound with 99% family-wise coverage across all 54 distribution/process/sample-size cells. The candidate critical value for that sample size is the maximum of those 18 upper bounds.
 
 The critical value is not selected from the development holdout or independent confirmation outcomes. It is derived only from the separate calibration seed and frozen before either evaluation sample is generated.
 
