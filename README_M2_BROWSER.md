@@ -100,6 +100,23 @@ Execution is off unless all three are set and the application is restarted: ACCO
 Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, and a maximum of three concurrent positions per instrument. These are loss-at-stop ceilings, not rules to close a position after a small adverse move; the structurally justified stop remains in place. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission. This is experimental DEMO automation, not evidence of a profitable edge; verify risk amounts and broker contract calculations in your DEMO terminal before arming.
 
 
+## Raw DEMO M1 market-data export
+
+The Historical M1 Research Backtest panel includes **Export raw DEMO M1
+history**. It calls the read-only endpoint
+`POST /api/research/market-data/{symbol}`, rechecks DEMO account mode and
+visible Market Watch membership, and exports up to 100,000 closed M1 bars.
+The CSV includes OHLC, tick volume, broker-reported per-bar spread points,
+real volume, the selected symbol's contract metadata, the UTC history window,
+and an OHLC/timestamp integrity audit.
+
+The export excludes the currently forming candle. It does not invent
+commission or slippage: those fields are explicitly marked as not captured.
+The broker's bar spread points are not a tick-by-tick executable spread series.
+Provide instrument-specific commission and slippage assumptions separately
+before interpreting net performance. The export is local DEMO data and does
+not submit, modify, or close broker orders.
+
 ## Causal M1 feature dataset export
 
 In the Historical M1 Research Backtest panel, select a Market Watch instrument,
