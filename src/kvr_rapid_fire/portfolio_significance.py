@@ -54,14 +54,17 @@ def summarize_multiple_testing_edge_significance(
     minimum_observations: int = 100,
     minimum_folds: int = 5,
 ) -> dict[str, Any]:
-    """Apply per-symbol block-bootstrap mean tests and Holm family-wise correction.
+    """Compute exploratory per-symbol bootstrap p-values and Holm diagnostics.
+
+    The production raw-mean bootstrap is currently uncalibrated under tested
+    synthetic nulls. Holm-adjusted values are therefore diagnostic only and
+    family-wise significance is deliberately withheld until an independently
+    validated inferential method is available.
 
     The family includes every completed result with a unique symbol, including
     invalid and underpowered results. Those results receive a conservative p=1
-    placeholder for Holm adjustment only; they are not treated as measured
-    bootstrap p-values. Malformed evidence is reported as invalid, never silently
-    removed from the family. Raw p-values for assessable symbols use a centered
-    circular moving-block bootstrap null.
+    placeholder for Holm adjustment only. Malformed evidence is reported as
+    invalid, never silently removed from the family.
     """
     if not isinstance(results, list):
         raise ValueError("results must be a list")
@@ -284,7 +287,8 @@ def summarize_multiple_testing_edge_significance(
     for row in candidates:
         adjusted_p = adjusted[family_key_by_symbol[row["symbol"]]]
         row["holm_adjusted_p_value"] = adjusted_p
-        row["family_wise_significant"] = adjusted_p <= alpha
+        row["nominal_holm_threshold_crossed"] = adjusted_p <= alpha
+        row["family_wise_significant"] = None
         row["block_length_sensitivity"] = [
             {
                 "scenario": scenario,
@@ -295,19 +299,16 @@ def summarize_multiple_testing_edge_significance(
                 "holm_adjusted_p_value": sensitivity_adjusted[scenario][
                     family_key_by_symbol[row["symbol"]]
                 ],
-                "family_wise_significant": (
+                "nominal_holm_threshold_crossed": (
                     sensitivity_adjusted[scenario][family_key_by_symbol[row["symbol"]]]
                     <= alpha
                 ),
+                "family_wise_significant": None,
             }
             for scenario in ("HALF_BASE", "BASE", "DOUBLE_BASE")
         ]
         row.pop("_block_sensitivity", None)
-        row["status"] = (
-            "FAMILY_WISE_SIGNIFICANT"
-            if adjusted_p <= alpha
-            else "NOT_SIGNIFICANT_AFTER_HOLM"
-        )
+        row["status"] = "INFERENCE_UNCALIBRATED"
     for group in (unassessed, invalid):
         for row in group:
             family_key = row.pop("_holm_family_key", None)
@@ -349,6 +350,9 @@ def summarize_multiple_testing_edge_significance(
         "unassessed_count": len(unassessed),
         "invalid_count": len(invalid),
         "alpha": alpha,
+        "inference_enabled": False,
+        "inference_status": "UNCALIBRATED_FOR_TESTED_SYNTHETIC_NULLS",
+        "holm_adjusted_p_values_are_diagnostic_only": True,
         "bootstrap_replicates": bootstrap_replicates,
         "block_length_sensitivity_replicates": sensitivity_replicates,
         "block_length_sensitivity_method": (
