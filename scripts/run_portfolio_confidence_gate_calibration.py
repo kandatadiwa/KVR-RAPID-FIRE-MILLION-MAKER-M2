@@ -114,8 +114,12 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--sample-size", type=int, default=None)
     parser.add_argument("--sample-sizes", type=_integers, default=None)
     parser.add_argument("--volatility", type=float, default=0.005)
-    parser.add_argument("--distributions", type=_distributions, default=("GAUSSIAN", "STUDENT_T5"))
-    parser.add_argument("--autocorrelations", type=_autocorrelations, default=(0.0, 0.5))
+    parser.add_argument(
+        "--distributions", type=_distributions, default=("GAUSSIAN", "STUDENT_T5")
+    )
+    parser.add_argument(
+        "--autocorrelations", type=_autocorrelations, default=(0.0, 0.5)
+    )
     parser.add_argument("--seed", type=int, default=314159)
     parser.add_argument("--output", type=Path, default=Path("artifacts/portfolio-gate-calibration"))
     args = parser.parse_args()
@@ -141,6 +145,7 @@ def main() -> int:
     args = parse_args()
     scenarios = [
         (distribution, rho)
+        (distribution, rho, sample_size)
         for distribution in args.distributions
         for rho in args.autocorrelations
         for sample_size in args.sample_sizes
