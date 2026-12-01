@@ -44,7 +44,7 @@ def _wilson_interval(
     proportion = successes / trials
     denominator = 1.0 + z * z / trials
     center = (proportion + z * z / (2.0 * trials)) / denominator
-    margin = sqrt(
+    margin = z * sqrt(
         proportion * (1.0 - proportion) / trials
         + z * z / (4.0 * trials * trials)
     ) / denominator
