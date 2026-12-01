@@ -95,6 +95,15 @@ def _write_csv(path: Path, rows: list[dict[str, Any]]) -> None:
         writer.writerows(rows)
 
 
+def _write_paired_csv(path: Path, rows: list[dict[str, Any]]) -> None:
+    if not rows:
+        raise ValueError("calibration returned no paired comparison rows")
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def main() -> int:
     args = parse_args()
     result = calibrate_studentized_bootstrap_null(
@@ -135,14 +144,18 @@ def main() -> int:
     }
     json_path = args.output / "bootstrap_calibration.json"
     csv_path = args.output / "bootstrap_calibration.csv"
+    paired_csv_path = args.output / "bootstrap_calibration_paired.csv"
     json_path.write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
     _write_csv(csv_path, result["scenarios"])
+    _write_paired_csv(paired_csv_path, result["paired_comparisons"])
     print(f"JSON report: {json_path}")
     print(f"CSV report:  {csv_path}")
+    print(f"Paired CSV:  {paired_csv_path}")
     print(f"Scenario rows: {len(result['scenarios'])}")
+    print(f"Paired comparison rows: {len(result['paired_comparisons'])}")
     print(f"Seed: {args.seed}")
     print("Production significance method changed: NO")
     return 0

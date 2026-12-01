@@ -175,9 +175,15 @@ Optional `--block-lengths` and `--hac-lags` arguments run the parameter
 sensitivity grid. Each additional combination multiplies runtime. Results are
 written to `artifacts/bootstrap-calibration/bootstrap_calibration.json` and
 `bootstrap_calibration.csv`. Preserve these files with the exact command
-parameters when reporting results. The Wilson intervals quantify Monte Carlo
-uncertainty in synthetic Type-I error; they are not confidence intervals for
-trading returns. Do not choose a block length or HAC bandwidth because it
+parameters when reporting results. The runner also writes
+`bootstrap_calibration_paired.csv`, which compares raw-mean and HAC-studentized
+rejection decisions on the same simulated datasets. It reports concordant and
+discordant rejection counts, the difference in rejection rates, and a two-sided
+exact McNemar/binomial p-value for the paired discordant outcomes. This paired
+test compares rejection frequencies under the specified synthetic null; it does
+not establish that either method is correctly calibrated. The Wilson intervals
+quantify Monte Carlo uncertainty in synthetic Type-I error; they are not
+confidence intervals for trading returns. Do not choose a block length or HAC bandwidth because it
 produces the most favorable rejection rate. The repository also provides the **KVR Synthetic Bootstrap Calibration**
 GitHub Actions workflow. A small screening run is launched when the runner or
 calibration implementation is merged to `main`. For a custom run, open

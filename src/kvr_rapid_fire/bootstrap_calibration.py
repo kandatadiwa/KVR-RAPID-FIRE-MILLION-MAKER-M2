@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import random
-from math import floor, isfinite, sqrt
+from math import comb, floor, isfinite, sqrt
 from typing import Any
 
 
@@ -98,6 +98,16 @@ def _wilson_interval(successes: int, trials: int) -> tuple[float, float]:
         + z * z / (4 * trials * trials)
     ) / denominator
     return max(0.0, center - margin), min(1.0, center + margin)
+
+
+def _exact_mcnemar_p_value(raw_only: int, studentized_only: int) -> float:
+    """Two-sided exact McNemar/binomial p-value for paired rejection flags."""
+    discordant = raw_only + studentized_only
+    if discordant == 0:
+        return 1.0
+    tail = min(raw_only, studentized_only)
+    probability = sum(comb(discordant, index) for index in range(tail + 1)) / (2 ** discordant)
+    return min(1.0, 2.0 * probability)
 
 
 def _null_sample(
@@ -198,6 +208,7 @@ def calibrate_studentized_bootstrap_null(
         raise ValueError("hac_lag_counts must contain valid non-negative bandwidths")
 
     rows: list[dict[str, Any]] = []
+    paired_rows: list[dict[str, Any]] = []
     scenario_index = 0
     for distribution in distributions:
         for sample_size in sample_sizes:
@@ -225,6 +236,10 @@ def calibrate_studentized_bootstrap_null(
                     for hac_lag_count in selected_lags:
                         raw_rejections = 0
                         studentized_rejections = 0
+                        both_reject = 0
+                        raw_only = 0
+                        studentized_only = 0
+                        neither_reject = 0
                         # Keep bootstrap draws paired across HAC bandwidths.
                         # The raw-mean result must not change when only its
                         # comparator's studentization bandwidth changes.
@@ -267,8 +282,37 @@ def calibrate_studentized_bootstrap_null(
                             studentized_p = (
                                 studentized_exceedances + 1
                             ) / (bootstrap_replicates + 1)
-                            raw_rejections += raw_p <= alpha
-                            studentized_rejections += studentized_p <= alpha
+                            raw_reject = raw_p <= alpha
+                            studentized_reject = studentized_p <= alpha
+                            raw_rejections += raw_reject
+                            studentized_rejections += studentized_reject
+                            if raw_reject and studentized_reject:
+                                both_reject += 1
+                            elif raw_reject:
+                                raw_only += 1
+                            elif studentized_reject:
+                                studentized_only += 1
+                            else:
+                                neither_reject += 1
+
+                        paired_rows.append({
+                            "distribution": distribution,
+                            "sample_size": sample_size,
+                            "null_autocorrelation": float(rho),
+                            "block_length": block_length,
+                            "hac_lag_count": hac_lag_count,
+                            "simulations": simulation_replicates,
+                            "both_reject": both_reject,
+                            "raw_only_reject": raw_only,
+                            "studentized_only_reject": studentized_only,
+                            "neither_reject": neither_reject,
+                            "raw_minus_studentized_rejection_rate": (
+                                raw_rejections - studentized_rejections
+                            ) / simulation_replicates,
+                            "exact_mcnemar_p_value": _exact_mcnemar_p_value(
+                                raw_only, studentized_only
+                            ),
+                        })
 
                         for method, rejected in (
                             ("CENTERED_RAW_MEAN", raw_rejections),
@@ -312,6 +356,7 @@ def calibrate_studentized_bootstrap_null(
             list(hac_lag_counts) if hac_lag_counts is not None else "automatic"
         ),
         "scenarios": rows,
+        "paired_comparisons": paired_rows,
         "interpretation": (
             "Synthetic Type-I error comparison between the existing centered raw-mean "
             "block bootstrap and an exploratory HAC-studentized block bootstrap. "
