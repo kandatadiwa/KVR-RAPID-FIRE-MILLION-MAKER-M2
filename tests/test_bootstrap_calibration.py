@@ -6,8 +6,8 @@ import pytest
 
 from kvr_rapid_fire.bootstrap_calibration import (
     _exact_mcnemar_p_value,
-    _paired_rejection_difference_interval,
     _hac_mean_standard_error,
+    _paired_rejection_difference_interval,
     _studentized_block_bootstrap_p_value,
     calibrate_studentized_bootstrap_null,
 )
