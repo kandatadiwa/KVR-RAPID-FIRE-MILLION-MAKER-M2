@@ -100,7 +100,7 @@ The companion `scripts/audit_demo_market_data_export.py` utility independently r
 After exporting a symbol from the local dashboard, preserve the CSV and run:
 
 ```powershell
-python scripts/audit_demo_market_data_export.py "C:\\path\\to\\KVR_M2_DEMO_M1_XAUUSD.csv"
+python scripts/audit_demo_market_data_export.py "C:\path\to\KVR_M2_DEMO_M1_XAUUSD.csv"
 ```
 
 The companion audit JSON is suitable for attaching alongside the raw CSV. It is not a substitute for per-symbol cost capture or the held-out walk-forward. The GitHub runner cannot access the local MT5 terminal, and no actual broker history or empirical walk-forward result is present in this repository yet.
