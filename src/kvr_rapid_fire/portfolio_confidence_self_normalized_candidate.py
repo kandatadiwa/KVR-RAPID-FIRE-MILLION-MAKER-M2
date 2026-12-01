@@ -4,6 +4,7 @@ from math import expm1, fsum, isfinite, log1p, sqrt
 from typing import Any
 
 CANDIDATE_ALPHA = 0.025
+SUPPORTED_SAMPLE_SIZES = (100, 250)
 SELF_NORMALIZED_CRITICAL = 6.82
 REFERENCE_PATHS_PER_SAMPLE_SIZE = 500_000
 REFERENCE_SEED_N100 = 8_675_409
@@ -95,6 +96,17 @@ def summarize_self_normalized_log_return_gate(
         fold_count += trade_count > 0
 
     observation_count = len(returns)
+    if observation_count not in SUPPORTED_SAMPLE_SIZES:
+        return {
+            "status": "UNVALIDATED_SAMPLE_SIZE",
+            "observation_count": observation_count,
+            "fold_count": fold_count,
+            "supported_sample_sizes": list(SUPPORTED_SAMPLE_SIZES),
+            "interpretation": (
+                "The candidate is restricted to sample sizes covered by its "
+                "predeclared Gaussian reference simulation."
+            ),
+        }
     if observation_count < minimum_observations or fold_count < minimum_folds:
         return {
             "status": "INSUFFICIENT_EVIDENCE",
