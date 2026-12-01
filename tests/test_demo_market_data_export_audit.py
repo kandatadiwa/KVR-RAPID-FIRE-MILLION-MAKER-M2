@@ -62,6 +62,11 @@ def _write_export(
     if quality_override is not None:
         quality = quality_override
 
+    history_window = {
+        "first_bar_time": timestamps[0] if timestamps else None,
+        "last_bar_time": timestamps[-1] if timestamps else None,
+    }
+    symbol_contract = {"digits": 2, "point": 0.01, "tick_size": 0.01}
     metadata = [
         "# symbol=XAUUSD",
         "# timeframe=M1",
@@ -73,19 +78,9 @@ def _write_export(
         "# generated_at=2026-12-01T20:00:00+00:00",
         "# requested_bars=50000",
         f"# received_bars={len(bars)}",
-        (
-    history_window = {
-        "first_bar_time": timestamps[0] if timestamps else None,
-        "last_bar_time": timestamps[-1] if timestamps else None,
-    }
-            f"{json.dumps(history_window)}"
-            f"{json.dumps({'first_bar_time': timestamps[0] if timestamps else None, 'last_bar_time': timestamps[-1] if timestamps else None})}"
-        ),
+        f"# history_window={json.dumps(history_window)}",
         f"# history_quality={json.dumps(quality)}",
-        (
-            "# symbol_contract="
-            f"{json.dumps({'digits': 2, 'point': 0.01, 'tick_size': 0.01})}"
-        ),
+        f"# symbol_contract={json.dumps(symbol_contract)}",
         "# commission_assumption=NOT_CAPTURED",
         "# slippage_assumption=NOT_CAPTURED",
         "# spread_field=broker-reported points per M1 bar",
