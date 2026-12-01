@@ -4,7 +4,6 @@ import random
 from math import expm1, floor, fsum, isfinite, log1p, sqrt
 from typing import Any
 
-
 CANDIDATE_ALPHA = 0.025
 
 
