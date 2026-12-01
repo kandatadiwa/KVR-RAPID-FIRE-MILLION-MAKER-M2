@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: kvr-least-favourable-hac-candidate-confirmation-\${{ github.ref }}
+  group: kvr-least-favourable-hac-candidate-confirmation-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -50,6 +50,6 @@ jobs:
       - name: Upload independent confirmation reports
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: kvr-portfolio-gate-least-favourable-candidate-confirmation-\${{ github.run_id }}
+          name: kvr-portfolio-gate-least-favourable-candidate-confirmation-${{ github.run_id }}
           path: artifacts/portfolio-gate-least-favourable-candidate-confirmation/
           if-no-files-found: error
