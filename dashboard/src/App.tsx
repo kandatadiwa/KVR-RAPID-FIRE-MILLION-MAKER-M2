@@ -780,6 +780,26 @@ export default function App() {
               <tbody>{item.report!.cost_stress.map(scenario => <tr key={scenario.cost_multiplier}><td>{scenario.cost_multiplier.toFixed(1)}×</td><td>{scenario.effective_total_round_trip_bps.toFixed(2)}</td><td>{scenario.total_test_trades}</td><td>{scenario.qualified_fold_count}</td><td>{scenario.positive_net_fold_fraction == null ? "—" : formatPercent(scenario.positive_net_fold_fraction)}</td><td>{scenario.pooled_net_test_metrics ? formatPercent(scenario.pooled_net_test_metrics.mean_forward_return) : "—"}</td><td>{scenario.pooled_net_test_metrics ? formatPercent(scenario.pooled_net_test_metrics.compounded_return) : "—"}</td><td>{scenario.pooled_net_test_metrics == null ? "—" : scenario.survives_positive_net_mean ? "Yes" : "No"}</td></tr>)}</tbody>
             </table></div>
           </div>)}
+          {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <section className="research-results" key={item.symbol + "-regimes"}>
+            <h4>{item.symbol} · Held-out regime coverage and outcomes</h4>
+            <p className="research-disclaimer">
+              {item.report!.regime_definition.method.replace(/_/g, " ")}; TRENDING ≥ {item.report!.regime_definition.trending_minimum_atr.toFixed(2)} ATR,
+              RANGING ≤ {item.report!.regime_definition.ranging_maximum_atr.toFixed(2)} ATR, TRANSITIONAL otherwise.
+              Labels are calculated from each completed signal bar.
+            </p>
+            <div className="table-wrap"><table><thead><tr>
+              <th>Regime</th><th>Held-out M1 samples</th><th>Sample share</th><th>Trades</th><th>Net mean</th><th>Net compounded</th><th>Win rate</th>
+            </tr></thead><tbody>{Object.entries(item.report!.heldout_regime_sample_counts).map(([regime, coverage]) => {
+              const metrics = item.report!.heldout_regime_trade_metrics[regime];
+              return <tr key={regime}>
+                <td>{regime}</td><td>{coverage.sample_count}</td><td>{formatPercent(coverage.sample_fraction)}</td>
+                <td>{metrics?.trade_count ?? 0}</td>
+                <td>{metrics?.net_metrics ? formatPercent(metrics.net_metrics.mean_forward_return) : "—"}</td>
+                <td>{metrics?.net_metrics ? formatPercent(metrics.net_metrics.compounded_return) : "—"}</td>
+                <td>{metrics?.net_metrics ? formatPercent(metrics.net_metrics.win_rate) : "—"}</td>
+              </tr>;
+            })}</tbody></table></div>
+          </section>)}
           {walkForwardReport.results.filter(item => item.status === "COMPLETED" && item.report).map(item => <div key={item.symbol + "-folds"}>
             <h4>{item.symbol} · Fold diagnostics</h4>
             <div className="table-wrap"><table><thead><tr><th>Fold</th><th>Status</th><th>Selected threshold</th><th>Test trades</th><th>Net mean</th><th>Net drawdown</th></tr></thead>
