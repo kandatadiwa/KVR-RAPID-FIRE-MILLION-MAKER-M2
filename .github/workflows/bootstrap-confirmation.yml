@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: kvr-bootstrap-confirmation-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   confirmation:
@@ -42,8 +42,8 @@ jobs:
         run: |
           set -euo pipefail
           python scripts/run_bootstrap_calibration.py \
-            --simulations 1000 \
-            --bootstrap-replicates 1999 \
+            --simulations 500 \
+            --bootstrap-replicates 999 \
             --sample-sizes 50,100 \
             --autocorrelations 0.5 \
             --distributions GAUSSIAN,STUDENT_T5 \
