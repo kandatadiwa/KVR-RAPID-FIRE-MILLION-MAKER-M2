@@ -1,10 +1,24 @@
 from __future__ import annotations
 
+import importlib.util
 from math import sqrt
+from pathlib import Path
 
 import pytest
 
-from scripts.run_portfolio_confidence_gate_calibration import _null_returns
+
+_SCRIPT_PATH = (
+    Path(__file__).resolve().parents[1]
+    / "scripts"
+    / "run_portfolio_confidence_gate_calibration.py"
+)
+_SPEC = importlib.util.spec_from_file_location(
+    "portfolio_gate_calibration_runner", _SCRIPT_PATH
+)
+assert _SPEC is not None and _SPEC.loader is not None
+_RUNNER = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(_RUNNER)
+_null_returns = _RUNNER._null_returns
 
 
 def _sample_moments(values: list[float]) -> tuple[float, float, float]:
