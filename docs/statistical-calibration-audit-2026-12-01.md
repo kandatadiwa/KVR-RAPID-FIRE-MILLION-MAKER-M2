@@ -305,6 +305,39 @@ Independent recomputation of all 16 pointwise and Bonferroni Wilson intervals fr
 
 No independent confirmation was launched because the predeclared development screen failed. Do not change the HAC lag, degrees-of-freedom rule, or scenario grid in response to this result and do not promote the candidate. It remains diagnostic-only and disconnected from production. The candidate's development result is not market evidence.
 
+## Self-normalized candidate v4 — independent confirmation: FAIL
+
+PR [#82](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/82) merged the isolated self-normalized partial-sum-bridge candidate at `50ddfde604194f0ecf267c946185bc90fe891d71`. Main-branch CI [46734356760](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46734356760) passed.
+
+The authoritative main-branch development screen [46734356857](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46734356857), artifact **15535220782**, passed its frozen 16-scenario screen: 159/6,400 false qualifications (2.484%), scenario rates 1.50%–3.75%, no Bonferroni simultaneous Wilson lower endpoint above 2.5%, and no observed scenario rate above 5%.
+
+The automated independent confirmation [46734477317](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46734477317), artifact **15534863306**, used the predeclared independent seed 3141592653, 2,000 simulations per scenario, and 32,000 simulations total. It **failed**: two of 16 simultaneous Wilson lower endpoints exceed the 2.5% target. The development pass therefore did not replicate.
+
+| Distribution | Process | n | False qualifications / 2,000 | Rate | Pointwise 95% Wilson CI | Bonferroni simultaneous 95% Wilson CI |
+|---|---|---:|---:|---:|---:|---:|
+| GAUSSIAN | IID | 100 | 52 | 2.60% | 1.988–3.394% | 1.737–3.875% |
+| GAUSSIAN | IID | 250 | 44 | 2.20% | 1.643–2.940% | 1.419–3.397% |
+| GAUSSIAN | AR(1) | 100 | 82 | 4.10% | 3.315–5.061% | 2.977–5.622% |
+| GAUSSIAN | AR(1) | 250 | 50 | 2.50% | 1.901–3.281% | 1.657–3.756% |
+| GAUSSIAN | GARCH(1,1) | 100 | 46 | 2.30% | 1.729–3.054% | 1.497–3.517% |
+| GAUSSIAN | GARCH(1,1) | 250 | 37 | 1.85% | 1.345–2.539% | 1.147–2.972% |
+| GAUSSIAN | AR(1)+GARCH(1,1) | 100 | 76 | 3.80% | 3.047–4.730% | 2.724–5.277% |
+| GAUSSIAN | AR(1)+GARCH(1,1) | 250 | 52 | 2.60% | 1.988–3.394% | 1.737–3.875% |
+| STUDENT_T5 | IID | 100 | 48 | 2.40% | 1.815–3.168% | 1.577–3.637% |
+| STUDENT_T5 | IID | 250 | 51 | 2.55% | 1.945–3.337% | 1.697–3.816% |
+| STUDENT_T5 | AR(1) | 100 | 57 | 2.85% | 2.206–3.675% | 1.939–4.171% |
+| STUDENT_T5 | AR(1) | 250 | 55 | 2.75% | 2.119–3.562% | 1.858–4.053% |
+| STUDENT_T5 | GARCH(1,1) | 100 | 48 | 2.40% | 1.815–3.168% | 1.577–3.637% |
+| STUDENT_T5 | GARCH(1,1) | 250 | 37 | 1.85% | 1.345–2.539% | 1.147–2.972% |
+| STUDENT_T5 | AR(1)+GARCH(1,1) | 100 | 55 | 2.75% | 2.119–3.562% | 1.858–4.053% |
+| STUDENT_T5 | AR(1)+GARCH(1,1) | 250 | 44 | 2.20% | 1.643–2.940% | 1.419–3.397% |
+
+The two failing cells are Gaussian AR(1), n=100 (82/2,000 = 4.10%; simultaneous interval 2.977%–5.622%) and Gaussian AR(1)+GARCH(1,1), n=100 (76/2,000 = 3.80%; simultaneous interval 2.724%–5.277%). The aggregate rate is 834/32,000 = 2.606%, but aggregate performance does not override cell-wise failure.
+
+I independently recomputed all 32 pointwise and simultaneous Wilson endpoints from the integer counts; the maximum endpoint difference from the artifact was zero. The initial development artifact `15532329604` is superseded and must not be used: its Wilson margin omitted the normal critical-value multiplier. The corrected runner includes that multiplier, has a regression test, and the authoritative development artifact is `15535220782`.
+
+No parameters, critical values, sample-size grid, or scenario definitions were changed after confirmation. Candidate v4 remains `CALIBRATION_SCREEN_FAIL`, diagnostic-only, and disconnected from production. This result is synthetic null evidence only, not market evidence.
+
 ## Workflow hardening
 
 PR [#61](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/61) was merged as commit `8677c53e1e8b0be57756791ac4ef948a55ba6a8a`. It:
