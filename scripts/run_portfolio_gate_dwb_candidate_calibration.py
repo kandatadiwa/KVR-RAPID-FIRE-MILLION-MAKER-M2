@@ -198,13 +198,13 @@ def main() -> int:
                 "floor(4 * (n / 100)^(2/9)), bounded to [1, n-1]"
             ),
             "dependent_multiplier_kernel": (
-                "Gaussian moving-average multipliers with Bartlett covariance "
+                "Mammen moving-average multipliers with Bartlett covariance "
                 "K(h) = 1 - |h| / (L + 1) for |h| <= L; L equals the HAC lag count"
             ),
             "test_statistic": (
                 "Observed mean log return / observed Bartlett HAC standard error; "
                 "bootstrap numerator is the centered return series multiplied by "
-                "dependent Gaussian multipliers and divided by the same observed HAC SE"
+                "dependent Mammen multipliers and divided by the same observed HAC SE"
             ),
             "familywise_interval": (
                 "Bonferroni-adjusted two-sided Wilson intervals with family alpha 0.05"
