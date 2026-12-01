@@ -66,6 +66,7 @@ def summarize_bootstrap_edge_confidence(
     minimum_observations: int = 100,
     minimum_folds: int = 5,
     seed: int = 42,
+    sensitivity_replicates: int | None = None,
 ) -> dict[str, Any]:
     """Estimate held-out portfolio return uncertainty with a moving-block bootstrap.
 
@@ -90,6 +91,12 @@ def summarize_bootstrap_edge_confidence(
         raise ValueError("minimum evidence thresholds must be positive integers")
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise ValueError("seed must be an integer")
+    if sensitivity_replicates is not None and (
+        not isinstance(sensitivity_replicates, int)
+        or isinstance(sensitivity_replicates, bool)
+        or sensitivity_replicates < 0
+    ):
+        raise ValueError("sensitivity_replicates must be a non-negative integer or None")
     if not isinstance(equity_curve, list) or not isinstance(folds, list):
         raise ValueError("equity_curve and folds must be lists")
 
@@ -206,7 +213,11 @@ def summarize_bootstrap_edge_confidence(
     upper_return = _percentile(boot_returns, 0.975)
     positive_probability = sum(value > 0 for value in boot_returns) / bootstrap_replicates
     drawdown_upper = _percentile(boot_drawdowns, 0.95)
-    sensitivity_replicates = min(500, bootstrap_replicates)
+    effective_sensitivity_replicates = (
+        min(500, bootstrap_replicates)
+        if sensitivity_replicates is None
+        else sensitivity_replicates
+    )
     sensitivity_lengths = sorted({
         max(2, block_length // 2),
         block_length,
@@ -216,18 +227,18 @@ def summarize_bootstrap_edge_confidence(
         _bootstrap_sensitivity(
             event_returns,
             block_length=sensitivity_length,
-            replicates=sensitivity_replicates,
+            replicates=effective_sensitivity_replicates,
             seed=seed + 1009 * (index + 1),
         )
         for index, sensitivity_length in enumerate(sensitivity_lengths)
-    ]
+    ] if effective_sensitivity_replicates > 0 else []
     sensitivity_lower_bounds = [
         float(row["net_return_ci_95_lower"]) for row in block_length_sensitivity
     ]
     sensitivity_gate_stable = (
         all(value > 0 for value in sensitivity_lower_bounds)
         or all(value <= 0 for value in sensitivity_lower_bounds)
-    )
+    ) if block_length_sensitivity else None
     reasons: list[str] = []
     if observation_count < minimum_observations:
         reasons.append("INSUFFICIENT_EXIT_EVENT_OBSERVATIONS")
@@ -249,7 +260,7 @@ def summarize_bootstrap_edge_confidence(
         "block_length": block_length,
         "block_length_sensitivity": {
             "method": "HALF_BASE_DOUBLE_BASE_BLOCK_LENGTHS",
-            "replicates_per_length": sensitivity_replicates,
+            "replicates_per_length": effective_sensitivity_replicates,
             "results": block_length_sensitivity,
             "lower_interval_sign_consistent": sensitivity_gate_stable,
             "interpretation": (

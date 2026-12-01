@@ -468,3 +468,26 @@ def test_production_null_calibration_rejects_unknown_distribution() -> None:
 
     with pytest.raises(ValueError, match="distribution"):
         calibrate_block_bootstrap_null(distribution="UNKNOWN")
+
+
+def test_portfolio_confidence_gate_can_skip_non_gate_sensitivity_work() -> None:
+    from kvr_rapid_fire.portfolio_confidence import summarize_bootstrap_edge_confidence
+
+    equity = 100.0
+    curve = [{"time": 1, "equity": equity}]
+    for index in range(1, 121):
+        equity *= 1.001 if index % 3 else 0.999
+        curve.append({"time": index + 1, "equity": equity})
+    folds = [{"trade_count": 24} for _ in range(5)]
+    normal = summarize_bootstrap_edge_confidence(
+        curve, folds, bootstrap_replicates=120, seed=71
+    )
+    fast = summarize_bootstrap_edge_confidence(
+        curve, folds, bootstrap_replicates=120, seed=71, sensitivity_replicates=0
+    )
+    assert fast["status"] == normal["status"]
+    assert fast["net_return_ci_95"] == normal["net_return_ci_95"]
+    assert fast["probability_positive_net_return"] == normal["probability_positive_net_return"]
+    assert fast["block_length_sensitivity"]["replicates_per_length"] == 0
+    assert fast["block_length_sensitivity"]["results"] == []
+    assert fast["block_length_sensitivity"]["lower_interval_sign_consistent"] is None
