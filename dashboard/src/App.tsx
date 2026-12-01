@@ -22,6 +22,10 @@ type BacktestTrade = {
   entry_price: number; exit_price: number; gross_forward_return: number;
   net_forward_return: number;
 };
+type RegimeSampleCount = { sample_count: number; sample_fraction: number };
+type RegimeTradeMetrics = {
+  trade_count: number; gross_metrics: BacktestMetric; net_metrics: BacktestMetric;
+};
 type BacktestReport = {
   symbol: string; test_start_time: number; trade_count: number;
   gross_metrics: BacktestMetric | null; net_metrics: BacktestMetric | null;
@@ -196,16 +200,25 @@ type PredictiveWalkForwardBatchReport = {
       status: string; fold_count: number; evaluated_fold_count: number;
       qualified_fold_count: number; positive_net_fold_fraction: number | null;
       total_test_trades: number; pooled_net_test_metrics: BacktestMetric | null;
+      regime_definition: {
+        method: string; trending_minimum_atr: number; ranging_maximum_atr: number;
+        transitional: string; timing: string;
+      };
+      heldout_regime_sample_counts: Record<string, RegimeSampleCount>;
+      heldout_regime_trade_metrics: Record<string, RegimeTradeMetrics>;
       folds: Array<{
-        fold: number; status: string; test_trade_count: number;
+        fold: number; status: string; test_count: number; test_trade_count: number;
         selected_confidence_threshold: number | null;
         test_net_metrics: BacktestMetric | null;
+        test_regime_sample_counts: Record<string, RegimeSampleCount>;
+        test_regime_trade_metrics: Record<string, RegimeTradeMetrics>;
       }>;
       cost_stress: Array<{
         cost_multiplier: number; effective_total_round_trip_bps: number;
         total_test_trades: number; qualified_fold_count: number;
         positive_net_fold_fraction: number | null;
         pooled_net_test_metrics: BacktestMetric | null;
+        regime_trade_metrics: Record<string, RegimeTradeMetrics>;
         survives_positive_net_mean: boolean;
       }>;
       interpretation: string;
