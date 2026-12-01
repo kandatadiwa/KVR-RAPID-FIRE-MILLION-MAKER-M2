@@ -32,7 +32,7 @@ The critical value is not selected from the development holdout or independent c
 - AR(1) recursion uses the stationary variance-preserving innovation scale \`sqrt(1-rho^2)\`.
 - Calibration: 3,000 simulations per scenario, base seed 1,010,101.
 - Independent development holdout: 2,000 simulations per scenario, base seed 2,020,202.
-- Independent confirmation seed reserved before development: 3,030,303; confirmation is not launched unless the development holdout screen passes.
+- Independent confirmation: 5,000 simulations per scenario, seed 3,030,303, across the same frozen 54-cell grid. The critical values are frozen at 3.7748544542915323 (n=100), 3.372077837920979 (n=250), and 3.1692089484085564 (n=500), sourced from development run 46737808296 / artifact 15536338460 (development JSON SHA-256 `23e51f33bfab4629bcb071129242cac522d8729be920e3c9edbdddda2e6f9ebf`). The independent confirmation must not be used to alter the candidate.
 
 The calibration and holdout use separate deterministic per-scenario seed streams. The confirmation seed is distinct from both.
 
