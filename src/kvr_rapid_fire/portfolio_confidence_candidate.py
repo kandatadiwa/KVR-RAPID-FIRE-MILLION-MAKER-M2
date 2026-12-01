@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import random
-from math import ceil, expm1, floor, fsum, isfinite, sqrt
+from math import ceil, expm1, floor, fsum, isfinite, log1p, sqrt
 from typing import Any
 
 CANDIDATE_ALPHA = 0.025
@@ -96,10 +96,6 @@ def generate_null_log_returns(
         raise ValueError("autocorrelation must be finite and in [0, 0.95)")
     if not isfinite(volatility) or not 0 < volatility < 0.1:
         raise ValueError("volatility must be finite and in (0, 0.1)")
-    if process in {"IID", "GARCH11"} and autocorrelation != 0.5:
-        # The parameter is ignored for non-AR processes; a fixed default is allowed.
-        pass
-
     total = sample_size + NULL_BURN_IN
     innovations: list[float] = []
     if process in {"GARCH11", "AR1_GARCH11"}:
@@ -215,8 +211,6 @@ def summarize_studentized_log_return_gate(
 
     log_returns = [float(value) for value in returns]
     # log1p is numerically stable for small simple returns.
-    from math import log1p
-
     log_returns = [log1p(value) for value in log_returns]
     observed_mean = fsum(log_returns) / observation_count
     hac_lag_count = min(
@@ -255,7 +249,15 @@ def summarize_studentized_log_return_gate(
 
     critical_value = _percentile(bootstrap_t_statistics, 1.0 - CANDIDATE_ALPHA)
     lower_mean = observed_mean - critical_value * observed_se
-    lower_compounded_return = expm1(observation_count * lower_mean)
+    try:
+        lower_compounded_return = expm1(observation_count * lower_mean)
+    except OverflowError:
+        return {
+            "status": "NUMERIC_OVERFLOW",
+            "observation_count": observation_count,
+            "fold_count": fold_count,
+            "interpretation": "The lower compounded-return bound exceeded numeric range.",
+        }
     p_value = (exceedances + 1) / (bootstrap_replicates + 1)
     qualified = lower_mean > 0.0 and p_value <= CANDIDATE_ALPHA
     return {
