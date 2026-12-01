@@ -100,6 +100,44 @@ def _wilson_interval(successes: int, trials: int) -> tuple[float, float]:
     return max(0.0, center - margin), min(1.0, center + margin)
 
 
+
+
+def _paired_rejection_difference_interval(
+    raw_only: int, studentized_only: int, simulations: int
+) -> tuple[float, float, float, float]:
+    """Paired Monte Carlo difference and normal 95% interval.
+
+    Each simulation contributes +1 (raw only), -1 (studentized only), or
+    zero (concordant). The interval uses the sample variance of these paired
+    per-simulation differences, preserving covariance between methods.
+    """
+    if (
+        not isinstance(simulations, int)
+        or isinstance(simulations, bool)
+        or simulations < 2
+    ):
+        raise ValueError("simulations must be an integer of at least two")
+    for value, name in ((raw_only, "raw_only"), (studentized_only, "studentized_only")):
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise ValueError(f"{name} must be a non-negative integer")
+    if raw_only + studentized_only > simulations:
+        raise ValueError("discordant pairs cannot exceed simulations")
+
+    difference = (raw_only - studentized_only) / simulations
+    sum_squared = raw_only + studentized_only
+    sample_variance = max(
+        0.0,
+        (sum_squared - simulations * difference * difference) / (simulations - 1),
+    )
+    standard_error = sqrt(sample_variance / simulations)
+    margin = 1.959963984540054 * standard_error
+    return (
+        difference,
+        standard_error,
+        max(-1.0, difference - margin),
+        min(1.0, difference + margin),
+    )
+
 def _exact_mcnemar_p_value(raw_only: int, studentized_only: int) -> float:
     """Two-sided exact McNemar/binomial p-value for paired rejection flags."""
     discordant = raw_only + studentized_only
@@ -295,6 +333,14 @@ def calibrate_studentized_bootstrap_null(
                             else:
                                 neither_reject += 1
 
+                        (
+                            paired_difference,
+                            paired_difference_se,
+                            paired_difference_ci_lower,
+                            paired_difference_ci_upper,
+                        ) = _paired_rejection_difference_interval(
+                            raw_only, studentized_only, simulation_replicates
+                        )
                         paired_rows.append({
                             "distribution": distribution,
                             "sample_size": sample_size,
@@ -309,6 +355,9 @@ def calibrate_studentized_bootstrap_null(
                             "raw_minus_studentized_rejection_rate": (
                                 raw_rejections - studentized_rejections
                             ) / simulation_replicates,
+                            "paired_difference_mc_standard_error": paired_difference_se,
+                            "paired_difference_mc_95_ci_lower": paired_difference_ci_lower,
+                            "paired_difference_mc_95_ci_upper": paired_difference_ci_upper,
                             "exact_mcnemar_p_value": _exact_mcnemar_p_value(
                                 raw_only, studentized_only
                             ),
