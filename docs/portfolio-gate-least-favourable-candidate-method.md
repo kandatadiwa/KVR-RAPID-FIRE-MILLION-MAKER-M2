@@ -40,6 +40,10 @@ The calibration and holdout use separate deterministic per-scenario seed streams
 
 Each holdout scenario reports a pointwise 95% Wilson interval and a Bonferroni simultaneous Wilson interval across all 54 cells. The screen fails if any simultaneous lower endpoint exceeds 2.5% or any observed false-qualification rate exceeds 5%. A passing screen is only permission to run the independent confirmation; it is not proof of exact calibration, power, market validity, profitability, or a strategy GO.
 
+## Independent confirmation result
+
+The frozen confirmation completed in run [46738504887](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46738504887), artifact 15535284262. It used 5,000 simulations per scenario, seed 3,030,303, and the unchanged 54-cell null grid and critical values. There were 1,396 false qualifications across 270,000 simulations (0.517% aggregate); the maximum per-cell rate was 1.64%. The maximum Bonferroni simultaneous Wilson upper endpoint was 2.3495%, below the 2.5% target, and all 54 simultaneous intervals were entirely below target. This is synthetic null calibration evidence only. The candidate remains diagnostic-only; statistical power and real broker market-data validity are still unassessed.
+
 ## Safety boundary
 
 All results are synthetic null diagnostics. The candidate remains disconnected from production regardless of outcome. No production inference, qualification threshold, strategy parameter, risk control, or execution permission is changed.
