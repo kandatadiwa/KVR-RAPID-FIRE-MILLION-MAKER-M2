@@ -163,3 +163,31 @@ def test_paired_rejection_difference_interval_validates_counts() -> None:
         _paired_rejection_difference_interval(51, 50, 100)
     with pytest.raises(ValueError, match="raw_only"):
         _paired_rejection_difference_interval(-1, 0, 100)
+
+
+def test_multi_bandwidth_hac_matches_individual_standard_errors() -> None:
+    from kvr_rapid_fire.bootstrap_calibration import (
+        _hac_mean_standard_error,
+        _hac_mean_standard_errors,
+    )
+
+    values = [0.012, -0.004, 0.006, -0.009, 0.003] * 20
+    bandwidths = (0, 1, 4, 8, 12)
+    combined = _hac_mean_standard_errors(values, lag_counts=bandwidths)
+    for bandwidth in bandwidths:
+        assert combined[bandwidth] == pytest.approx(
+            _hac_mean_standard_error(values, lag_count=bandwidth),
+            rel=1e-12,
+            abs=1e-15,
+        )
+
+
+def test_multi_bandwidth_hac_rejects_invalid_bandwidths() -> None:
+    from kvr_rapid_fire.bootstrap_calibration import _hac_mean_standard_errors
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        _hac_mean_standard_errors([1.0, 2.0], lag_counts=())
+    with pytest.raises(ValueError, match="integers"):
+        _hac_mean_standard_errors([1.0, 2.0], lag_counts=(True,))
+    with pytest.raises(ValueError, match="between zero"):
+        _hac_mean_standard_errors([1.0, 2.0], lag_counts=(2,))
