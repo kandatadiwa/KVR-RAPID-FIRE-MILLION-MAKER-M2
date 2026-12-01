@@ -31,6 +31,42 @@ def _hac_mean_standard_error(
     return sqrt(max(long_run_variance, 0.0) / count)
 
 
+def _hac_mean_standard_errors(
+    values: list[float], *, lag_counts: tuple[int, ...]
+) -> dict[int, float]:
+    """Compute HAC standard errors for several bandwidths in one covariance pass."""
+    count = len(values)
+    if count < 2:
+        raise ValueError("at least two observations are required")
+    if not lag_counts:
+        raise ValueError("lag_counts must not be empty")
+    if any(
+        not isinstance(lag, int)
+        or isinstance(lag, bool)
+        or not 0 <= lag < count
+        for lag in lag_counts
+    ):
+        raise ValueError("lag_counts must be integers between zero and sample size minus one")
+    mean = sum(values) / count
+    centered = [value - mean for value in values]
+    long_run_variance = sum(value * value for value in centered) / count
+    maximum_lag = max(lag_counts)
+    covariances = [0.0] * (maximum_lag + 1)
+    for lag in range(1, maximum_lag + 1):
+        covariances[lag] = sum(
+            centered[index] * centered[index - lag]
+            for index in range(lag, count)
+        ) / count
+    results: dict[int, float] = {}
+    for lag_count in lag_counts:
+        variance = long_run_variance
+        for lag in range(1, lag_count + 1):
+            weight = 1.0 - lag / (lag_count + 1)
+            variance += 2.0 * weight * covariances[lag]
+        results[lag_count] = sqrt(max(variance, 0.0) / count)
+    return results
+
+
 def _circular_block_sample(
     values: list[float], *, block_length: int, rng: random.Random
 ) -> list[float]:
@@ -274,68 +310,82 @@ def calibrate_studentized_bootstrap_null(
                 for block_index, block_length in enumerate(selected_blocks):
                     if block_length > sample_size:
                         raise ValueError("block_lengths cannot exceed any sample size")
-                    for hac_lag_count in selected_lags:
-                        raw_rejections = 0
-                        studentized_rejections = 0
-                        both_reject = 0
-                        raw_only = 0
-                        studentized_only = 0
-                        neither_reject = 0
-                        # Keep bootstrap draws paired across HAC bandwidths.
-                        # The raw-mean result must not change when only its
-                        # comparator's studentization bandwidth changes.
-                        config_index = block_index
-                        for simulation_index, values in enumerate(null_samples):
-                            observed_mean = sum(values) / sample_size
-                            centered = [value - observed_mean for value in values]
-                            bootstrap_rng = random.Random(
-                                seed
-                                + 104729 * scenario_index
-                                + 1009 * config_index
-                                + simulation_index
+                    raw_rejections_by_lag = {lag: 0 for lag in selected_lags}
+                    studentized_rejections_by_lag = {lag: 0 for lag in selected_lags}
+                    paired_counts_by_lag = {
+                        lag: {
+                            "both_reject": 0,
+                            "raw_only": 0,
+                            "studentized_only": 0,
+                            "neither_reject": 0,
+                        }
+                        for lag in selected_lags
+                    }
+                    for simulation_index, values in enumerate(null_samples):
+                        observed_mean = sum(values) / sample_size
+                        centered = [value - observed_mean for value in values]
+                        observed_ses = _hac_mean_standard_errors(
+                            values, lag_counts=tuple(selected_lags)
+                        )
+                        observed_ts = {
+                            lag: (observed_mean / observed_ses[lag]
+                                  if observed_ses[lag] > 0 else 0.0)
+                            for lag in selected_lags
+                        }
+                        bootstrap_rng = random.Random(
+                            seed
+                            + 104729 * scenario_index
+                            + 1009 * config_index
+                            + simulation_index
+                        )
+                        # The former implementation regenerated the same seeded
+                        # bootstrap samples once per HAC bandwidth. Generate them
+                        # once, preserving the exact draw sequence for every method.
+                        raw_exceedances = 0
+                        studentized_exceedances = {lag: 0 for lag in selected_lags}
+                        for _ in range(bootstrap_replicates):
+                            sample = _circular_block_sample(
+                                centered, block_length=block_length, rng=bootstrap_rng
                             )
-                            raw_exceedances = 0
-                            studentized_exceedances = 0
-                            observed_se = _hac_mean_standard_error(
-                                values, lag_count=hac_lag_count
+                            sample_mean = sum(sample) / sample_size
+                            if sample_mean >= observed_mean:
+                                raw_exceedances += 1
+                            sample_ses = _hac_mean_standard_errors(
+                                sample, lag_counts=tuple(selected_lags)
                             )
-                            observed_t = (
-                                observed_mean / observed_se if observed_se > 0 else 0.0
-                            )
-                            for _ in range(bootstrap_replicates):
-                                sample = _circular_block_sample(
-                                    centered,
-                                    block_length=block_length,
-                                    rng=bootstrap_rng,
-                                )
-                                sample_mean = sum(sample) / sample_size
-                                if sample_mean >= observed_mean:
-                                    raw_exceedances += 1
-                                sample_se = _hac_mean_standard_error(
-                                    sample, lag_count=hac_lag_count
-                                )
+                            for lag in selected_lags:
                                 sample_t = (
-                                    sample_mean / sample_se if sample_se > 0 else 0.0
+                                    sample_mean / sample_ses[lag]
+                                    if sample_ses[lag] > 0 else 0.0
                                 )
-                                if sample_t >= observed_t:
-                                    studentized_exceedances += 1
-                            raw_p = (raw_exceedances + 1) / (bootstrap_replicates + 1)
-                            studentized_p = (
-                                studentized_exceedances + 1
-                            ) / (bootstrap_replicates + 1)
-                            raw_reject = raw_p <= alpha
-                            studentized_reject = studentized_p <= alpha
-                            raw_rejections += raw_reject
-                            studentized_rejections += studentized_reject
-                            if raw_reject and studentized_reject:
-                                both_reject += 1
-                            elif raw_reject:
-                                raw_only += 1
-                            elif studentized_reject:
-                                studentized_only += 1
-                            else:
-                                neither_reject += 1
+                                if sample_t >= observed_ts[lag]:
+                                    studentized_exceedances[lag] += 1
 
+                        raw_p = (raw_exceedances + 1) / (bootstrap_replicates + 1)
+                        raw_reject = raw_p <= alpha
+                        for lag in selected_lags:
+                            studentized_p = (
+                                studentized_exceedances[lag] + 1
+                            ) / (bootstrap_replicates + 1)
+                            studentized_reject = studentized_p <= alpha
+                            raw_rejections_by_lag[lag] += raw_reject
+                            studentized_rejections_by_lag[lag] += studentized_reject
+                            counts = paired_counts_by_lag[lag]
+                            if raw_reject and studentized_reject:
+                                counts["both_reject"] += 1
+                            elif raw_reject:
+                                counts["raw_only"] += 1
+                            elif studentized_reject:
+                                counts["studentized_only"] += 1
+                            else:
+                                counts["neither_reject"] += 1
+
+                    for hac_lag_count in selected_lags:
+                        raw_rejections = raw_rejections_by_lag[hac_lag_count]
+                        studentized_rejections = studentized_rejections_by_lag[hac_lag_count]
+                        paired = paired_counts_by_lag[hac_lag_count]
+                        raw_only = paired["raw_only"]
+                        studentized_only = paired["studentized_only"]
                         (
                             paired_difference,
                             paired_difference_se,
@@ -351,10 +401,10 @@ def calibrate_studentized_bootstrap_null(
                             "block_length": block_length,
                             "hac_lag_count": hac_lag_count,
                             "simulations": simulation_replicates,
-                            "both_reject": both_reject,
+                            "both_reject": paired["both_reject"],
                             "raw_only_reject": raw_only,
                             "studentized_only_reject": studentized_only,
-                            "neither_reject": neither_reject,
+                            "neither_reject": paired["neither_reject"],
                             "raw_minus_studentized_rejection_rate": (
                                 raw_rejections - studentized_rejections
                             ) / simulation_replicates,
@@ -365,7 +415,6 @@ def calibrate_studentized_bootstrap_null(
                                 raw_only, studentized_only
                             ),
                         })
-
                         for method, rejected in (
                             ("CENTERED_RAW_MEAN", raw_rejections),
                             ("HAC_STUDENTIZED", studentized_rejections),
