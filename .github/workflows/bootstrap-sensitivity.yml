@@ -49,7 +49,7 @@ jobs:
             --distributions GAUSSIAN,STUDENT_T5 \
             --block-lengths 2,4,8 \
             --hac-lags 0,2,4,8 \
-            --seed 271828 \
+            --seed 424244 \
             --output artifacts/bootstrap-sensitivity
 
       - name: Upload sensitivity reports

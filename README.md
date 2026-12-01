@@ -418,8 +418,10 @@ underpowered entries with conservative p=1 placeholders.
 **Important calibration restriction:** direct synthetic calibration of the
 production raw-mean bootstrap found empirical false-positive rates of 6.3% to
 12.6% across the tested Gaussian and standardized Student-t(5) null scenarios,
-against a nominal 5% target. Therefore Holm-adjusted values are diagnostic only;
-the report explicitly withholds family-wise significance labels
+against a nominal 5% target. The one-sided bootstrap comparator correctly
+compares centered null resamples with the observed sample statistic; the source
+of the size inflation remains under investigation. Holm-adjusted values are
+diagnostic only; the report withholds family-wise significance labels
 (family_wise_significant = null) until an inferential method passes independent
 calibration. Holm correction cannot repair invalid marginal p-values.
 

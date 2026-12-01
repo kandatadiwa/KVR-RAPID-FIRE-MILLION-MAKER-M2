@@ -104,6 +104,7 @@ def main() -> int:
             "base_seed": args.seed,
             "production_method": "CENTERED_CIRCULAR_MOVING_BLOCK_BOOTSTRAP",
             "block_length_rule": "ceil(sqrt(n))",
+            "student_t5_ar1_burn_in_steps": 200,
         },
         "production_method_changed": False,
         "execution_authorized": False,
