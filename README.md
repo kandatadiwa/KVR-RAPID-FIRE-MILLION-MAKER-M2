@@ -415,12 +415,12 @@ assessable test uses a centered circular moving-block bootstrap null. The Holm
 family includes every completed instrument result, including invalid and
 underpowered entries with conservative p=1 placeholders.
 
-**Important calibration restriction:** a code audit found a defect in the
-previous raw-mean null comparison. Bootstrap samples were centered under the
-zero-mean null, but their means were compared with the original observed sample
-mean instead of zero. The previously reported 6.3%–12.6% false-positive rates
-are invalid and withdrawn. The production p-value method remains uncalibrated
-pending fresh runs with the corrected comparison. Holm-adjusted values are
+**Important calibration restriction:** direct synthetic calibration of the
+production raw-mean bootstrap found empirical false-positive rates of 6.3% to
+12.6% across the tested Gaussian and standardized Student-t(5) null scenarios,
+against a nominal 5% target. The one-sided bootstrap comparator correctly
+compares centered null resamples with the observed sample statistic; the source
+of the size inflation remains under investigation. Holm-adjusted values are
 diagnostic only; the report withholds family-wise significance labels
 (family_wise_significant = null) until an inferential method passes independent
 calibration. Holm correction cannot repair invalid marginal p-values.
