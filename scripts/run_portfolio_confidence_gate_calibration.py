@@ -69,6 +69,27 @@ def _wilson_interval(successes: int, trials: int) -> tuple[float, float]:
     return max(0.0, center - margin), min(1.0, center + margin)
 
 
+
+
+def _distributions(value: str) -> tuple[str, ...]:
+    result = tuple(item.strip().upper() for item in value.split(",") if item.strip())
+    if not result or any(item not in {"GAUSSIAN", "STUDENT_T5"} for item in result):
+        raise argparse.ArgumentTypeError("distributions must be GAUSSIAN and/or STUDENT_T5")
+    return result
+
+
+def _autocorrelations(value: str) -> tuple[float, ...]:
+    try:
+        result = tuple(float(item.strip()) for item in value.split(",") if item.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("expected comma-separated autocorrelations") from exc
+    if not result or any(not isfinite(rho) or not -0.95 <= rho <= 0.95 for rho in result):
+        raise argparse.ArgumentTypeError(
+            "autocorrelations must be finite values between -0.95 and 0.95"
+        )
+    return result
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
@@ -80,6 +101,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--bootstrap-replicates", type=int, default=999)
     parser.add_argument("--sample-size", type=int, default=100)
     parser.add_argument("--volatility", type=float, default=0.005)
+    parser.add_argument("--distributions", type=_distributions, default=("GAUSSIAN", "STUDENT_T5"))
+    parser.add_argument("--autocorrelations", type=_autocorrelations, default=(0.0, 0.5))
     parser.add_argument("--seed", type=int, default=314159)
     parser.add_argument("--output", type=Path, default=Path("artifacts/portfolio-gate-calibration"))
     args = parser.parse_args()
@@ -98,8 +121,8 @@ def main() -> int:
     args = parse_args()
     scenarios = [
         (distribution, rho)
-        for distribution in ("GAUSSIAN", "STUDENT_T5")
-        for rho in (0.0, 0.5)
+        for distribution in args.distributions
+        for rho in args.autocorrelations
     ]
     rows: list[dict[str, Any]] = []
     for scenario_index, (distribution, rho) in enumerate(scenarios):
@@ -164,8 +187,8 @@ def main() -> int:
             "simulations_per_scenario": args.simulations,
             "bootstrap_replicates_per_simulation": args.bootstrap_replicates,
             "sample_size": args.sample_size,
-            "distributions": ["GAUSSIAN", "STUDENT_T5"],
-            "autocorrelations": [0.0, 0.5],
+            "distributions": list(args.distributions),
+            "autocorrelations": list(args.autocorrelations),
             "volatility_per_event": args.volatility,
             "seed": args.seed,
             "minimum_observations": 100,

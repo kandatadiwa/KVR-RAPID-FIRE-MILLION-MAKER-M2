@@ -507,3 +507,14 @@ because it is descriptive only and does not participate in the gate decision;
 the production gate's return interval and positive-return probability are
 computed by the existing function unchanged. No gate threshold or execution
 permission is modified.
+
+
+## Independent portfolio-gate null confirmation
+
+The initial portfolio-gate null run found a potentially elevated false-qualification
+rate under zero-mean Student-t(5) AR(1) returns. A separate predeclared confirmation
+workflow now tests all four Gaussian/Student-t(5), iid/AR(1) scenarios with 2,000
+outer simulations and 1,999 bootstrap resamples each, at the minimum 100-event
+sample size. It uses a fresh seed and 200-step AR(1) burn-in for heavy-tailed
+innovations. This confirmation measures the false-qualification rate of the
+existing gate; it does not alter thresholds or authorize execution.
