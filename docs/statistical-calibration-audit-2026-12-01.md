@@ -59,7 +59,24 @@ Run [46708735212](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2
 | Student-t(5) IID | 75 | 3.75% | 3.00%–4.68% |
 | Student-t(5) AR(1), rho=0.5 | 124 | 6.20% | 5.22%–7.34% |
 
-The Student-t(5) autocorrelated case exceeds the nominal 5% rate with its full Monte Carlo interval above 5%. A second independent run covering sample sizes 100 and 250 is in progress; update this audit only after its artifact is available.
+The Student-t(5) autocorrelated case exceeds the 5% benchmark with its full Monte Carlo interval above 5%. There is an important tail-probability distinction: the gate requires the **lower endpoint of a two-sided 95% percentile interval** to exceed zero. Under a calibrated continuous null, that is a one-sided 2.5% false-qualification event, not a 5% event. The additional bootstrap-positive-probability threshold of 95% is weaker than, and largely redundant with, the 2.5th-percentile lower-bound condition. The 2.5% benchmark is therefore the primary calibration target; 5% is shown only as a looser secondary ceiling.
+
+The independent 100/250 confirmation is complete. Run [46714768202](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46714768202), artifact **15524673212** ([artifact ZIP](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46714768202)), used source commit `729179c1515463ad0deb2af5a6d20ccf634a1a12`, seed 271828, 2,000 simulations per cell, 1,999 bootstrap replicates per simulation, 0.5% event volatility, circular block length `ceil(sqrt(n))`, five synthetic folds, and no sensitivity resampling. It covered the complete predeclared 2 × 2 × 2 grid:
+
+| Synthetic null | n | False qualifications / 2,000 | Rate | 95% Wilson Monte Carlo interval | Relative to 2.5% target |
+|---|---:|---:|---:|---:|---|
+| Gaussian IID | 100 | 94 | 4.70% | 3.856%–5.718% | Above |
+| Gaussian IID | 250 | 73 | 3.65% | 2.913%–4.565% | Above |
+| Gaussian AR(1), rho=0.5 | 100 | 122 | 6.10% | 5.133%–7.235% | Above |
+| Gaussian AR(1), rho=0.5 | 250 | 85 | 4.25% | 3.450%–5.225% | Above |
+| Student-t(5) IID | 100 | 85 | 4.25% | 3.450%–5.225% | Above |
+| Student-t(5) IID | 250 | 60 | 3.00% | 2.338%–3.842% | Interval contains |
+| Student-t(5) AR(1), rho=0.5 | 100 | 102 | 5.10% | 4.219%–6.153% | Above |
+| Student-t(5) AR(1), rho=0.5 | 250 | 83 | 4.15% | 3.360%–5.116% | Above |
+
+An independent recomputation of all eight Wilson intervals from the integer counts exactly matched the artifact to the reported precision. Seven of eight pointwise intervals lie wholly above the 2.5% primary benchmark; the remaining interval contains 2.5%. At the looser 5% benchmark, the Gaussian AR(1), n=100 interval is wholly above 5%; the Student-t(5) AR(1), n=100 interval includes 5%. These are pointwise intervals, not simultaneous family-wise intervals across the eight cells. The results show that the existing percentile gate is not calibrated to its implied 2.5% one-sided false-qualification level on this grid, with the clearest inflation under serial dependence at n=100.
+
+The 2,000-simulation artifact does not establish market validity, power, or a tradable edge. It leaves the production gate, qualification rules, strategy, risk controls, and execution permissions unchanged. Do not promote any synthetic null result to a strategy qualification.
 
 ## Workflow hardening
 
@@ -73,11 +90,10 @@ The post-merge M2 CI completed successfully. The new high-precision run is track
 
 ## Required next steps
 
-1. Retrieve and analyse the completed 1,000 × 1,999 raw/HAC confirmation artifact across all 48 configurations.
-2. Retrieve the independent portfolio confidence-gate run covering n=100 and n=250.
-3. Investigate better-calibrated inference procedures without tuning on the same confirmation results.
-4. Predeclare a new independent null grid and test the candidate procedure under IID, autocorrelated, heavy-tailed, and combined nulls.
-5. Retain diagnostic-only status until independent calibration supports a defensible error rate.
-6. Only then resume the M2 market-data evidence audit: held-out boundaries, trade counts, regime coverage, costs, and walk-forward robustness.
+1. Retrieve and analyse the still-running 1,000 × 1,999 raw/HAC confirmation artifact across all 48 configurations. Run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288) was still active at this audit update; do not cancel it.
+2. Design and predeclare a separate candidate for the portfolio confidence gate, using a one-sided studentized block-bootstrap interval on cumulative log returns as a research candidate only. Freeze the null grid and seeds before running it.
+3. Independently validate the candidate over IID, serially dependent, heavy-tailed, and combined dependence/heteroskedasticity cases. Do not use the completed confirmation data to select tuning parameters.
+4. Retain the existing percentile gate and multiple-testing procedure as diagnostic-only; do not alter production qualification or execution.
+5. After inference work, resume the M2 market-data evidence audit: held-out boundaries, trade counts, regime coverage, realistic spread/commission/slippage, multiple-testing control, and walk-forward robustness.
 
 **Safety boundary:** These experiments do not modify production p-values, qualification thresholds, strategy parameters, risk limits, or execution permissions. Research qualification is not authorization to trade.
