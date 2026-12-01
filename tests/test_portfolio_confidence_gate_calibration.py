@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import random
 from math import sqrt
 from pathlib import Path
 
@@ -36,8 +37,6 @@ def _sample_moments(values: list[float]) -> tuple[float, float, float]:
 def test_portfolio_null_generator_has_declared_marginal_scale_and_dependence(
     distribution: str, rho: float
 ) -> None:
-    import random
-
     values = _null_returns(
         random.Random(814_721),
         sample_size=40_000,
