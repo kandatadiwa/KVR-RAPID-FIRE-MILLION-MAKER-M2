@@ -49,7 +49,7 @@ def _hac_mean_standard_error(values: list[float], *, lag_count: int) -> float:
 def _dependent_gaussian_multipliers(
     rng: random.Random, *, sample_size: int, lag_count: int
 ) -> list[float]:
-    """Generate Gaussian multipliers with Bartlett autocorrelation through lag_count.
+    """Generate Mammen multipliers with Bartlett autocorrelation through lag_count.
 
     A moving average of lag_count + 1 independent standard normals has covariance
     K(h) = 1 - |h| / (lag_count + 1) for |h| <= lag_count and zero thereafter.
@@ -69,7 +69,14 @@ def _dependent_gaussian_multipliers(
         raise ValueError("lag_count must be an integer in [0, n-1]")
 
     window = lag_count + 1
-    innovations = [rng.gauss(0.0, 1.0) for _ in range(sample_size + lag_count)]
+    root_five = sqrt(5.0)
+    low_value = (1.0 - root_five) / 2.0
+    high_value = (1.0 + root_five) / 2.0
+    low_probability = (root_five + 1.0) / (2.0 * root_five)
+    innovations = [
+        low_value if rng.random() < low_probability else high_value
+        for _ in range(sample_size + lag_count)
+    ]
     prefix = [0.0]
     for value in innovations:
         prefix.append(prefix[-1] + value)
@@ -92,7 +99,7 @@ def summarize_dependent_wild_log_return_gate(
     """Diagnostic-only dependent-wild bootstrap test for mean log return.
 
     The observed statistic is the mean log return divided by its Bartlett HAC
-    standard error. Gaussian dependent multipliers use the same Bartlett kernel;
+    standard error. Mammen dependent multipliers use the same Bartlett kernel;
     their conditional covariance therefore matches the HAC long-run variance
     estimator for the centered observations. This is a research candidate only.
     """
@@ -224,7 +231,7 @@ def summarize_dependent_wild_log_return_gate(
         "bootstrap_replicates": bootstrap_replicates,
         "alpha_one_sided": CANDIDATE_ALPHA,
         "hac_lag_count": hac_lag_count,
-        "multiplier_kernel": "BARTLETT_DEPENDENT_GAUSSIAN",
+        "multiplier_kernel": "BARTLETT_DEPENDENT_MAMMEN",
         "observed_mean_log_return": observed_mean,
         "observed_hac_standard_error": observed_se,
         "observed_t_statistic": observed_t,
