@@ -67,6 +67,10 @@ The live scanner labels the latest market state using EMA9/EMA50 separation rela
 
 The predictive walk-forward report does not currently provide held-out trade counts, net returns, drawdowns, or false-signal rates stratified by those regimes. The thresholds are heuristic scanner labels, not statistically validated market-state boundaries. Regime coverage is therefore **not yet demonstrated**.
 
+
+### Independent high-precision inference confirmation
+
+Run [46711177288](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46711177288), artifact 15528093530, completed 1,000 simulations × 1,999 bootstrap replicates across 48 predeclared block/HAC configurations. The centered raw-mean method's 16 unique cells all had pointwise 95% Monte Carlo intervals wholly above nominal 5%; HAC studentization reduced average rejection from 10.62% to 7.28%, but 38/48 HAC intervals still lay wholly above 5%. The optimized-source repeat [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845) is still running for deterministic reproducibility. Consequently the multiple-testing inference remains disabled; Holm correction cannot repair uncalibrated individual p-values.
 ## Empirical evidence availability
 
 The repository tree contains no M1 OHLC CSV/Parquet dataset, no broker execution-cost capture, and no completed per-symbol empirical walk-forward artifact. The current GitHub Actions workflows test code and synthetic null processes; they do not have access to the user's local MT5 terminal or Deriv DEMO feed.
