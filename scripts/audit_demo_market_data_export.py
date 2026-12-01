@@ -35,7 +35,6 @@ def _percentile(values: list[float], probability: float) -> float | None:
 
 def _parse_metadata(lines: list[str]) -> tuple[dict[str, str], int]:
     metadata: dict[str, str] = {}
-    header_index: int | None = None
     for index, line in enumerate(lines):
         stripped = line.strip()
         if not stripped:
@@ -46,11 +45,8 @@ def _parse_metadata(lines: list[str]) -> tuple[dict[str, str], int]:
                 key, value = key_value.split("=", 1)
                 metadata[key.strip()] = value.strip()
             continue
-        header_index = index
-        break
-    if header_index is None:
-        raise ValueError("The export contains metadata but no CSV header or bar rows.")
-    return metadata, header_index
+        return metadata, index
+    raise ValueError("The export contains metadata but no CSV header or bar rows.")
 
 
 def _metadata_json(metadata: dict[str, str], key: str) -> dict[str, Any] | None:
@@ -82,49 +78,64 @@ def audit_market_data_export(path: Path) -> dict[str, Any]:
     if missing_columns:
         raise ValueError(f"Export is missing required columns: {', '.join(missing_columns)}")
 
-    rows: list[dict[str, int | float]] = []
+    row_count = 0
     malformed_rows = 0
     invalid_ohlc = 0
     invalid_spread_or_volume = 0
     duplicate_timestamps = 0
     out_of_order_timestamps = 0
     gaps: list[dict[str, int]] = []
-    seen_timestamps: set[int] = set()
     previous_timestamp: int | None = None
-    spread_points: list[float] = []
     timestamp_values: list[int] = []
+    spread_points: list[float] = []
 
     for row in reader:
+        row_count += 1
         try:
             timestamp = int(row["time"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            malformed_rows += 1
+            out_of_order_timestamps += 1
+            continue
+
+        try:
             open_price = float(row["open"])
             high = float(row["high"])
             low = float(row["low"])
             close = float(row["close"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            invalid_ohlc += 1
+            malformed_rows += 1
+        else:
+            prices = (open_price, high, low, close)
+            if (
+                any(not math.isfinite(value) or value <= 0 for value in prices)
+                or high < low
+                or high < max(open_price, close)
+                or low > min(open_price, close)
+            ):
+                invalid_ohlc += 1
+
+        try:
             tick_volume = int(row["tick_volume"])
             spread = int(row["spread"])
             real_volume = int(row["real_volume"])
         except (KeyError, TypeError, ValueError, OverflowError):
             malformed_rows += 1
-            continue
-
-        numeric_prices = (open_price, high, low, close)
-        if (
-            timestamp <= 0
-            or any(not math.isfinite(value) or value <= 0 for value in numeric_prices)
-            or high < low
-            or high < max(open_price, close)
-            or low > min(open_price, close)
-        ):
-            invalid_ohlc += 1
-        if spread < 0 or tick_volume < 0 or real_volume < 0:
             invalid_spread_or_volume += 1
+        else:
+            if spread < 0 or tick_volume < 0 or real_volume < 0:
+                invalid_spread_or_volume += 1
+            spread_points.append(float(spread))
 
-        if timestamp in seen_timestamps:
-            duplicate_timestamps += 1
+        if timestamp <= 0:
+            out_of_order_timestamps += 1
+            continue
         if previous_timestamp is not None:
             delta = timestamp - previous_timestamp
-            if delta < 0:
+            if delta == 0:
+                duplicate_timestamps += 1
+            elif delta < 0:
                 out_of_order_timestamps += 1
             elif delta > GAP_THRESHOLD_SECONDS:
                 gaps.append({
@@ -133,20 +144,8 @@ def audit_market_data_export(path: Path) -> dict[str, Any]:
                     "elapsed_seconds": delta,
                     "intervals_elapsed": max(1, round(delta / 60)),
                 })
-        seen_timestamps.add(timestamp)
-        previous_timestamp = timestamp
         timestamp_values.append(timestamp)
-        spread_points.append(float(spread))
-        rows.append({
-            "time": timestamp,
-            "open": open_price,
-            "high": high,
-            "low": low,
-            "close": close,
-            "tick_volume": tick_volume,
-            "spread": spread,
-            "real_volume": real_volume,
-        })
+        previous_timestamp = timestamp
 
     exported_quality = _metadata_json(metadata, "history_quality")
     history_window = _metadata_json(metadata, "history_window")
@@ -155,7 +154,9 @@ def audit_market_data_export(path: Path) -> dict[str, Any]:
         requested_bars = int(metadata["requested_bars"])
         declared_received_bars = int(metadata["received_bars"])
     except (KeyError, ValueError) as exc:
-        raise ValueError("Export must include integer requested_bars and received_bars metadata.") from exc
+        raise ValueError(
+            "Export must include integer requested_bars and received_bars metadata."
+        ) from exc
 
     safety_errors = []
     if metadata.get("account_mode") != "DEMO":
@@ -170,7 +171,7 @@ def audit_market_data_export(path: Path) -> dict[str, Any]:
         safety_errors.append("SLIPPAGE_CAPTURE_STATUS_UNEXPECTED")
 
     computed_quality = {
-        "bar_count": len(rows),
+        "bar_count": row_count,
         "timestamped_bar_count": len(timestamp_values),
         "invalid_ohlc_count": invalid_ohlc,
         "duplicate_timestamp_count": duplicate_timestamps,
@@ -186,6 +187,7 @@ def audit_market_data_export(path: Path) -> dict[str, Any]:
     if exported_quality is not None:
         for key in (
             "bar_count",
+            "timestamped_bar_count",
             "invalid_ohlc_count",
             "duplicate_timestamp_count",
             "out_of_order_timestamp_count",
@@ -205,14 +207,16 @@ def audit_market_data_export(path: Path) -> dict[str, Any]:
     if invalid_ohlc:
         integrity_errors.append("INVALID_OHLC_PRESENT")
     if invalid_spread_or_volume:
-        integrity_errors.append("NEGATIVE_SPREAD_OR_VOLUME_PRESENT")
+        integrity_errors.append("INVALID_SPREAD_OR_VOLUME_PRESENT")
     if duplicate_timestamps:
         integrity_errors.append("DUPLICATE_TIMESTAMPS_PRESENT")
     if out_of_order_timestamps:
         integrity_errors.append("OUT_OF_ORDER_TIMESTAMPS_PRESENT")
-    if len(rows) != declared_received_bars:
+    if row_count != declared_received_bars:
         integrity_errors.append("DECLARED_RECEIVED_BAR_COUNT_MISMATCH")
-    if quality_comparison and any(not item["matches"] for item in quality_comparison.values()):
+    if quality_comparison and any(
+        not item["matches"] for item in quality_comparison.values()
+    ):
         integrity_errors.append("EXPORTED_QUALITY_AUDIT_MISMATCH")
 
     if safety_errors:
@@ -224,7 +228,6 @@ def audit_market_data_export(path: Path) -> dict[str, Any]:
     else:
         status = "PASS_INTEGRITY"
 
-    ordered_spreads = sorted(spread_points)
     spread_summary = {
         "unit": "broker-reported points per M1 bar",
         "count": len(spread_points),
@@ -257,7 +260,7 @@ def audit_market_data_export(path: Path) -> dict[str, Any]:
         },
         "history_window_metadata": history_window,
         "symbol_contract_metadata": symbol_contract,
-        "row_count": len(rows),
+        "row_count": row_count,
         "first_row_timestamp": timestamp_values[0] if timestamp_values else None,
         "last_row_timestamp": timestamp_values[-1] if timestamp_values else None,
         "computed_quality": computed_quality,
@@ -296,6 +299,7 @@ def main() -> int:
     args = parse_args()
     report = audit_market_data_export(args.input)
     output = args.output or args.input.with_suffix(".audit.json")
+    output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(
         json.dumps(report, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
