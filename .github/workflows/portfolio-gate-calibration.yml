@@ -1,0 +1,59 @@
+name: KVR Portfolio Confidence Gate Null Calibration
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/run_portfolio_confidence_gate_calibration.py"
+      - "src/kvr_rapid_fire/portfolio_confidence.py"
+      - ".github/workflows/portfolio-gate-calibration.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kvr-portfolio-gate-calibration-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  calibrate-gate:
+    name: Calibrate portfolio qualification gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Run predeclared gate calibration
+        run: |
+          set -euo pipefail
+          python scripts/run_portfolio_confidence_gate_calibration.py \
+            --simulations 500 \
+            --bootstrap-replicates 999 \
+            --sample-size 100 \
+            --volatility 0.005 \
+            --seed 314159 \
+            --output artifacts/portfolio-gate-calibration
+
+      - name: Upload gate calibration reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kvr-portfolio-gate-calibration-${{ github.run_id }}
+          path: artifacts/portfolio-gate-calibration/*
+          if-no-files-found: error
+          retention-days: 90
