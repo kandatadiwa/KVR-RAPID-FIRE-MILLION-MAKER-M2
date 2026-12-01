@@ -245,6 +245,35 @@ Independent recomputation of all 16 pointwise and Bonferroni Wilson intervals fr
 
 This is a failed diagnostic screen, not evidence of strategy performance. Do not tune the method, block length, HAC bandwidth, or scenario selection against this confirmation grid. Any successor must be a separately specified method, developed on separate development simulations, then frozen and evaluated on a new seed/grid before its results are examined. The candidate remains diagnostic-only; production gate, qualification thresholds, risk controls and execution permissions are unchanged.
 
+## Dependent-wild/Mammen candidate v2 — development screen: FAIL
+
+PR [#73](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/73) added a separate diagnostic-only dependent-wild bootstrap candidate. The development workflow [46727955306](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46727955306) completed successfully as a computation with artifact **15531771089** (SHA-256 `6be0c12ac8245fddd584a7d2a8d95c24f56349c53a7500f909f31ddea37145cc`) on source commit `ebdfa944eea54b05e42f1d5f253b86c89208556c`.
+
+The candidate uses mean log returns, a Bartlett HAC standard error, and dependent Mammen moving-average multipliers with the same Bartlett covariance kernel. The one-sided alpha remains 2.5%. The predeclared development grid contains 16 scenarios (Gaussian and standardized Student-t(5); IID, AR(1) rho=0.5, GARCH(1,1), and combined AR(1)+GARCH(1,1); n=100 and 250), 400 simulations and 399 bootstrap replicates per scenario, seed 314159265. The frozen screen fails if any Bonferroni simultaneous Wilson lower bound exceeds 2.5% or any observed false-qualification rate exceeds 5%.
+
+| Distribution | Process | n | False qualifications / 400 | Rate | Pointwise 95% Wilson CI | Bonferroni simultaneous 95% Wilson CI |
+|---|---|---:|---:|---:|---:|---:|
+| GAUSSIAN | IID | 100 | 10 | 2.50% | 1.36–4.54% | 1.02–6.01% |
+| GAUSSIAN | IID | 250 | 10 | 2.50% | 1.36–4.54% | 1.02–6.01% |
+| GAUSSIAN | AR(1) | 100 | 22 | 5.50% | 3.66–8.19% | 2.99–9.92% |
+| GAUSSIAN | AR(1) | 250 | 26 | 6.50% | 4.47–9.35% | 3.71–11.15% |
+| GAUSSIAN | GARCH(1,1) | 100 | 17 | 4.25% | 2.67–6.70% | 2.12–8.33% |
+| GAUSSIAN | GARCH(1,1) | 250 | 7 | 1.75% | 0.85–3.57% | 0.60–4.96% |
+| GAUSSIAN | AR(1)+GARCH(1,1) | 100 | 25 | 6.25% | 4.27–9.06% | 3.53–10.84% |
+| GAUSSIAN | AR(1)+GARCH(1,1) | 250 | 25 | 6.25% | 4.27–9.06% | 3.53–10.84% |
+| STUDENT_T5 | IID | 100 | 12 | 3.00% | 1.72–5.17% | 1.32–6.69% |
+| STUDENT_T5 | IID | 250 | 11 | 2.75% | 1.54–4.86% | 1.16–6.35% |
+| STUDENT_T5 | AR(1) | 100 | 19 | 4.75% | 3.06–7.30% | 2.46–8.97% |
+| STUDENT_T5 | AR(1) | 250 | 22 | 5.50% | 3.66–8.19% | 2.99–9.92% |
+| STUDENT_T5 | GARCH(1,1) | 100 | 17 | 4.25% | 2.67–6.70% | 2.12–8.33% |
+| STUDENT_T5 | GARCH(1,1) | 250 | 16 | 4.00% | 2.48–6.40% | 1.95–8.01% |
+| STUDENT_T5 | AR(1)+GARCH(1,1) | 100 | 20 | 5.00% | 3.26–7.60% | 2.63–9.29% |
+| STUDENT_T5 | AR(1)+GARCH(1,1) | 250 | 14 | 3.50% | 2.10–5.79% | 1.63–7.36% |
+
+Independent recomputation of the pointwise and Bonferroni Wilson intervals from the integer counts matched the artifact to the reported precision. The mean false-qualification rate was **4.266%**, with range **1.75%–6.50%**. Six of 16 simultaneous lower bounds exceeded the 2.5% target, and five of 16 observed rates exceeded 5%. The six simultaneous failures were Gaussian AR(1) at n=100/250, Gaussian AR(1)+GARCH at n=100/250, Student-t(5) AR(1) at n=250, and Student-t(5) AR(1)+GARCH at n=100. This is `CALIBRATION_SCREEN_FAIL`.
+
+The separately predeclared independent-confirmation profile (seed 2718281828; 2,000 simulations × 999 bootstrap replicates) was **not launched**, because the development screen failed. This is deliberate: no confirmation resources are spent on a method that failed its development gate, and no parameters are being tuned against a confirmation set. Candidate v2 remains diagnostic-only and disconnected from production.
+
 ## Workflow hardening
 
 PR [#61](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/pull/61) was merged as commit `8677c53e1e8b0be57756791ac4ef948a55ba6a8a`. It:
@@ -258,8 +287,8 @@ The post-merge M2 CI completed successfully. The new high-precision run is track
 ## Required next steps
 
 1. Complete the optimized-source repeat [46718718845](https://github.com/kandatadiwa/KVR-RAPID-FIRE-MILLION-MAKER-M2/actions/runs/46718718845) and compare every result row with run 46711177288. Exact equality is expected because only redundant deterministic bootstrap generation was removed.
-2. Keep candidate v1 failed and isolated. Review the separately predeclared dependent-wild/Mammen candidate development screen in PR #73 only after its CI passes; launch its fresh-seed confirmation only if the development screen warrants it.
+2. Keep candidate v1 and candidate v2 failed and isolated. Do not launch candidate v2's independent confirmation after its development screen failed. Any future successor must be a separately specified method developed and screened on new development data before a fresh independent confirmation is dispatched.
 3. Retain the existing percentile gate, raw/HAC p-values, and all candidate methods as diagnostic-only; do not alter production qualification or execution.
-4. Continue M2 market-data evidence work: held-out timestamp boundaries, per-symbol sample counts, regime-stratified outcomes, broker-specific spread/commission/slippage captures, multiple-testing control, and walk-forward robustness. Actual local MT5/Deriv DEMO data is still required for empirical conclusions.
+4. Continue M2 market-data evidence work using the new regime-stratified walk-forward outputs: obtain actual closed M1 history, explicit per-symbol spread/commission/slippage assumptions, verify held-out boundaries and sample sizes, and assess cost stress and multiple-testing only after individual inference is calibrated. Actual local MT5/Deriv DEMO data is still required for empirical conclusions.
 
 **Safety boundary:** These experiments do not modify production p-values, qualification thresholds, strategy parameters, risk limits, or execution permissions. Research qualification is not authorization to trade.
