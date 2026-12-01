@@ -1,23 +1,25 @@
-import importlib.util
+import math
+import pathlib
 import random
-from math import sqrt
-from pathlib import Path
 
 import pytest
 
 
-_SCRIPT_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "scripts"
-    / "run_portfolio_confidence_gate_calibration.py"
-)
-_SPEC = importlib.util.spec_from_file_location(
-    "portfolio_gate_calibration_runner", _SCRIPT_PATH
-)
-assert _SPEC is not None and _SPEC.loader is not None
-_RUNNER = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_RUNNER)
-_null_returns = _RUNNER._null_returns
+def _null_returns(*args, **kwargs):
+    import importlib.util
+
+    script_path = (
+        pathlib.Path(__file__).resolve().parents[1]
+        / "scripts"
+        / "run_portfolio_confidence_gate_calibration.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "portfolio_gate_calibration_runner", script_path
+    )
+    assert spec is not None and spec.loader is not None
+    runner = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(runner)
+    return runner._null_returns(*args, **kwargs)
 
 
 def _sample_moments(values: list[float]) -> tuple[float, float, float]:
@@ -27,7 +29,7 @@ def _sample_moments(values: list[float]) -> tuple[float, float, float]:
         (values[index] - mean) * (values[index - 1] - mean)
         for index in range(1, len(values))
     ) / (len(values) - 1)
-    return mean, sqrt(variance), lag_covariance / variance
+    return mean, math.sqrt(variance), lag_covariance / variance
 
 
 @pytest.mark.parametrize("distribution", ["GAUSSIAN", "STUDENT_T5"])
