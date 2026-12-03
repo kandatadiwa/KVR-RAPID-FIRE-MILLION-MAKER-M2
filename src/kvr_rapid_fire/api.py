@@ -309,8 +309,8 @@ def download_execution_journal() -> StreamingResponse:
 def safety() -> dict[str, Any]:
     return {
         "account_mode_required": "DEMO",
-        "execution_mode": "DEMO_AUTO" if settings.trading_enabled else "READ_ONLY",
-        "trading_enabled": settings.trading_enabled,
+        "execution_mode": "DEMO_AUTO" if snapshot().get("execution_active") else "DEMO_MANAGEMENT_ONLY",
+        "trading_enabled": bool(snapshot().get("execution_active")),
         "execution_armed": settings.execution_armed,
         "order_submission_available": settings.trading_enabled and settings.execution_armed,
         "order_modification_available": settings.trading_enabled and settings.trailing_enabled,
