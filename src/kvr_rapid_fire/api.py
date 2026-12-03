@@ -191,10 +191,7 @@ app = FastAPI(
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {
-        "ok": True,
-        "service": "KVR RAPID FIRE M2",
-        active = bool(snapshot().get("execution_active"))
+    active = bool(snapshot().get("execution_active"))
     if active:
         mode = "DEMO_AUTO"
     elif settings.trading_enabled:
@@ -205,7 +202,7 @@ def health() -> dict[str, Any]:
         "ok": True,
         "service": "KVR RAPID FIRE M2",
         "execution_mode": mode,
-        "trading_enabled": bool(snapshot().get("execution_active")),
+        "trading_enabled": active,
     }
 
 
