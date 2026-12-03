@@ -57,8 +57,10 @@ class DemoExecutionEngine:
             raise RuntimeError("Manual basket close blocked: MT5 account is not DEMO.")
         positions = self.adapter.positions()
         if not self._owned_positions(positions):
-            return {"triggered": True, "complete": True, "reason": "NO_KVR_POSITIONS",
-                    "close_requests": [], "remaining_tickets": [], "entries_blocked": False}
+            result = {"triggered": True, "complete": True, "reason": "NO_KVR_POSITIONS",
+                      "close_requests": [], "remaining_tickets": [], "entries_blocked": False}
+            self._journal("MANUAL_CLOSE", **result)
+            return result
         result = self._harvest_basket(positions, candidates or [], "MANUAL_CLOSE_REQUEST")
         self._journal("MANUAL_CLOSE", **result)
         return result
