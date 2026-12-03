@@ -265,7 +265,11 @@ class MT5Adapter:
         if direction == "SELL" and proposed >= old_stop:
             return {"success": False, "error": "STOP_NOT_TIGHTER"}
         bid, ask = float(tick.bid), float(tick.ask)
-        min_distance = float(getattr(info, "trade_stops_level", 0)) * float(info.point)
+        min_points = max(
+            int(getattr(info, "trade_stops_level", 0)),
+            int(getattr(info, "trade_freeze_level", 0)),
+        )
+        min_distance = float(min_points) * float(info.point)
         if direction == "BUY" and (proposed >= bid or bid - proposed < min_distance):
             return {"success": False, "error": "BUY_STOP_TOO_CLOSE_OR_ABOVE_BID"}
         if direction == "SELL" and (proposed <= ask or proposed - ask < min_distance):
