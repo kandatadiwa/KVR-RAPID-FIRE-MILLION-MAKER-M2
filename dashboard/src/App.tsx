@@ -719,7 +719,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>Modification disabled</span><span>Position closing disabled</span></section>
+    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +$5</span><span>Close scope: KVR magic only</span></section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
@@ -1038,12 +1038,12 @@ export default function App() {
     </section>
 
     <section className="lower-grid">
-      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>No order, modify, or close methods exposed by adapter</li></ul></article>
+      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>Order entry requires explicit DEMO arming</li><li>Manual close targets KVR magic-number positions only</li><li>Stop pauses entries while configured protection remains active</li><li>Execution events are recorded in the downloadable journal</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
       </article>
     </section>
-    <footer>Research first. Validate every edge. Execution remains disabled by design.</footer>
+    <footer>DEMO only. START requires explicit local arming. STOP pauses new entries; CLOSE closes KVR-owned positions only.</footer>
   </main>;
 }
 function Metric({label,value,sub}:{label:string;value:string;sub:string}) {
