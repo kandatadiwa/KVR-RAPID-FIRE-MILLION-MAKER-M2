@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import tempfile
 import time
 from uuid import uuid4
 
@@ -10,7 +11,7 @@ from kvr_rapid_fire.execution import DemoExecutionEngine
 
 def build_engine(adapter, **kwargs):
     return DemoExecutionEngine(
-        adapter, journal_path=f"data/test_execution_{uuid4().hex}.jsonl", **kwargs
+        adapter, journal_path=f"{tempfile.gettempdir()}/kvr_test_execution_{uuid4().hex}.jsonl", **kwargs
     )
 
 
