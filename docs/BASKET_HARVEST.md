@@ -7,7 +7,7 @@ owned by other strategies are excluded from both the basket P/L and close reques
 
 The measured trigger value is the sum of MT5 position `profit + swap`. MT5 may
 book commissions, fees, and close slippage separately; therefore the +8.00
-trigger is a broker-reported floating P/L threshold, not a guarantee of +5.00
+trigger is a broker-reported floating P/L threshold, not a guarantee of +8.00
 net realized account profit. Reconcile the account deal history after each
 harvest to measure realized net P/L.
 
