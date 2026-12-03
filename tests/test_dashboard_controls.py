@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+
+import kvr_rapid_fire.api as api
+
+
+def test_start_requires_explicit_demo_execution_arming(monkeypatch):
+    monkeypatch.setattr(api, "execution_engine", object())
+    monkeypatch.setattr(api, "adapter", SimpleNamespace(account_snapshot=lambda: {"trade_mode": "DEMO"}))
+    monkeypatch.setattr(api.settings, "trading_enabled", False)
+    monkeypatch.setattr(api.settings, "execution_armed", False)
+    api.update_state(connection="CONNECTED", execution_active=False)
+
+    with pytest.raises(HTTPException) as error:
+        api.start_execution()
+
+    assert error.value.status_code == 409
+    assert api.snapshot()["execution_active"] is False
+
+
+def test_stop_pauses_entries_without_disabling_position_manager():
+    api.update_state(execution_active=True)
+    response = api.stop_execution()
+
+    assert response["execution_active"] is False
+    assert api.snapshot()["execution_active"] is False
+    assert "protective management remain active" in response["message"]
+
+
+@pytest.mark.anyio
+async def test_close_endpoint_is_demo_only_and_pauses_entries(monkeypatch):
+    calls = []
+    fake_adapter = SimpleNamespace(account_snapshot=lambda: {"trade_mode": "DEMO"})
+    fake_engine = SimpleNamespace(close_all_owned=lambda candidates: calls.append(candidates) or {
+        "complete": True, "remaining_tickets": []
+    })
+    monkeypatch.setattr(api, "adapter", fake_adapter)
+    monkeypatch.setattr(api, "execution_engine", fake_engine)
+    api.update_state(connection="CONNECTED", execution_active=True, ranked=[])
+
+    result = await api.close_kvr_positions()
+
+    assert result["close"]["complete"] is True
+    assert api.snapshot()["execution_active"] is False
+    assert calls == [[]]
+
+
+def test_journal_download_returns_csv_from_persistent_jsonl(monkeypatch, tmp_path: Path):
+    journal = tmp_path / "execution_journal.jsonl"
+    journal.write_text(json.dumps({
+        "timestamp": "2026-12-03T10:00:00+00:00",
+        "event": "ORDER_SUBMITTED", "symbol": "XAUUSD", "ticket": 123
+    }) + "\n", encoding="utf-8")
+    monkeypatch.setattr(api, "execution_engine", SimpleNamespace(journal_path=journal))
+
+    response = api.download_execution_journal()
+    payload = b"".join(response.body_iterator).decode("utf-8")
+
+    assert response.media_type == "text/csv"
+    assert "ORDER_SUBMITTED" in payload
+    assert "XAUUSD" in payload
+    assert "123" in payload
