@@ -57,7 +57,9 @@ def test_journal_download_returns_csv_from_persistent_jsonl(monkeypatch, tmp_pat
         "timestamp": "2026-12-03T10:00:00+00:00",
         "event": "ORDER_SUBMITTED", "symbol": "XAUUSD", "ticket": 123
     }) + "\n", encoding="utf-8")
-    monkeypatch.setattr(api, "execution_engine", SimpleNamespace(journal_path=journal))
+    monkeypatch.setattr(api, "execution_engine", SimpleNamespace(journal_path=journal, magic=26112901))
+    monkeypatch.setattr(api, "adapter", None)
+    api.update_state(connection="ERROR")
 
     response = asyncio.run(api.download_execution_journal())
     async def collect():
