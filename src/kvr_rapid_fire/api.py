@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
+import json
 import logging
 import threading
 from contextlib import asynccontextmanager, suppress
@@ -8,6 +11,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
 
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
@@ -41,6 +45,7 @@ state: dict[str, Any] = {
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
     "execution_report": None,
+    "execution_active": settings.trading_enabled and settings.execution_armed,
     "entry_timeframe": "M1",
     "virtual_capital_usd": settings.virtual_capital_usd,
     "broker_balance": None,
@@ -84,11 +89,10 @@ def _scan_once_locked() -> dict[str, Any]:
         raise RuntimeError("MT5 scanner is not connected.")
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
-    if settings.trading_enabled:
-        if execution_engine is None:
-            raise RuntimeError("DEMO execution engine is not initialized.")
-        execution_report = execution_engine.process(report["ranked"])
-        report["execution_mode"] = "DEMO_AUTO"
+    if execution_engine is not None:
+        active = bool(snapshot().get("execution_active"))
+        execution_report = execution_engine.process(report["ranked"], allow_entries=active)
+        report["execution_mode"] = "DEMO_AUTO" if active else "DEMO_MANAGEMENT_ONLY"
         report["execution"] = execution_report
     else:
         report["execution_mode"] = "READ_ONLY"
@@ -139,17 +143,17 @@ async def lifespan(_: FastAPI):
             max_spread_atr_fraction=settings.max_spread_atr_fraction,
             min_tick_age_seconds=settings.min_tick_age_seconds,
         )
-        if settings.trading_enabled:
-            execution_engine = DemoExecutionEngine(
-                adapter,
-                risk_per_trade=settings.risk_per_trade,
-                max_total_open_risk=settings.max_total_open_risk,
-                max_positions_per_asset=settings.max_positions_per_asset,
-                max_spread_atr_fraction=settings.max_spread_atr_fraction,
-                trailing_enabled=settings.trailing_enabled,
-                trailing_activation_r=settings.trailing_activation_r,
-                trailing_atr_multiple=settings.trailing_atr_multiple,
-            )
+        execution_engine = DemoExecutionEngine(
+            adapter,
+            risk_per_trade=settings.risk_per_trade,
+            max_total_open_risk=settings.max_total_open_risk,
+            max_positions_per_asset=settings.max_positions_per_asset,
+            max_spread_atr_fraction=settings.max_spread_atr_fraction,
+            trailing_enabled=settings.trailing_enabled,
+            trailing_activation_r=settings.trailing_activation_r,
+            trailing_atr_multiple=settings.trailing_atr_multiple,
+        )
+        update_state(execution_active=settings.trading_enabled and settings.execution_armed)
         update_state(
             connection="CONNECTED",
             account_mode="DEMO",
@@ -190,8 +194,8 @@ def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "KVR RAPID FIRE M2",
-        "execution_mode": "DEMO_AUTO" if settings.trading_enabled else "READ_ONLY",
-        "trading_enabled": settings.trading_enabled,
+        "execution_mode": "DEMO_AUTO" if snapshot().get("execution_active") else "DEMO_MANAGEMENT_ONLY",
+        "trading_enabled": bool(snapshot().get("execution_active")),
     }
 
 
@@ -232,6 +236,75 @@ async def refresh_scan() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@app.post("/api/control/start")
+def start_execution() -> dict[str, Any]:
+    if snapshot()["connection"] != "CONNECTED" or execution_engine is None:
+        raise HTTPException(status_code=503, detail="DEMO engine is not connected.")
+    if not settings.trading_enabled or not settings.execution_armed:
+        raise HTTPException(
+            status_code=409,
+            detail="Execution is not armed. Set TRADING_ENABLED=true and EXECUTION_ARMED=true in the local DEMO .env, restart, and verify /api/safety first.",
+        )
+    account = adapter.account_snapshot() if adapter else {}
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="START is DEMO-only.")
+    update_state(execution_active=True)
+    return {"ok": True, "execution_active": True, "message": "DEMO entries enabled."}
+
+
+@app.post("/api/control/stop")
+def stop_execution() -> dict[str, Any]:
+    update_state(execution_active=False)
+    return {"ok": True, "execution_active": False,
+            "message": "New entries paused; basket harvesting and configured protective management remain active."}
+
+
+@app.post("/api/control/close")
+async def close_kvr_positions() -> dict[str, Any]:
+    if snapshot()["connection"] != "CONNECTED" or adapter is None or execution_engine is None:
+        raise HTTPException(status_code=503, detail="DEMO engine is not connected.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="CLOSE is DEMO-only.")
+    update_state(execution_active=False)
+    try:
+        result = await asyncio.to_thread(execution_engine.close_all_owned, snapshot().get("ranked", []))
+        return {"ok": True, "execution_active": False, "close": result}
+    except Exception as exc:
+        update_state(last_error=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/journal.csv")
+def download_execution_journal() -> StreamingResponse:
+    if execution_engine is None:
+        raise HTTPException(status_code=503, detail="Execution journal is unavailable until DEMO engine startup.")
+    path = execution_engine.journal_path
+    if not path.exists():
+        raise HTTPException(status_code=404, detail="No execution journal entries have been recorded yet.")
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["timestamp", "event", "symbol", "direction", "volume", "ticket",
+                     "reason", "floating_pnl", "target", "complete", "remaining_tickets", "details"])
+    with path.open("r", encoding="utf-8") as handle:
+        for line in handle:
+            try:
+                item = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            writer.writerow([
+                item.get("timestamp"), item.get("event"), item.get("symbol"),
+                item.get("direction"), item.get("volume"), item.get("ticket"),
+                item.get("reason"), item.get("floating_pnl"), item.get("target"),
+                item.get("complete"), json.dumps(item.get("remaining_tickets", [])),
+                json.dumps(item, default=str),
+            ])
+    output.seek(0)
+    filename = f"KVR_RAPID_FIRE_execution_journal_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
 @app.get("/api/safety")
 def safety() -> dict[str, Any]:
     return {
@@ -241,7 +314,7 @@ def safety() -> dict[str, Any]:
         "execution_armed": settings.execution_armed,
         "order_submission_available": settings.trading_enabled and settings.execution_armed,
         "order_modification_available": settings.trading_enabled and settings.trailing_enabled,
-        "position_closing_available": False,
+        "position_closing_available": execution_engine is not None,\n        "execution_active": bool(snapshot().get("execution_active")),\n        "execution_configured": settings.trading_enabled and settings.execution_armed,\n        "basket_harvest_enabled": execution_engine.basket_harvest_enabled if execution_engine else False,\n        "basket_profit_target_usd": execution_engine.basket_profit_target_usd if execution_engine else 5.0,
         "trailing_enabled": settings.trailing_enabled,
         "trailing_activation_r": settings.trailing_activation_r,
         "trailing_atr_multiple": settings.trailing_atr_multiple,
