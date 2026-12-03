@@ -283,27 +283,28 @@ async def download_execution_journal() -> StreamingResponse:
     if execution_engine is None:
         raise HTTPException(status_code=503, detail="Execution journal is unavailable until DEMO engine startup.")
     path = execution_engine.journal_path
-    if not path.exists():
-        raise HTTPException(status_code=404, detail="No execution journal entries have been recorded yet.")
+    if not path.exists() and (adapter is None or snapshot()["connection"] != "CONNECTED"):
+        raise HTTPException(status_code=404, detail="No execution journal or connected broker history is available yet.")
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["timestamp", "event", "symbol", "direction", "volume", "ticket",
                      "reason", "floating_pnl", "target", "complete", "remaining_tickets",
                      "deal_type", "deal_entry", "profit", "commission", "swap", "fee",
                      "position_id", "comment", "details"])
-    with path.open("r", encoding="utf-8") as handle:
-        for line in handle:
-            try:
-                item = json.loads(line)
-            except json.JSONDecodeError:
-                continue
-            writer.writerow([
-                item.get("timestamp"), item.get("event"), item.get("symbol"),
-                item.get("direction"), item.get("volume"), item.get("ticket"),
-                item.get("reason"), item.get("floating_pnl"), item.get("target"),
-                item.get("complete"), json.dumps(item.get("remaining_tickets", [])),
-                "", "", "", "", "", "", "", "", "", json.dumps(item, default=str),
-            ])
+    if path.exists():
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                writer.writerow([
+                    item.get("timestamp"), item.get("event"), item.get("symbol"),
+                    item.get("direction"), item.get("volume"), item.get("ticket"),
+                    item.get("reason"), item.get("floating_pnl"), item.get("target"),
+                    item.get("complete"), json.dumps(item.get("remaining_tickets", [])),
+                    "", "", "", "", "", "", "", "", json.dumps(item, default=str),
+                ])
     if adapter is not None and snapshot()["connection"] == "CONNECTED":
         try:
             deals = await asyncio.to_thread(adapter.deal_history, 365)
