@@ -71,7 +71,7 @@ def candidate(symbol, direction="BUY", signal_time=100):
 
 def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets():
     adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0, max_total_open_risk=3.0)
+    engine = build_engine(adapter, risk_per_trade=1.0, max_total_open_risk=3.0)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD", "SELL")])
 
     assert report["submitted"] == 2
@@ -80,14 +80,14 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
 
 
 def test_engine_blocks_real_account():
-    engine = DemoExecutionEngine(FakeExecutionAdapter(mode="REAL"))
+    engine = build_engine(FakeExecutionAdapter(mode="REAL"))
     with pytest.raises(RuntimeError, match="not DEMO"):
         engine.process([candidate("EURUSD")])
 
 
 def test_engine_rejects_minimum_volume_when_fixed_dollar_risk_is_exceeded():
     adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter, risk_per_trade=0.01, max_total_open_risk=1.0)
+    engine = build_engine(adapter, risk_per_trade=0.01, max_total_open_risk=1.0)
     report = engine.process([candidate("EURUSD")])
 
     assert report["submitted"] == 0
@@ -101,7 +101,7 @@ def test_engine_allows_multiple_positions_on_same_asset_below_per_asset_cap():
         "price_open": 100.0, "sl": 99.5, "tp": 101.0,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter, max_positions_per_asset=3)
+    engine = build_engine(adapter, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD")])
 
     assert report["submitted"] == 1
@@ -113,7 +113,7 @@ def test_engine_blocks_account_with_unprotected_open_position():
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 0.0, "tp": 101.0,
     }]
-    engine = DemoExecutionEngine(FakeExecutionAdapter(positions=existing))
+    engine = build_engine(FakeExecutionAdapter(positions=existing))
     report = engine.process([candidate("XAUUSD")])
 
     assert report["submitted"] == 0
@@ -123,7 +123,7 @@ def test_engine_blocks_account_with_unprotected_open_position():
 
 def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
     adapter = FakeExecutionAdapter(fail_tick_symbols={"BROKEN"})
-    engine = DemoExecutionEngine(adapter)
+    engine = build_engine(adapter)
     report = engine.process([candidate("BROKEN"), candidate("HEALTHY")])
 
     assert report["submitted"] == 1
@@ -135,7 +135,7 @@ def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
 def test_pending_orders_block_new_automated_entries():
     adapter = FakeExecutionAdapter()
     adapter.pending_orders = lambda: [{"symbol": "GBPUSD", "ticket": 55}]
-    engine = DemoExecutionEngine(adapter)
+    engine = build_engine(adapter)
     report = engine.process([candidate("EURUSD")])
 
     assert report["submitted"] == 0
@@ -148,7 +148,7 @@ def test_engine_rechecks_live_spread_before_order_submission():
     adapter.tick = lambda symbol: {
         "ask": 101.0, "bid": 100.0, "time_msc": int(time.time() * 1000)
     }
-    engine = DemoExecutionEngine(adapter, max_spread_atr_fraction=0.15)
+    engine = build_engine(adapter, max_spread_atr_fraction=0.15)
     report = engine.process([candidate("EURUSD")])
 
     assert report["submitted"] == 0
@@ -165,7 +165,7 @@ def test_engine_caps_each_asset_at_three_open_positions_independently():
         for _ in range(3)
     ]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter, max_positions_per_asset=3)
+    engine = build_engine(adapter, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
     assert report["submitted"] == 1
@@ -184,7 +184,7 @@ def test_trailing_stop_activates_after_one_r_and_only_tightens_buy_stop():
         "magic": 26112901,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
+    engine = build_engine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
     report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
 
     assert len(adapter.modified) == 1
@@ -199,7 +199,7 @@ def test_trailing_stop_does_not_touch_manual_or_foreign_magic_positions():
         "magic": 999,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter, trailing_enabled=True)
+    engine = build_engine(adapter, trailing_enabled=True)
     engine.process([{"symbol": "EURUSD", "atr": 1.0}])
 
     assert adapter.modified == []
@@ -212,7 +212,7 @@ def test_trailing_stop_disabled_by_default():
         "magic": 26112901,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter)
+    engine = build_engine(adapter)
     report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
 
     assert adapter.modified == []
@@ -227,7 +227,7 @@ def test_trailing_stop_activates_after_one_r_and_only_tightens_sell_stop():
         "magic": 26112901,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
+    engine = build_engine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
     report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
 
     assert len(adapter.modified) == 1
