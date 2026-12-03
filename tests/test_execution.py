@@ -210,3 +210,19 @@ def test_trailing_stop_disabled_by_default():
 
     assert adapter.modified == []
     assert report["trailing_changes"] == []
+
+ 
+
+def test_trailing_stop_activates_after_one_r_and_only_tightens_sell_stop():
+    existing = [{
+        "ticket": 80, "symbol": "EURUSD", "type": "SELL", "volume": 0.01,
+        "price_open": 100.0, "price_current": 98.8, "sl": 101.0, "tp": 97.0,
+        "magic": 26112901,
+    }]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = DemoExecutionEngine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
+    report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
+
+    assert len(adapter.modified) == 1
+    assert adapter.modified[0]["stop_loss"] < existing[0]["sl"]
+    assert report["trailing_changes"][0]["success"] is True
