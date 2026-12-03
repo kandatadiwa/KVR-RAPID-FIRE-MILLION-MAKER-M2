@@ -372,7 +372,9 @@ def safety() -> dict[str, Any]:
             and settings.trading_enabled
             and settings.execution_armed
         ),
-        "order_modification_available": settings.trading_enabled and settings.trailing_enabled,
+        "order_modification_available": (
+            execution_engine is not None and execution_engine.trailing_enabled
+        ),
         "position_closing_available": execution_engine is not None,
         "execution_active": bool(snapshot().get("execution_active")),
         "execution_configured": settings.trading_enabled and settings.execution_armed,
