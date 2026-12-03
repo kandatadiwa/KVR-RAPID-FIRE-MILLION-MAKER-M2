@@ -152,6 +152,7 @@ async def lifespan(_: FastAPI):
             trailing_enabled=settings.trailing_enabled,
             trailing_activation_r=settings.trailing_activation_r,
             trailing_atr_multiple=settings.trailing_atr_multiple,
+            basket_profit_target_usd=settings.basket_profit_target_usd,
         )
         update_state(execution_active=False)
         update_state(
@@ -379,7 +380,7 @@ def safety() -> dict[str, Any]:
             execution_engine.basket_harvest_enabled if execution_engine else False
         ),
         "basket_profit_target_usd": (
-            execution_engine.basket_profit_target_usd if execution_engine else 5.0
+            execution_engine.basket_profit_target_usd if execution_engine else 8.0
         ),
         "trailing_enabled": settings.trailing_enabled,
         "trailing_activation_r": settings.trailing_activation_r,
