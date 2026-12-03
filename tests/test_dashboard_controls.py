@@ -13,7 +13,10 @@ import kvr_rapid_fire.api as api
 
 def test_start_requires_explicit_demo_execution_arming(monkeypatch):
     monkeypatch.setattr(api, "execution_engine", object())
-    monkeypatch.setattr(api, "adapter", SimpleNamespace(account_snapshot=lambda: {"trade_mode": "DEMO"}))
+    fake_adapter = SimpleNamespace(
+        account_snapshot=lambda: {"trade_mode": "DEMO"}
+    )
+    monkeypatch.setattr(api, "adapter", fake_adapter)
     monkeypatch.setattr(api.settings, "trading_enabled", False)
     monkeypatch.setattr(api.settings, "execution_armed", False)
     api.update_state(connection="CONNECTED", execution_active=False)
@@ -57,13 +60,18 @@ def test_journal_download_returns_csv_from_persistent_jsonl(monkeypatch, tmp_pat
         "timestamp": "2026-12-03T10:00:00+00:00",
         "event": "ORDER_SUBMITTED", "symbol": "XAUUSD", "ticket": 123
     }) + "\n", encoding="utf-8")
-    monkeypatch.setattr(api, "execution_engine", SimpleNamespace(journal_path=journal, magic=26112901))
+    fake_engine = SimpleNamespace(journal_path=journal, magic=26112901)
+    monkeypatch.setattr(api, "execution_engine", fake_engine)
     monkeypatch.setattr(api, "adapter", None)
     api.update_state(connection="ERROR")
 
     response = asyncio.run(api.download_execution_journal())
     async def collect():
-        return b"".join([chunk.encode("utf-8") if isinstance(chunk, str) else chunk async for chunk in response.body_iterator]).decode("utf-8")
+        chunks = [
+            chunk.encode("utf-8") if isinstance(chunk, str) else chunk
+            async for chunk in response.body_iterator
+        ]
+        return b"".join(chunks).decode("utf-8")
     payload = asyncio.run(collect())
 
     assert response.media_type == "text/csv"
