@@ -719,7 +719,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +$5</span><span>Close scope: KVR magic only</span></section>
+    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +$8</span><span>Close scope: KVR magic only</span></section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
@@ -737,7 +737,7 @@ export default function App() {
     <section className="toolbar panel control-panel">
       <div>
         <h2>Execution Controls</h2>
-        <p className="muted">DEMO only · Global basket harvest target +$5 · Stop pauses new entries but keeps position management active</p>
+        <p className="muted">DEMO only · Global basket harvest target +$8 · Stop pauses new entries but keeps position management active</p>
         <p className={data.execution_active ? "control-state active" : "control-state"}>{data.execution_active ? "AUTOMATED ENTRIES ACTIVE" : "NEW ENTRIES PAUSED"} · {data.execution_mode}</p>
       </div>
       <div className="actions control-actions">
