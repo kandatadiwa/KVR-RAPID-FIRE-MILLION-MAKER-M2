@@ -6,7 +6,6 @@ import pytest
 
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 
-
 _DEFAULT_SYMBOL_INFO = object()
 
 
