@@ -113,11 +113,19 @@ class DemoExecutionEngine:
         }
         check = mt5.order_check(request)
         if check is None or int(check.retcode) != 0:
-            detail = mt5.last_error() if check is None else getattr(check, "comment", str(check.retcode))
+            detail = (
+                mt5.last_error()
+                if check is None
+                else getattr(check, "comment", str(check.retcode))
+            )
             return {"accepted": False, "ticket": ticket, "error": f"CLOSE_CHECK_FAILED: {detail}"}
         result = mt5.order_send(request)
         if result is None:
-            return {"accepted": False, "ticket": ticket, "error": f"CLOSE_SEND_FAILED: {mt5.last_error()}"}
+            return {
+                "accepted": False,
+                "ticket": ticket,
+                "error": f"CLOSE_SEND_FAILED: {mt5.last_error()}",
+            }
         accepted_codes = {
             int(getattr(mt5, "TRADE_RETCODE_DONE", 10009)),
             int(getattr(mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)),
@@ -131,18 +139,29 @@ class DemoExecutionEngine:
     def _harvest_basket(self, positions: list[dict[str, Any]],
                         candidates: list[dict[str, Any]], reason: str) -> dict[str, Any]:
         owned = self._owned_positions(positions)
-        self._journal("BASKET_HARVEST_TRIGGERED", reason=reason, floating_pnl=self._basket_float(positions), tickets=[int(p["ticket"]) for p in owned])
+        self._journal(
+            "BASKET_HARVEST_TRIGGERED",
+            reason=reason,
+            floating_pnl=self._basket_float(positions),
+            tickets=[int(p["ticket"]) for p in owned],
+        )
         results = [self._close_demo_position(p) for p in owned]
         # Never infer closure from order_send; reconcile actual broker positions.
         remaining = self._owned_positions(self.adapter.positions())
         if remaining:
             self._harvest_pending = True
-            self._journal("BASKET_HARVEST_PENDING", reason=reason, close_requests=results, remaining_tickets=[int(p["ticket"]) for p in remaining])
+            self._journal(
+                "BASKET_HARVEST_PENDING",
+                reason=reason,
+                close_requests=results,
+                remaining_tickets=[int(p["ticket"]) for p in remaining],
+            )
             return {
                 "triggered": True, "complete": False, "reason": reason,
                 "target": self.basket_profit_target_usd,
                 "floating_at_trigger": round(self._basket_float(positions), 2),
-                "close_requests": results, "remaining_tickets": [int(p["ticket"]) for p in remaining],
+                "close_requests": results,
+                "remaining_tickets": [int(p["ticket"]) for p in remaining],
                 "entries_blocked": True,
             }
         self._harvest_pending = False
@@ -221,7 +240,9 @@ class DemoExecutionEngine:
             })
         return changes
 
-    def process(self, candidates: list[dict[str, Any]], *, allow_entries: bool = True) -> dict[str, Any]:
+    def process(
+        self, candidates: list[dict[str, Any]], *, allow_entries: bool = True
+    ) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
@@ -234,7 +255,11 @@ class DemoExecutionEngine:
                         "blocked": [{"symbol": "ACCOUNT", "reason": "BASKET_HARVEST_PENDING"}],
                         "open_positions": len(positions), "basket_harvest": harvest}
             positions = self.adapter.positions()
-        elif self.basket_harvest_enabled and owned and self._basket_float(positions) >= self.basket_profit_target_usd:
+        elif (
+            self.basket_harvest_enabled
+            and owned
+            and self._basket_float(positions) >= self.basket_profit_target_usd
+        ):
             harvest = self._harvest_basket(positions, candidates, "GLOBAL_FLOAT_TARGET_REACHED")
             return {"mode": "DEMO_AUTO", "submitted": 0, "orders": [],
                     "blocked": [] if harvest["complete"] else [
@@ -253,7 +278,10 @@ class DemoExecutionEngine:
         pending_orders = self.adapter.pending_orders()
         if pending_orders:
             return {"mode": "DEMO_AUTO", "submitted": 0,
-                    "blocked": [{"symbol": "ACCOUNT", "reason": "PENDING_ORDERS_PRESENT_UNASSESSED"}],
+                    "blocked": [{
+                        "symbol": "ACCOUNT",
+                        "reason": "PENDING_ORDERS_PRESENT_UNASSESSED",
+                    }],
                     "open_positions": len(positions), "pending_orders": len(pending_orders),
                     "open_risk": None}
         open_risks: list[float] = []
@@ -287,12 +315,18 @@ class DemoExecutionEngine:
                 report["blocked"].append({"symbol": symbol, "reason": "INVALID_SIGNAL"})
                 continue
             if signal_time <= self._harvest_bar_floor.get(symbol, 0):
-                report["blocked"].append({"symbol": symbol, "reason": "POST_HARVEST_REQUIRES_FRESH_M1_BAR"})
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "POST_HARVEST_REQUIRES_FRESH_M1_BAR",
+                })
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
                 continue
             if positions_by_symbol.get(symbol, 0) >= self.max_positions_per_asset:
-                report["blocked"].append({"symbol": symbol, "reason": "MAX_POSITIONS_PER_ASSET_REACHED"})
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "MAX_POSITIONS_PER_ASSET_REACHED",
+                })
                 continue
             try:
                 direction = str(candidate["direction"])
@@ -314,12 +348,18 @@ class DemoExecutionEngine:
                 if (ask - bid) / atr_value > self.max_spread_atr_fraction:
                     raise ValueError("LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR")
                 entry = ask if direction == "BUY" else bid
-                if (direction == "BUY" and entry <= trigger) or (direction == "SELL" and entry >= trigger):
+                if (direction == "BUY" and entry <= trigger) or (
+                    direction == "SELL" and entry >= trigger
+                ):
                     raise ValueError("BREAKOUT_NO_LONGER_ACTIVE")
                 risk_distance = entry - stop if direction == "BUY" else stop - entry
                 if risk_distance <= 0:
                     raise ValueError("PRICE_ALREADY_INVALIDATED_STOP")
-                target = entry + 2.0 * risk_distance if direction == "BUY" else entry - 2.0 * risk_distance
+                target = (
+                    entry + 2.0 * risk_distance
+                    if direction == "BUY"
+                    else entry - 2.0 * risk_distance
+                )
                 if (direction == "BUY" and not (0 < stop < entry < target)) or (
                     direction == "SELL" and not (0 < target < entry < stop)
                 ):
@@ -327,7 +367,9 @@ class DemoExecutionEngine:
                 info = self.adapter.symbol_info(symbol)
                 if not info or not info.get("visible") or not info.get("trade_allowed"):
                     raise ValueError("SYMBOL_NOT_TRADABLE")
-                volume, step, maximum = float(info["volume_min"]), float(info["volume_step"]), float(info["volume_max"])
+                volume = float(info["volume_min"])
+                step = float(info["volume_step"])
+                maximum = float(info["volume_max"])
                 if step <= 0 or volume <= 0 or maximum < volume:
                     raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
                 chosen: float | None = None
@@ -358,8 +400,13 @@ class DemoExecutionEngine:
                 report["submitted"] += 1
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
                 total_open_risk += new_risk
-                order_record = {"symbol": symbol, "direction": direction, "volume": chosen,
-                                "estimated_stop_risk": round(new_risk, 2), "ticket": result.get("ticket")}
+                order_record = {
+                    "symbol": symbol,
+                    "direction": direction,
+                    "volume": chosen,
+                    "estimated_stop_risk": round(new_risk, 2),
+                    "ticket": result.get("ticket"),
+                }
                 report["orders"].append(order_record)
                 self._journal("ORDER_SUBMITTED", **order_record)
             except Exception as exc:
