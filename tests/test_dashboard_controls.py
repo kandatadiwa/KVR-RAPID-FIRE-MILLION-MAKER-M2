@@ -59,7 +59,7 @@ def test_journal_download_returns_csv_from_persistent_jsonl(monkeypatch, tmp_pat
     }) + "\n", encoding="utf-8")
     monkeypatch.setattr(api, "execution_engine", SimpleNamespace(journal_path=journal))
 
-    response = api.download_execution_journal()
+    response = asyncio.run(api.download_execution_journal())
     async def collect():
         return b"".join([chunk.encode("utf-8") if isinstance(chunk, str) else chunk async for chunk in response.body_iterator]).decode("utf-8")
     payload = asyncio.run(collect())
