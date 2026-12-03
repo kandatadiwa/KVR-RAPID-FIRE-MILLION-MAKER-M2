@@ -17,7 +17,7 @@ class DemoExecutionEngine:
         max_spread_atr_fraction: float = 0.15, magic: int = 26112901,
         trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
         trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
-        basket_profit_target_usd: float = 5.0, journal_path: str = "data/execution_journal.jsonl",
+        basket_profit_target_usd: float = 8.0, journal_path: str = "data/execution_journal.jsonl",
     ) -> None:
         if risk_per_trade <= 0 or max_total_open_risk <= 0 or max_positions_per_asset < 1:
             raise ValueError("Execution risk limits must be positive.")
