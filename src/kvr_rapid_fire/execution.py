@@ -48,7 +48,7 @@ class DemoExecutionEngine:
         try:
             self.journal_path.parent.mkdir(parents=True, exist_ok=True)
             with self._journal_lock, self.journal_path.open("a", encoding="utf-8") as handle:
-                handle.write(json.dumps(record, default=str) + "\\n")
+                handle.write(json.dumps(record, default=str) + "\n")
         except OSError:
             self._journal_error = "JOURNAL_WRITE_FAILED"
 
