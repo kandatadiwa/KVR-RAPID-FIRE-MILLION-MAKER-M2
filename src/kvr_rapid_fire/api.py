@@ -249,12 +249,15 @@ def start_execution() -> dict[str, Any]:
     if account.get("trade_mode") != "DEMO":
         raise HTTPException(status_code=403, detail="START is DEMO-only.")
     update_state(execution_active=True)
+    execution_engine._journal("CONTROL_START", mode="DEMO")
     return {"ok": True, "execution_active": True, "message": "DEMO entries enabled."}
 
 
 @app.post("/api/control/stop")
 def stop_execution() -> dict[str, Any]:
     update_state(execution_active=False)
+    if execution_engine is not None:
+        execution_engine._journal("CONTROL_STOP", mode="DEMO_MANAGEMENT_ONLY")
     return {"ok": True, "execution_active": False,
             "message": "New entries paused; basket harvesting and configured protective management remain active."}
 
