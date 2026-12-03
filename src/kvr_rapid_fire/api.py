@@ -45,7 +45,7 @@ state: dict[str, Any] = {
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
     "execution_report": None,
-    "execution_active": settings.trading_enabled and settings.execution_armed,
+    "execution_active": False,
     "entry_timeframe": "M1",
     "virtual_capital_usd": settings.virtual_capital_usd,
     "broker_balance": None,
@@ -153,7 +153,7 @@ async def lifespan(_: FastAPI):
             trailing_activation_r=settings.trailing_activation_r,
             trailing_atr_multiple=settings.trailing_atr_multiple,
         )
-        update_state(execution_active=settings.trading_enabled and settings.execution_armed)
+        update_state(execution_active=False)
         update_state(
             connection="CONNECTED",
             account_mode="DEMO",
