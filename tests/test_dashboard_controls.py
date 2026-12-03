@@ -61,7 +61,7 @@ def test_journal_download_returns_csv_from_persistent_jsonl(monkeypatch, tmp_pat
 
     response = api.download_execution_journal()
     async def collect():
-        return b"".join([chunk async for chunk in response.body_iterator]).decode("utf-8")
+        return b"".join([chunk.encode("utf-8") if isinstance(chunk, str) else chunk async for chunk in response.body_iterator]).decode("utf-8")
     payload = asyncio.run(collect())
 
     assert response.media_type == "text/csv"
