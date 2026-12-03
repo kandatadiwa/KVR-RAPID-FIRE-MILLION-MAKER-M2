@@ -194,7 +194,7 @@ def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "KVR RAPID FIRE M2",
-        "execution_mode": "DEMO_AUTO" if snapshot().get("execution_active") else "DEMO_MANAGEMENT_ONLY",
+        "execution_mode": "DEMO_AUTO" if snapshot().get("execution_active") else ("DEMO_MANAGEMENT_ONLY" if settings.trading_enabled else "READ_ONLY"),
         "trading_enabled": bool(snapshot().get("execution_active")),
     }
 
