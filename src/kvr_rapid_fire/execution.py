@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import json
 import time
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Lock
 from typing import Any
 
 
@@ -13,7 +17,7 @@ class DemoExecutionEngine:
         max_spread_atr_fraction: float = 0.15, magic: int = 26112901,
         trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
         trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
-        basket_profit_target_usd: float = 5.0,
+        basket_profit_target_usd: float = 5.0, journal_path: str = "data/execution_journal.jsonl",
     ) -> None:
         if risk_per_trade <= 0 or max_total_open_risk <= 0 or max_positions_per_asset < 1:
             raise ValueError("Execution risk limits must be positive.")
@@ -35,8 +39,31 @@ class DemoExecutionEngine:
         self._last_signal_bar: dict[str, int] = {}
         self._harvest_pending = False
         self._harvest_bar_floor: dict[str, int] = {}
+        self.journal_path = Path(journal_path)
+        self._journal_lock = Lock()
+        self._journal_error: str | None = None
 
-    def _owned_positions(self, positions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _journal(self, event: str, **fields: Any) -> None:
+        record = {"timestamp": datetime.now(UTC).isoformat(), "event": event, **fields}
+        try:
+            self.journal_path.parent.mkdir(parents=True, exist_ok=True)
+            with self._journal_lock, self.journal_path.open("a", encoding="utf-8") as handle:
+                handle.write(json.dumps(record, default=str) + "\\n")
+        except OSError:
+            self._journal_error = "JOURNAL_WRITE_FAILED"
+
+    def close_all_owned(self, candidates: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        if self.adapter.account_snapshot().get("trade_mode") != "DEMO":
+            raise RuntimeError("Manual basket close blocked: MT5 account is not DEMO.")
+        positions = self.adapter.positions()
+        if not self._owned_positions(positions):
+            return {"triggered": True, "complete": True, "reason": "NO_KVR_POSITIONS",
+                    "close_requests": [], "remaining_tickets": [], "entries_blocked": False}
+        result = self._harvest_basket(positions, candidates or [], "MANUAL_CLOSE_REQUEST")
+        self._journal("MANUAL_CLOSE", **result)
+        return result
+
+    def _owned_positions(self, positions: list[dict[str, Any]]):
         return [p for p in positions if int(p.get("magic") or 0) == self.magic]
 
     def _basket_float(self, positions: list[dict[str, Any]]) -> float:
@@ -102,11 +129,13 @@ class DemoExecutionEngine:
     def _harvest_basket(self, positions: list[dict[str, Any]],
                         candidates: list[dict[str, Any]], reason: str) -> dict[str, Any]:
         owned = self._owned_positions(positions)
+        self._journal("BASKET_HARVEST_TRIGGERED", reason=reason, floating_pnl=self._basket_float(positions), tickets=[int(p["ticket"]) for p in owned])
         results = [self._close_demo_position(p) for p in owned]
         # Never infer closure from order_send; reconcile actual broker positions.
         remaining = self._owned_positions(self.adapter.positions())
         if remaining:
             self._harvest_pending = True
+            self._journal("BASKET_HARVEST_PENDING", reason=reason, close_requests=results, remaining_tickets=[int(p["ticket"]) for p in remaining])
             return {
                 "triggered": True, "complete": False, "reason": reason,
                 "target": self.basket_profit_target_usd,
@@ -115,6 +144,7 @@ class DemoExecutionEngine:
                 "entries_blocked": True,
             }
         self._harvest_pending = False
+        self._journal("BASKET_HARVEST_COMPLETE", reason=reason, close_requests=results)
         for item in candidates:
             symbol = str(item.get("symbol") or "")
             if symbol:
@@ -189,7 +219,7 @@ class DemoExecutionEngine:
             })
         return changes
 
-    def process(self, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    def process(self, candidates: list[dict[str, Any]], *, allow_entries: bool = True) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
@@ -212,6 +242,12 @@ class DemoExecutionEngine:
         trailing_changes = self._manage_trailing_stops(positions, candidates)
         if any(item["success"] for item in trailing_changes):
             positions = self.adapter.positions()
+        if not allow_entries:
+            return {"mode": "DEMO_AUTO", "submitted": 0, "orders": [],
+                    "blocked": [{"symbol": "ACCOUNT", "reason": "ENTRIES_PAUSED"}],
+                    "open_positions": len(positions), "trailing_enabled": self.trailing_enabled,
+                    "trailing_changes": trailing_changes,
+                    "basket_floating_pnl": round(self._basket_float(positions), 2)}
         pending_orders = self.adapter.pending_orders()
         if pending_orders:
             return {"mode": "DEMO_AUTO", "submitted": 0,
@@ -320,10 +356,12 @@ class DemoExecutionEngine:
                 report["submitted"] += 1
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
                 total_open_risk += new_risk
-                report["orders"].append({"symbol": symbol, "direction": direction,
-                                         "volume": chosen, "estimated_stop_risk": round(new_risk, 2),
-                                         "ticket": result.get("ticket")})
+                order_record = {"symbol": symbol, "direction": direction, "volume": chosen,
+                                "estimated_stop_risk": round(new_risk, 2), "ticket": result.get("ticket")}
+                report["orders"].append(order_record)
+                self._journal("ORDER_SUBMITTED", **order_record)
             except Exception as exc:
                 report["blocked"].append({"symbol": symbol, "reason": str(exc)})
+                self._journal("ORDER_BLOCKED", symbol=symbol, reason=str(exc))
         report["open_risk_after_cycle"] = round(total_open_risk, 2)
         return report
