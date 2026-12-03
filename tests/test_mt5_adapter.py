@@ -15,8 +15,8 @@ class FakeMT5:
     TRADE_RETCODE_DONE = 10009
 
     def __init__(self, positions=None, symbol_info=None):
-        self.rows = list(positions or [])
-        self.info = symbol_info or SimpleNamespace(
+        self.rows = list(positions) if positions is not None else []
+        self.info = symbol_info if symbol_info is not None else SimpleNamespace(
             visible=True, point=0.01, trade_tick_size=0.01, digits=2,
             trade_stops_level=1, trade_freeze_level=1,
         )
@@ -64,7 +64,7 @@ def make_position(**overrides):
 
 def make_adapter(rows=None, info=None):
     adapter = MT5Adapter()
-    adapter._mt5 = FakeMT5(rows or [make_position()], info)
+    adapter._mt5 = FakeMT5(rows if rows is not None else [make_position()], info)
     adapter._connected = True
     return adapter
 
