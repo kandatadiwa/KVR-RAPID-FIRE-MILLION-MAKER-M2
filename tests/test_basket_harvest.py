@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -28,7 +29,7 @@ class FakeMT5:
                                digits=2, filling_mode=0)
 
     def symbol_info_tick(self, symbol):
-        return SimpleNamespace(bid=100.00, ask=100.02)
+        return SimpleNamespace(bid=100.00, ask=100.02, time_msc=int(time.time() * 1000))
 
     def order_check(self, request):
         return SimpleNamespace(retcode=0, comment="ok")
