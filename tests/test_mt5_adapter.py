@@ -1,0 +1,146 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pytest
+
+from kvr_rapid_fire.mt5.adapter import MT5Adapter
+
+
+class FakeMT5:
+    ACCOUNT_TRADE_MODE_DEMO = 0
+    POSITION_TYPE_BUY = 0
+    POSITION_TYPE_SELL = 1
+    TRADE_ACTION_SLTP = 6
+    TRADE_RETCODE_DONE = 10009
+
+    def __init__(self, positions=None, symbol_info=None):
+        self.rows = list(positions or [])
+        self.info = symbol_info or SimpleNamespace(
+            visible=True, point=0.01, trade_tick_size=0.01, digits=2,
+            trade_stops_level=1, trade_freeze_level=1,
+        )
+        self.tick = SimpleNamespace(bid=2.00, ask=2.01)
+        self.sent = []
+        self.checks = []
+
+    def account_info(self):
+        return SimpleNamespace(
+            login=1, server="Deriv-Demo", company="Deriv", currency="USD",
+            balance=100.0, equity=100.0, trade_mode=0,
+        )
+
+    def positions_get(self, ticket=None):
+        if ticket is None:
+            return tuple(self.rows)
+        return tuple(row for row in self.rows if row.ticket == ticket)
+
+    def symbol_info(self, symbol):
+        return self.info
+
+    def symbol_info_tick(self, symbol):
+        return self.tick
+
+    def order_check(self, request):
+        self.checks.append(request)
+        return SimpleNamespace(retcode=0, comment="ok")
+
+    def order_send(self, request):
+        self.sent.append(request)
+        return SimpleNamespace(retcode=self.TRADE_RETCODE_DONE, comment="done")
+
+    def last_error(self):
+        return (0, "ok")
+
+
+def make_position(**overrides):
+    values = {
+        "ticket": 77, "symbol": "EURUSD", "type": FakeMT5.POSITION_TYPE_BUY,
+        "magic": 26112901, "sl": 1.00, "tp": 1.80,
+    }
+    values.update(overrides)
+    return SimpleNamespace(**values)
+
+
+def make_adapter(rows=None, info=None):
+    adapter = MT5Adapter()
+    adapter._mt5 = FakeMT5(rows or [make_position()], info)
+    adapter._connected = True
+    return adapter
+
+
+def modify(adapter, **overrides):
+    arguments = {
+        "ticket": 77, "symbol": "EURUSD", "direction": "BUY",
+        "stop_loss": 1.50, "take_profit": 9.99, "current_stop": 1.00,
+        "magic": 26112901,
+    }
+    arguments.update(overrides)
+    return adapter.modify_position_stop(**arguments)
+
+
+@pytest.mark.parametrize("rows", [[], [make_position(), make_position()]])
+def test_stop_modification_rejects_missing_or_ambiguous_ticket(rows):
+    adapter = make_adapter(rows)
+    result = modify(adapter)
+    assert result == {
+        "success": False, "error": "POSITION_TICKET_NOT_FOUND_OR_AMBIGUOUS"
+    }
+    assert adapter._mt5.sent == []
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"magic": 999},
+        {"symbol": "XAUUSD"},
+        {"type": FakeMT5.POSITION_TYPE_SELL},
+    ],
+)
+def test_stop_modification_rejects_foreign_or_mismatched_position(overrides):
+    adapter = make_adapter([make_position(**overrides)])
+    result = modify(adapter)
+    assert result["success"] is False
+    assert result["error"] == "POSITION_OWNERSHIP_OR_IDENTITY_MISMATCH"
+    assert adapter._mt5.sent == []
+
+
+def test_stop_modification_rejects_unknown_broker_position_type():
+    adapter = make_adapter([make_position(type=99)])
+    result = modify(adapter)
+    assert result["success"] is False
+    assert result["error"] == "POSITION_OWNERSHIP_OR_IDENTITY_MISMATCH"
+    assert adapter._mt5.sent == []
+
+
+def test_stop_modification_rejects_stale_snapshot_stop():
+    adapter = make_adapter([make_position(sl=0.90)])
+    result = modify(adapter)
+    assert result["success"] is False
+    assert result["error"] == "POSITION_STOP_CHANGED_SINCE_SNAPSHOT"
+    assert adapter._mt5.sent == []
+
+
+@pytest.mark.parametrize(
+    "info",
+    [
+        None,
+        SimpleNamespace(visible=True, point=0.0),
+    ],
+)
+def test_stop_modification_rejects_unusable_symbol_point(info):
+    adapter = make_adapter([make_position()], info)
+    result = modify(adapter)
+    assert result["success"] is False
+    assert result["error"] == "SYMBOL_OR_TICK_UNAVAILABLE"
+    assert adapter._mt5.sent == []
+
+
+def test_stop_modification_preserves_live_tp_after_ownership_recheck():
+    adapter = make_adapter([make_position(tp=1.80)])
+    result = modify(adapter)
+
+    assert result == {"success": True, "ticket": 77, "stop_loss": 1.50}
+    assert len(adapter._mt5.sent) == 1
+    assert adapter._mt5.sent[0]["tp"] == 1.80
+    assert adapter._mt5.sent[0]["sl"] == 1.50
