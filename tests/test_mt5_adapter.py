@@ -146,3 +146,27 @@ def test_stop_modification_preserves_live_tp_after_ownership_recheck():
     assert len(adapter._mt5.sent) == 1
     assert adapter._mt5.sent[0]["tp"] == 1.80
     assert adapter._mt5.sent[0]["sl"] == 1.50
+
+
+def test_deal_history_normalizes_costs_and_position_identity():
+    from types import SimpleNamespace
+
+    row = SimpleNamespace(
+        ticket=501, order=502, position_id=503, time=1_700_000_000,
+        time_msc=1_700_000_000_123, type=1, entry=1, magic=26112901,
+        symbol="XAUUSD", volume=0.01, price=2000.0, profit=8.0,
+        commission=-0.2, swap=-0.1, fee=-0.05, comment="KVR-M2-DEMO",
+    )
+    adapter = make_adapter()
+    adapter._mt5.history_deals_get = lambda start, end: (row,)
+
+    deals = adapter.deal_history(days=30)
+
+    assert deals == [{
+        "ticket": 501, "order": 502, "position_id": 503,
+        "time": 1_700_000_000, "time_msc": 1_700_000_000_123,
+        "type": 1, "entry": 1, "magic": 26112901, "symbol": "XAUUSD",
+        "volume": 0.01, "price": 2000.0, "profit": 8.0,
+        "commission": -0.2, "swap": -0.1, "fee": -0.05,
+        "comment": "KVR-M2-DEMO",
+    }]
