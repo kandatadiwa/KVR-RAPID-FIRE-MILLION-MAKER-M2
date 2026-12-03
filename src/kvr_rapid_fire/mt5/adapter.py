@@ -282,14 +282,21 @@ class MT5Adapter:
         }
         check = self._mt5.order_check(request)
         if check is None or int(check.retcode) != 0:
-            detail = self._mt5.last_error() if check is None else getattr(check, "comment", str(check.retcode))
+            detail = (
+                self._mt5.last_error()
+                if check is None
+                else getattr(check, "comment", str(check.retcode))
+            )
             return {"success": False, "error": f"STOP_MODIFY_CHECK_FAILED: {detail}"}
         result = self._mt5.order_send(request)
         if result is None:
             return {"success": False, "error": f"STOP_MODIFY_SEND_FAILED: {self._mt5.last_error()}"}
         done = int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009))
         if int(result.retcode) != done:
-            return {"success": False, "error": f"STOP_MODIFY_REJECTED: {result.retcode} {result.comment}"}
+            return {
+                "success": False,
+                "error": f"STOP_MODIFY_REJECTED: {result.retcode} {result.comment}",
+            }
         return {"success": True, "ticket": int(ticket), "stop_loss": proposed}
 
     def deal_history(self, days: int = 365) -> list[dict[str, Any]]:
