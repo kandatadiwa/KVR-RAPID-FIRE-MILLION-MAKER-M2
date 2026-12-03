@@ -64,7 +64,12 @@ class DemoExecutionEngine:
                         pending = not bool(item.get("complete"))
         except OSError:
             return True
-        return pending
+        if pending:
+            try:
+                return bool(self._owned_positions(self.adapter.positions()))
+            except Exception:
+                return True
+        return False
 
     def _journal(self, event: str, **fields: Any) -> None:
         record = {"timestamp": datetime.now(UTC).isoformat(), "event": event, **fields}
