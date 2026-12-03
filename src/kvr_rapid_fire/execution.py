@@ -37,11 +37,34 @@ class DemoExecutionEngine:
         self.basket_harvest_enabled = basket_harvest_enabled
         self.basket_profit_target_usd = basket_profit_target_usd
         self._last_signal_bar: dict[str, int] = {}
-        self._harvest_pending = False
         self._harvest_bar_floor: dict[str, int] = {}
         self.journal_path = Path(journal_path)
         self._journal_lock = Lock()
         self._journal_error: str | None = None
+        self._harvest_pending = self._restore_harvest_pending()
+
+    def _restore_harvest_pending(self) -> bool:
+        """Restore an interrupted close latch from the persistent execution journal."""
+        if not self.journal_path.exists():
+            return False
+        pending = False
+        try:
+            with self.journal_path.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    event = item.get("event")
+                    if event == "BASKET_HARVEST_TRIGGERED":
+                        pending = True
+                    elif event == "BASKET_HARVEST_COMPLETE":
+                        pending = False
+                    elif event == "MANUAL_CLOSE":
+                        pending = not bool(item.get("complete"))
+        except OSError:
+            return True
+        return pending
 
     def _journal(self, event: str, **fields: Any) -> None:
         record = {"timestamp": datetime.now(UTC).isoformat(), "event": event, **fields}
