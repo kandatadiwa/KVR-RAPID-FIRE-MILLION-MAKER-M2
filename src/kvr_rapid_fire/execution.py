@@ -171,29 +171,60 @@ class DemoExecutionEngine:
     def _harvest_basket(self, positions: list[dict[str, Any]],
                         candidates: list[dict[str, Any]], reason: str) -> dict[str, Any]:
         owned = self._owned_positions(positions)
+        # Latch before any broker calls. Any exception or uncertain broker response
+        # must keep new entries blocked until a fresh position snapshot proves flat.
+        self._harvest_pending = True
         self._journal(
             "BASKET_HARVEST_TRIGGERED",
             reason=reason,
             floating_pnl=self._basket_float(positions),
             tickets=[int(p["ticket"]) for p in owned],
         )
-        results = [self._close_demo_position(p) for p in owned]
+        results: list[dict[str, Any]] = []
+        for position in owned:
+            ticket = int(position["ticket"])
+            try:
+                results.append(self._close_demo_position(position))
+            except Exception as exc:
+                results.append({
+                    "accepted": False, "ticket": ticket,
+                    "error": f"CLOSE_EXCEPTION: {type(exc).__name__}: {exc}",
+                })
         # Never infer closure from order_send; reconcile actual broker positions.
-        remaining = self._owned_positions(self.adapter.positions())
-        if remaining:
-            self._harvest_pending = True
+        try:
+            remaining = self._owned_positions(self.adapter.positions())
+        except Exception as exc:
+            remaining_tickets = [int(p["ticket"]) for p in owned]
             self._journal(
                 "BASKET_HARVEST_PENDING",
                 reason=reason,
                 close_requests=results,
-                remaining_tickets=[int(p["ticket"]) for p in remaining],
+                remaining_tickets=remaining_tickets,
+                reconciliation_error=f"{type(exc).__name__}: {exc}",
             )
             return {
                 "triggered": True, "complete": False, "reason": reason,
                 "target": self.basket_profit_target_usd,
                 "floating_at_trigger": round(self._basket_float(positions), 2),
                 "close_requests": results,
-                "remaining_tickets": [int(p["ticket"]) for p in remaining],
+                "remaining_tickets": remaining_tickets,
+                "reconciliation_error": f"{type(exc).__name__}: {exc}",
+                "entries_blocked": True,
+            }
+        if remaining:
+            remaining_tickets = [int(p["ticket"]) for p in remaining]
+            self._journal(
+                "BASKET_HARVEST_PENDING",
+                reason=reason,
+                close_requests=results,
+                remaining_tickets=remaining_tickets,
+            )
+            return {
+                "triggered": True, "complete": False, "reason": reason,
+                "target": self.basket_profit_target_usd,
+                "floating_at_trigger": round(self._basket_float(positions), 2),
+                "close_requests": results,
+                "remaining_tickets": remaining_tickets,
                 "entries_blocked": True,
             }
         self._harvest_pending = False
