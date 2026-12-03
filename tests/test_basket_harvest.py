@@ -161,3 +161,47 @@ def test_stale_pending_latch_is_cleared_when_broker_has_no_kvr_positions(tmp_pat
     engine = DemoExecutionEngine(FakeAdapter([pos(2, magic=999)]), journal_path=str(journal))
 
     assert engine._harvest_pending is False
+
+
+
+def test_close_exception_keeps_harvest_latched_and_blocks_new_entries():
+    adapter = FakeAdapter([pos(1, profit=8.2)])
+    adapter._mt5.order_send = lambda request: (_ for _ in ()).throw(
+        RuntimeError("simulated terminal transport failure")
+    )
+    engine = DemoExecutionEngine(adapter)
+
+    report = engine.process([])
+
+    assert report["basket_harvest"]["complete"] is False
+    assert report["basket_harvest"]["entries_blocked"] is True
+    assert report["basket_harvest"]["close_requests"][0]["error"].startswith(
+        "CLOSE_EXCEPTION: RuntimeError:"
+    )
+    assert report["blocked"][0]["reason"] == "BASKET_HARVEST_PENDING"
+    assert engine._harvest_pending is True
+    assert [p["ticket"] for p in adapter.open_positions] == [1]
+
+
+def test_position_reconciliation_exception_keeps_harvest_latched():
+    adapter = FakeAdapter([pos(1, profit=8.2)])
+    original_positions = adapter.positions
+    calls = 0
+
+    def fail_reconciliation():
+        nonlocal calls
+        calls += 1
+        if calls >= 3:
+            raise RuntimeError("simulated position snapshot failure")
+        return original_positions()
+
+    adapter.positions = fail_reconciliation
+    engine = DemoExecutionEngine(adapter)
+
+    report = engine.process([])
+
+    assert report["basket_harvest"]["complete"] is False
+    assert report["basket_harvest"]["entries_blocked"] is True
+    assert "simulated position snapshot failure" in report["basket_harvest"]["reconciliation_error"]
+    assert report["blocked"][0]["reason"] == "BASKET_HARVEST_PENDING"
+    assert engine._harvest_pending is True
