@@ -13,6 +13,7 @@ class FakeExecutionAdapter:
         self.open_positions = positions or []
         self.fail_tick_symbols = set(fail_tick_symbols or [])
         self.sent = []
+        self.modified = []
 
     def account_snapshot(self):
         return {"trade_mode": self.mode}
@@ -41,6 +42,10 @@ class FakeExecutionAdapter:
     def submit_market_order(self, **kwargs):
         self.sent.append(kwargs)
         return {"success": True, "ticket": 1000 + len(self.sent)}
+
+    def modify_position_stop(self, **kwargs):
+        self.modified.append(kwargs)
+        return {"success": True, "ticket": kwargs["ticket"], "stop_loss": kwargs["stop_loss"]}
 
 
 def candidate(symbol, direction="BUY", signal_time=100):
@@ -163,3 +168,45 @@ def test_engine_caps_each_asset_at_three_open_positions_independently():
         and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
         for item in report["blocked"]
     )
+
+ 
+def test_trailing_stop_activates_after_one_r_and_only_tightens_buy_stop():
+    existing = [{
+        "ticket": 77, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "price_current": 101.2, "sl": 99.0, "tp": 103.0,
+        "magic": 26112901,
+    }]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = DemoExecutionEngine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
+    report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
+
+    assert len(adapter.modified) == 1
+    assert adapter.modified[0]["stop_loss"] > existing[0]["sl"]
+    assert report["trailing_changes"][0]["success"] is True
+
+
+def test_trailing_stop_does_not_touch_manual_or_foreign_magic_positions():
+    existing = [{
+        "ticket": 78, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "price_current": 102.0, "sl": 99.0, "tp": 103.0,
+        "magic": 999,
+    }]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = DemoExecutionEngine(adapter, trailing_enabled=True)
+    engine.process([{"symbol": "EURUSD", "atr": 1.0}])
+
+    assert adapter.modified == []
+
+
+def test_trailing_stop_disabled_by_default():
+    existing = [{
+        "ticket": 79, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "price_current": 102.0, "sl": 99.0, "tp": 103.0,
+        "magic": 26112901,
+    }]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
+
+    assert adapter.modified == []
+    assert report["trailing_changes"] == []
