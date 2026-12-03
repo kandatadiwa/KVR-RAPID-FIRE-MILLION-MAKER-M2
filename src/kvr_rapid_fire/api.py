@@ -146,6 +146,9 @@ async def lifespan(_: FastAPI):
                 max_total_open_risk=settings.max_total_open_risk,
                 max_positions_per_asset=settings.max_positions_per_asset,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
+                trailing_enabled=settings.trailing_enabled,
+                trailing_activation_r=settings.trailing_activation_r,
+                trailing_atr_multiple=settings.trailing_atr_multiple,
             )
         update_state(
             connection="CONNECTED",
@@ -197,6 +200,25 @@ def get_status() -> dict[str, Any]:
     return snapshot()
 
 
+
+@app.get("/api/positions")
+async def get_broker_positions() -> dict[str, Any]:
+    """Return a fresh broker-side position snapshot; does not modify positions."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="Position snapshots require a DEMO account.")
+    positions = await asyncio.to_thread(adapter.positions)
+    return {
+        "account_mode": "DEMO", "server": account.get("server"),
+        "currency": account.get("currency"), "balance": account.get("balance"),
+        "equity": account.get("equity"), "positions_count": len(positions),
+        "positions": positions, "generated_at": datetime.now(UTC).isoformat(),
+    }
+
+
 @app.post("/api/scan")
 async def refresh_scan() -> dict[str, Any]:
     current = snapshot()
@@ -218,8 +240,11 @@ def safety() -> dict[str, Any]:
         "trading_enabled": settings.trading_enabled,
         "execution_armed": settings.execution_armed,
         "order_submission_available": settings.trading_enabled and settings.execution_armed,
-        "order_modification_available": False,
+        "order_modification_available": settings.trading_enabled and settings.trailing_enabled,
         "position_closing_available": False,
+        "trailing_enabled": settings.trailing_enabled,
+        "trailing_activation_r": settings.trailing_activation_r,
+        "trailing_atr_multiple": settings.trailing_atr_multiple,
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
         "max_positions_per_asset": settings.max_positions_per_asset,
