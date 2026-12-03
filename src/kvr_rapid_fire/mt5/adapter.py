@@ -242,7 +242,7 @@ class MT5Adapter:
 
     def modify_position_stop(
         self, *, ticket: int, symbol: str, direction: str,
-        stop_loss: float, take_profit: float, current_stop: float,
+        stop_loss: float, take_profit: float, current_stop: float, magic: int = 26112901,
     ) -> dict[str, Any]:
         """Tighten a DEMO position stop; preserve TP and never widen the stop."""
         self._require_connection()
@@ -277,7 +277,7 @@ class MT5Adapter:
         request = {
             "action": self._mt5.TRADE_ACTION_SLTP, "position": int(ticket),
             "symbol": symbol, "sl": proposed, "tp": float(take_profit or 0.0),
-            "magic": 26112901, "comment": "KVR-M2-DEMO-TRAIL",
+            "magic": int(magic), "comment": "KVR-M2-DEMO-TRAIL",
         }
         check = self._mt5.order_check(request)
         if check is None or int(check.retcode) != 0:
