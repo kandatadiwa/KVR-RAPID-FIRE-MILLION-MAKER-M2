@@ -7,7 +7,7 @@ type Assessment = {
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_active?: boolean; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -240,6 +240,8 @@ export default function App() {
   const [data, setData] = useState<Status>(empty);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [controlBusy, setControlBusy] = useState(false);
+  const [controlMessage, setControlMessage] = useState("");
   const [filter, setFilter] = useState("ALL");
   const [researchSymbol, setResearchSymbol] = useState("");
   const [backtestLoading, setBacktestLoading] = useState(false);
@@ -298,6 +300,58 @@ export default function App() {
 
 
 
+
+  const runControl = async (action: "start" | "stop" | "close") => {
+    if (action === "close" && !window.confirm(
+      "CLOSE ALL KVR-OWNED DEMO POSITIONS? Manual and other-strategy positions will be left untouched. This cannot be undone."
+    )) return;
+    setControlBusy(true);
+    setControlMessage(action === "close" ? "Submitting KVR-only close requests and reconciling broker positions…" : action === "start" ? "Checking DEMO execution gates…" : "Pausing new entries…");
+    try {
+      const response = await fetch(`/api/control/${action}`, { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `${action.toUpperCase()} failed (${response.status})`);
+      if (action === "close") {
+        const close = body.close;
+        setControlMessage(close?.complete
+          ? "KVR basket confirmed flat. Manual and foreign positions were not targeted."
+          : `Close pending. Remaining KVR tickets: ${(close?.remaining_tickets ?? []).join(", ") || "broker reconciliation required"}`);
+      } else {
+        setControlMessage(body.message ?? `${action.toUpperCase()} command accepted.`);
+      }
+      await refresh();
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Control command failed");
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
+  const downloadJournal = async () => {
+    setControlBusy(true);
+    setControlMessage("Preparing execution journal CSV…");
+    try {
+      const response = await fetch("/api/journal.csv", { cache: "no-store" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Journal download failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `KVR_RAPID_FIRE_journal_${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setControlMessage("Execution journal downloaded.");
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Journal download failed");
+    } finally {
+      setControlBusy(false);
+    }
+  };
 
   const runBacktest = async () => {
     const symbol = researchSymbol || data.ranked[0]?.symbol;
@@ -665,7 +719,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>Modification disabled</span><span>Position closing disabled</span></section>
+    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +$8</span><span>Close scope: KVR magic only</span></section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
@@ -680,7 +734,21 @@ export default function App() {
       <div className="actions"><button onClick={() => void runScan()} disabled={loading || !connected}>{loading ? "Scanning…" : "Refresh scan"}</button><button className="secondary" onClick={exportCsv} disabled={!data.ranked.length}>Export CSV</button></div>
     </section>
 
-    {(message || data.last_error) && <div className="notice">{data.last_error ?? message}</div>}
+    <section className="toolbar panel control-panel">
+      <div>
+        <h2>Execution Controls</h2>
+        <p className="muted">DEMO only · Global basket harvest target +$8 · Stop pauses new entries but keeps position management active</p>
+        <p className={data.execution_active ? "control-state active" : "control-state"}>{data.execution_active ? "AUTOMATED ENTRIES ACTIVE" : "NEW ENTRIES PAUSED"} · {data.execution_mode}</p>
+      </div>
+      <div className="actions control-actions">
+        <button onClick={() => void runControl("start")} disabled={controlBusy || !connected || Boolean(data.execution_active)}>START</button>
+        <button className="secondary" onClick={() => void runControl("stop")} disabled={controlBusy || !Boolean(data.execution_active)}>STOP</button>
+        <button className="danger" onClick={() => void runControl("close")} disabled={controlBusy || !connected}>CLOSE KVR POSITIONS</button>
+        <button className="secondary" onClick={() => void downloadJournal()} disabled={controlBusy}>DOWNLOAD JOURNAL</button>
+      </div>
+    </section>
+
+    {(controlMessage || message || data.last_error) && <div className="notice">{controlMessage || data.last_error || message}</div>}
     <section className="panel table-panel">
       <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Sorted by eligibility and transparent 0–100 score</p></div>
         <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
@@ -970,12 +1038,12 @@ export default function App() {
     </section>
 
     <section className="lower-grid">
-      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>No order, modify, or close methods exposed by adapter</li></ul></article>
+      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>Order entry requires explicit DEMO arming</li><li>Manual close targets KVR magic-number positions only</li><li>Stop pauses entries while configured protection remains active</li><li>Execution events are recorded in the downloadable journal</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
       </article>
     </section>
-    <footer>Research first. Validate every edge. Execution remains disabled by design.</footer>
+    <footer>DEMO only. START requires explicit local arming. STOP pauses new entries; CLOSE closes KVR-owned positions only.</footer>
   </main>;
 }
 function Metric({label,value,sub}:{label:string;value:string;sub:string}) {

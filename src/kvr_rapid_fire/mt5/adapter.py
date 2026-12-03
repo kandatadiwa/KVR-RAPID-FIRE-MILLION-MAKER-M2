@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 
@@ -327,6 +328,35 @@ class MT5Adapter:
                 "error": f"STOP_MODIFY_REJECTED: {result.retcode} {result.comment}",
             }
         return {"success": True, "ticket": int(ticket), "stop_loss": proposed}
+
+    def deal_history(self, days: int = 365) -> list[dict[str, Any]]:
+        """Return recent broker deal history for journal reconciliation."""
+        self._require_connection()
+        if days < 1 or days > 3650:
+            raise ValueError("Deal-history window must be between 1 and 3650 days.")
+        end = datetime.now(UTC)
+        start = end - timedelta(days=days)
+        rows = self._mt5.history_deals_get(start, end)
+        if rows is None:
+            raise RuntimeError(f"MT5 deal history failed: {self._mt5.last_error()}")
+        return [{
+            "ticket": int(row.ticket),
+            "order": int(getattr(row, "order", 0)),
+            "position_id": int(getattr(row, "position_id", 0)),
+            "time": int(row.time),
+            "time_msc": int(getattr(row, "time_msc", 0)),
+            "type": int(row.type),
+            "entry": int(row.entry),
+            "magic": int(row.magic),
+            "symbol": str(row.symbol),
+            "volume": float(row.volume),
+            "price": float(row.price),
+            "profit": float(row.profit),
+            "commission": float(getattr(row, "commission", 0.0)),
+            "swap": float(getattr(row, "swap", 0.0)),
+            "fee": float(getattr(row, "fee", 0.0)),
+            "comment": str(getattr(row, "comment", "")),
+        } for row in rows]
 
     def shutdown(self) -> None:
         if self._connected and self._mt5 is not None:

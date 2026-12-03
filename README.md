@@ -550,3 +550,22 @@ still be confirmed from the broker's returned position snapshot.
 
 Keep `TRAILING_ENABLED=false` until supervised DEMO validation confirms the broker's
 symbol-specific tick sizes, stop levels, freeze levels, and order-modification behavior.
+
+
+## Dashboard execution controls and journal
+
+The dashboard includes START, STOP, CLOSE KVR POSITIONS and DOWNLOAD JOURNAL controls.
+The service remains DEMO-only. START requires both `TRADING_ENABLED=true` and
+`EXECUTION_ARMED=true` in the local `.env`, followed by an application restart and
+verification of the DEMO safety endpoint. Both values remain false in `.env.example`.
+STOP pauses new entries while the scan loop continues basket harvesting and configured
+protective-stop management. CLOSE first pauses entries, then submits ticket-specific
+close requests for KVR magic-number positions only and verifies the result against a
+fresh broker position snapshot. Manual and foreign-magic positions are excluded.
+
+The Download Journal control exports the local persistent JSONL execution event journal
+as CSV. It includes control actions, submitted/blocked entries, and basket harvest
+trigger/retry/completion events. The +8.00 trigger is based on broker position profit plus
+swap; separately booked commission, fees and close slippage can change realized net P/L.
+Do not enable unattended DEMO execution until all automated checks and supervised broker
+close/reconciliation tests pass. Never arm this system on a REAL account.
