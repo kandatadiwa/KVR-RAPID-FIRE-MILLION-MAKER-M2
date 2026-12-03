@@ -565,7 +565,7 @@ fresh broker position snapshot. Manual and foreign-magic positions are excluded.
 
 The Download Journal control exports the local persistent JSONL execution event journal
 as CSV. It includes control actions, submitted/blocked entries, and basket harvest
-trigger/retry/completion events. The +5.00 trigger is based on broker position profit plus
+trigger/retry/completion events. The +8.00 trigger is based on broker position profit plus
 swap; separately booked commission, fees and close slippage can change realized net P/L.
 Do not enable unattended DEMO execution until all automated checks and supervised broker
 close/reconciliation tests pass. Never arm this system on a REAL account.
