@@ -125,7 +125,7 @@ def test_pending_harvest_latch_is_restored_after_service_restart(tmp_path):
         encoding="utf-8",
     )
 
-    engine = DemoExecutionEngine(FakeAdapter(), journal_path=str(journal))
+    engine = DemoExecutionEngine(FakeAdapter([pos(77)]), journal_path=str(journal))
 
     assert engine._harvest_pending is True
 
