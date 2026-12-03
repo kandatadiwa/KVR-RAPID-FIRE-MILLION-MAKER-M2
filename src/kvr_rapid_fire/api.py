@@ -279,7 +279,7 @@ async def close_kvr_positions() -> dict[str, Any]:
 
 
 @app.get("/api/journal.csv")
-def download_execution_journal() -> StreamingResponse:
+async def download_execution_journal() -> StreamingResponse:
     if execution_engine is None:
         raise HTTPException(status_code=503, detail="Execution journal is unavailable until DEMO engine startup.")
     path = execution_engine.journal_path
@@ -288,7 +288,9 @@ def download_execution_journal() -> StreamingResponse:
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["timestamp", "event", "symbol", "direction", "volume", "ticket",
-                     "reason", "floating_pnl", "target", "complete", "remaining_tickets", "details"])
+                     "reason", "floating_pnl", "target", "complete", "remaining_tickets",
+                     "deal_type", "deal_entry", "profit", "commission", "swap", "fee",
+                     "position_id", "comment", "details"])
     with path.open("r", encoding="utf-8") as handle:
         for line in handle:
             try:
@@ -300,8 +302,26 @@ def download_execution_journal() -> StreamingResponse:
                 item.get("direction"), item.get("volume"), item.get("ticket"),
                 item.get("reason"), item.get("floating_pnl"), item.get("target"),
                 item.get("complete"), json.dumps(item.get("remaining_tickets", [])),
-                json.dumps(item, default=str),
+                "", "", "", "", "", "", "", "", "", json.dumps(item, default=str),
             ])
+    if adapter is not None and snapshot()["connection"] == "CONNECTED":
+        try:
+            deals = await asyncio.to_thread(adapter.deal_history, 365)
+            magic = execution_engine.magic
+            for deal in deals:
+                if int(deal.get("magic") or 0) != magic:
+                    continue
+                writer.writerow([
+                    datetime.fromtimestamp(int(deal["time"]), UTC).isoformat(), "BROKER_DEAL",
+                    deal.get("symbol"), "", deal.get("volume"), deal.get("ticket"),
+                    "", "", "", "", "", deal.get("type"), deal.get("entry"),
+                    deal.get("profit"), deal.get("commission"), deal.get("swap"),
+                    deal.get("fee"), deal.get("position_id"), deal.get("comment"),
+                    json.dumps(deal, default=str),
+                ])
+        except Exception as exc:
+            writer.writerow([datetime.now(UTC).isoformat(), "BROKER_HISTORY_ERROR",
+                             "", "", "", "", str(exc), "", "", "", "", "", "", "", "", "", "", "", "", ""])
     output.seek(0)
     filename = f"KVR_RAPID_FIRE_execution_journal_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
