@@ -7,6 +7,9 @@ import pytest
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 
 
+_DEFAULT_SYMBOL_INFO = object()
+
+
 class FakeMT5:
     ACCOUNT_TRADE_MODE_DEMO = 0
     POSITION_TYPE_BUY = 0
@@ -14,9 +17,9 @@ class FakeMT5:
     TRADE_ACTION_SLTP = 6
     TRADE_RETCODE_DONE = 10009
 
-    def __init__(self, positions=None, symbol_info=None):
+    def __init__(self, positions=None, symbol_info=_DEFAULT_SYMBOL_INFO):
         self.rows = list(positions) if positions is not None else []
-        self.info = symbol_info if symbol_info is not None else SimpleNamespace(
+        self.info = symbol_info if symbol_info is not _DEFAULT_SYMBOL_INFO else SimpleNamespace(
             visible=True, point=0.01, trade_tick_size=0.01, digits=2,
             trade_stops_level=1, trade_freeze_level=1,
         )
@@ -62,7 +65,7 @@ def make_position(**overrides):
     return SimpleNamespace(**values)
 
 
-def make_adapter(rows=None, info=None):
+def make_adapter(rows=None, info=_DEFAULT_SYMBOL_INFO):
     adapter = MT5Adapter()
     adapter._mt5 = FakeMT5(rows if rows is not None else [make_position()], info)
     adapter._connected = True
