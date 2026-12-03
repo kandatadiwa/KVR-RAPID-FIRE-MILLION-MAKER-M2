@@ -257,11 +257,13 @@ class MT5Adapter:
         if rows is None or len(rows) != 1:
             return {"success": False, "error": "POSITION_TICKET_NOT_FOUND_OR_AMBIGUOUS"}
         live_position = rows[0]
-        live_direction = (
-            "BUY"
-            if int(live_position.type) == int(self._mt5.POSITION_TYPE_BUY)
-            else "SELL"
-        )
+        position_type = int(live_position.type)
+        if position_type == int(self._mt5.POSITION_TYPE_BUY):
+            live_direction = "BUY"
+        elif position_type == int(self._mt5.POSITION_TYPE_SELL):
+            live_direction = "SELL"
+        else:
+            return {"success": False, "error": "POSITION_OWNERSHIP_OR_IDENTITY_MISMATCH"}
         if (
             int(live_position.magic) != int(magic)
             or str(live_position.symbol) != str(symbol)
@@ -271,7 +273,9 @@ class MT5Adapter:
         live_stop = float(live_position.sl or 0.0)
         live_tp = float(live_position.tp or 0.0)
         live_info = self._mt5.symbol_info(symbol)
-        if live_info is None or live_stop <= 0 or abs(live_stop - float(current_stop)) > float(live_info.point):
+        if live_info is None or not live_info.point or float(live_info.point) <= 0:
+            return {"success": False, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
+        if live_stop <= 0 or abs(live_stop - float(current_stop)) > float(live_info.point):
             return {"success": False, "error": "POSITION_STOP_CHANGED_SINCE_SNAPSHOT"}
         # Preserve the broker's current TP, not a potentially stale caller value.
         take_profit = live_tp
