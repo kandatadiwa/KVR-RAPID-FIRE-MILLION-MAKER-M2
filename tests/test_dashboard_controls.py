@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,8 +34,7 @@ def test_stop_pauses_entries_without_disabling_position_manager():
     assert "protective management remain active" in response["message"]
 
 
-@pytest.mark.anyio
-async def test_close_endpoint_is_demo_only_and_pauses_entries(monkeypatch):
+def test_close_endpoint_is_demo_only_and_pauses_entries(monkeypatch):
     calls = []
     fake_adapter = SimpleNamespace(account_snapshot=lambda: {"trade_mode": "DEMO"})
     fake_engine = SimpleNamespace(close_all_owned=lambda candidates: calls.append(candidates) or {
@@ -44,7 +44,7 @@ async def test_close_endpoint_is_demo_only_and_pauses_entries(monkeypatch):
     monkeypatch.setattr(api, "execution_engine", fake_engine)
     api.update_state(connection="CONNECTED", execution_active=True, ranked=[])
 
-    result = await api.close_kvr_positions()
+    result = asyncio.run(api.close_kvr_positions())
 
     assert result["close"]["complete"] is True
     assert api.snapshot()["execution_active"] is False
@@ -60,7 +60,9 @@ def test_journal_download_returns_csv_from_persistent_jsonl(monkeypatch, tmp_pat
     monkeypatch.setattr(api, "execution_engine", SimpleNamespace(journal_path=journal))
 
     response = api.download_execution_journal()
-    payload = b"".join(response.body_iterator).decode("utf-8")
+    async def collect():
+        return b"".join([chunk async for chunk in response.body_iterator]).decode("utf-8")
+    payload = asyncio.run(collect())
 
     assert response.media_type == "text/csv"
     assert "ORDER_SUBMITTED" in payload
