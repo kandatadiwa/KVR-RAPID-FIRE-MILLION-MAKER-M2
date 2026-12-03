@@ -88,7 +88,7 @@ class DemoExecutionEngine:
             result = self.adapter.modify_position_stop(
                 ticket=int(position["ticket"]), symbol=symbol, direction=direction,
                 stop_loss=proposed, take_profit=float(position.get("tp") or 0.0),
-                current_stop=old_stop,
+                current_stop=old_stop, magic=self.magic,
             )
             changes.append({
                 "ticket": int(position["ticket"]), "symbol": symbol,
