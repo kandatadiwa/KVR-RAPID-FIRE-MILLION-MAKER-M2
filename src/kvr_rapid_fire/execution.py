@@ -8,32 +8,127 @@ class DemoExecutionEngine:
     """DEMO-only, account-risk-capped market execution for qualified M1 setups."""
 
     def __init__(
-        self,
-        adapter: Any,
-        *,
-        risk_per_trade: float = 4.0,
-        max_total_open_risk: float = 15.0,
-        max_positions_per_asset: int = 3,
-        max_spread_atr_fraction: float = 0.15,
-        magic: int = 26112901,
-        trailing_enabled: bool = False,
-        trailing_activation_r: float = 1.0,
-        trailing_atr_multiple: float = 1.5,
+        self, adapter: Any, *, risk_per_trade: float = 4.0,
+        max_total_open_risk: float = 15.0, max_positions_per_asset: int = 3,
+        max_spread_atr_fraction: float = 0.15, magic: int = 26112901,
+        trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
+        trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
+        basket_profit_target_usd: float = 5.0,
     ) -> None:
         if risk_per_trade <= 0 or max_total_open_risk <= 0 or max_positions_per_asset < 1:
             raise ValueError("Execution risk limits must be positive.")
+        if trailing_activation_r <= 0 or trailing_atr_multiple <= 0:
+            raise ValueError("Trailing parameters must be positive.")
+        if basket_profit_target_usd <= 0:
+            raise ValueError("Basket profit target must be positive.")
         self.adapter = adapter
         self.risk_per_trade = risk_per_trade
         self.max_total_open_risk = max_total_open_risk
         self.max_positions_per_asset = max_positions_per_asset
         self.max_spread_atr_fraction = max_spread_atr_fraction
-        if trailing_activation_r <= 0 or trailing_atr_multiple <= 0:
-            raise ValueError("Trailing parameters must be positive.")
         self.magic = magic
         self.trailing_enabled = trailing_enabled
         self.trailing_activation_r = trailing_activation_r
         self.trailing_atr_multiple = trailing_atr_multiple
+        self.basket_harvest_enabled = basket_harvest_enabled
+        self.basket_profit_target_usd = basket_profit_target_usd
         self._last_signal_bar: dict[str, int] = {}
+        self._harvest_pending = False
+        self._harvest_bar_floor: dict[str, int] = {}
+
+    def _owned_positions(self, positions: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [p for p in positions if int(p.get("magic") or 0) == self.magic]
+
+    def _basket_float(self, positions: list[dict[str, Any]]) -> float:
+        # MT5 position profit + swap; commissions/fees may be booked separately.
+        return sum(float(p.get("profit") or 0.0) + float(p.get("swap") or 0.0)
+                   for p in self._owned_positions(positions))
+
+    def _close_demo_position(self, position: dict[str, Any]) -> dict[str, Any]:
+        """Submit a ticket-specific close request. Caller must reconcile afterwards."""
+        self.adapter._require_connection()
+        if self.adapter.account_snapshot().get("trade_mode") != "DEMO":
+            raise RuntimeError("Basket close blocked: MT5 account is not DEMO.")
+        mt5 = self.adapter._mt5
+        ticket = int(position["ticket"])
+        current = next((p for p in self.adapter.positions() if int(p["ticket"]) == ticket), None)
+        if current is None:
+            return {"accepted": True, "ticket": ticket, "already_closed": True}
+        if int(current.get("magic") or 0) != self.magic:
+            return {"accepted": False, "ticket": ticket, "error": "POSITION_OWNERSHIP_MISMATCH"}
+        symbol = str(current["symbol"])
+        direction = str(current["type"])
+        info = mt5.symbol_info(symbol)
+        tick = mt5.symbol_info_tick(symbol)
+        if info is None or tick is None or not info.visible:
+            return {"accepted": False, "ticket": ticket, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
+        volume = float(current["volume"])
+        if volume <= 0:
+            return {"accepted": False, "ticket": ticket, "error": "INVALID_POSITION_VOLUME"}
+        close_type = mt5.ORDER_TYPE_SELL if direction == "BUY" else mt5.ORDER_TYPE_BUY
+        raw_price = float(tick.bid if direction == "BUY" else tick.ask)
+        tick_size = float(info.trade_tick_size or info.point)
+        price = round(round(raw_price / tick_size) * tick_size, int(info.digits))
+        flags = int(getattr(info, "filling_mode", 0))
+        if flags & int(getattr(mt5, "SYMBOL_FILLING_IOC", 2)):
+            filling = mt5.ORDER_FILLING_IOC
+        elif flags & int(getattr(mt5, "SYMBOL_FILLING_FOK", 1)):
+            filling = mt5.ORDER_FILLING_FOK
+        else:
+            filling = mt5.ORDER_FILLING_RETURN
+        request = {
+            "action": mt5.TRADE_ACTION_DEAL, "position": ticket, "symbol": symbol,
+            "volume": volume, "type": close_type, "price": price, "deviation": 20,
+            "magic": self.magic, "comment": "KVR-M2-BASKET-HARVEST",
+            "type_time": mt5.ORDER_TIME_GTC, "type_filling": filling,
+        }
+        check = mt5.order_check(request)
+        if check is None or int(check.retcode) != 0:
+            detail = mt5.last_error() if check is None else getattr(check, "comment", str(check.retcode))
+            return {"accepted": False, "ticket": ticket, "error": f"CLOSE_CHECK_FAILED: {detail}"}
+        result = mt5.order_send(request)
+        if result is None:
+            return {"accepted": False, "ticket": ticket, "error": f"CLOSE_SEND_FAILED: {mt5.last_error()}"}
+        accepted_codes = {
+            int(getattr(mt5, "TRADE_RETCODE_DONE", 10009)),
+            int(getattr(mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)),
+            int(getattr(mt5, "TRADE_RETCODE_PLACED", 10008)),
+        }
+        if int(result.retcode) not in accepted_codes:
+            return {"accepted": False, "ticket": ticket,
+                    "error": f"CLOSE_REJECTED: {result.retcode} {result.comment}"}
+        return {"accepted": True, "ticket": ticket, "retcode": int(result.retcode)}
+
+    def _harvest_basket(self, positions: list[dict[str, Any]],
+                        candidates: list[dict[str, Any]], reason: str) -> dict[str, Any]:
+        owned = self._owned_positions(positions)
+        results = [self._close_demo_position(p) for p in owned]
+        # Never infer closure from order_send; reconcile actual broker positions.
+        remaining = self._owned_positions(self.adapter.positions())
+        if remaining:
+            self._harvest_pending = True
+            return {
+                "triggered": True, "complete": False, "reason": reason,
+                "target": self.basket_profit_target_usd,
+                "floating_at_trigger": round(self._basket_float(positions), 2),
+                "close_requests": results, "remaining_tickets": [int(p["ticket"]) for p in remaining],
+                "entries_blocked": True,
+            }
+        self._harvest_pending = False
+        for item in candidates:
+            symbol = str(item.get("symbol") or "")
+            if symbol:
+                self._harvest_bar_floor[symbol] = max(
+                    self._harvest_bar_floor.get(symbol, 0),
+                    int(item.get("signal_bar_time") or 0),
+                )
+        return {
+            "triggered": True, "complete": True, "reason": reason,
+            "target": self.basket_profit_target_usd,
+            "floating_at_trigger": round(self._basket_float(positions), 2),
+            "close_requests": results, "remaining_tickets": [], "entries_blocked": False,
+            "reentry_rule": "Require a newer completed M1 signal bar after harvest.",
+        }
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
         stop = float(position.get("sl") or 0.0)
@@ -48,16 +143,13 @@ class DemoExecutionEngine:
             return None
         return max(0.0, -float(pnl))
 
-
-    def _manage_trailing_stops(
-        self, positions: list[dict[str, Any]], candidates: list[dict[str, Any]]
-    ) -> list[dict[str, Any]]:
+    def _manage_trailing_stops(self, positions: list[dict[str, Any]],
+                               candidates: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if not self.trailing_enabled:
             return []
         atr_by_symbol = {
             str(item.get("symbol")): float(item.get("atr") or 0.0)
-            for item in candidates
-            if item.get("symbol") and float(item.get("atr") or 0.0) > 0
+            for item in candidates if item.get("symbol") and float(item.get("atr") or 0.0) > 0
         }
         changes: list[dict[str, Any]] = []
         for position in positions:
@@ -92,9 +184,8 @@ class DemoExecutionEngine:
             )
             changes.append({
                 "ticket": int(position["ticket"]), "symbol": symbol,
-                "direction": direction, "old_stop": old_stop,
-                "proposed_stop": proposed, "success": bool(result.get("success")),
-                "error": result.get("error"),
+                "direction": direction, "old_stop": old_stop, "proposed_stop": proposed,
+                "success": bool(result.get("success")), "error": result.get("error"),
             })
         return changes
 
@@ -103,48 +194,47 @@ class DemoExecutionEngine:
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
         positions = self.adapter.positions()
+        owned = self._owned_positions(positions)
+        if self.basket_harvest_enabled and self._harvest_pending:
+            harvest = self._harvest_basket(positions, candidates, "RETRY_PENDING_HARVEST")
+            if not harvest["complete"]:
+                return {"mode": "DEMO_AUTO", "submitted": 0, "orders": [],
+                        "blocked": [{"symbol": "ACCOUNT", "reason": "BASKET_HARVEST_PENDING"}],
+                        "open_positions": len(positions), "basket_harvest": harvest}
+            positions = self.adapter.positions()
+        elif self.basket_harvest_enabled and owned and self._basket_float(positions) >= self.basket_profit_target_usd:
+            harvest = self._harvest_basket(positions, candidates, "GLOBAL_FLOAT_TARGET_REACHED")
+            return {"mode": "DEMO_AUTO", "submitted": 0, "orders": [],
+                    "blocked": [] if harvest["complete"] else [
+                        {"symbol": "ACCOUNT", "reason": "BASKET_HARVEST_PENDING"}],
+                    "open_positions": len(self.adapter.positions()), "basket_harvest": harvest}
+
         trailing_changes = self._manage_trailing_stops(positions, candidates)
         if any(item["success"] for item in trailing_changes):
             positions = self.adapter.positions()
         pending_orders = self.adapter.pending_orders()
         if pending_orders:
-            return {
-                "mode": "DEMO_AUTO",
-                "submitted": 0,
-                "blocked": [{
-                    "symbol": "ACCOUNT",
-                    "reason": "PENDING_ORDERS_PRESENT_UNASSESSED",
-                }],
-                "open_positions": len(positions),
-                "pending_orders": len(pending_orders),
-                "open_risk": None,
-            }
+            return {"mode": "DEMO_AUTO", "submitted": 0,
+                    "blocked": [{"symbol": "ACCOUNT", "reason": "PENDING_ORDERS_PRESENT_UNASSESSED"}],
+                    "open_positions": len(positions), "pending_orders": len(pending_orders),
+                    "open_risk": None}
         open_risks: list[float] = []
         for position in positions:
             risk = self._position_risk(position)
             if risk is None:
-                return {
-                    "mode": "DEMO_AUTO",
-                    "submitted": 0,
-                    "blocked": [{
-                        "symbol": position["symbol"],
-                        "reason": "OPEN_POSITION_HAS_NO_VERIFIABLE_STOP",
-                    }],
-                    "open_positions": len(positions),
-                    "open_risk": None,
-                }
+                return {"mode": "DEMO_AUTO", "submitted": 0,
+                        "blocked": [{"symbol": position["symbol"],
+                                     "reason": "OPEN_POSITION_HAS_NO_VERIFIABLE_STOP"}],
+                        "open_positions": len(positions), "open_risk": None}
             open_risks.append(risk)
-
         total_open_risk = sum(open_risks)
         report: dict[str, Any] = {
-            "mode": "DEMO_AUTO",
-            "submitted": 0,
-            "blocked": [],
-            "orders": [],
-            "open_positions": len(positions),
-            "open_risk": round(total_open_risk, 2),
-            "trailing_enabled": self.trailing_enabled,
-            "trailing_changes": trailing_changes,
+            "mode": "DEMO_AUTO", "submitted": 0, "blocked": [], "orders": [],
+            "open_positions": len(positions), "open_risk": round(total_open_risk, 2),
+            "trailing_enabled": self.trailing_enabled, "trailing_changes": trailing_changes,
+            "basket_harvest_enabled": self.basket_harvest_enabled,
+            "basket_profit_target": self.basket_profit_target_usd,
+            "basket_floating_pnl": round(self._basket_float(positions), 2),
         }
         positions_by_symbol: dict[str, int] = {}
         for position in positions:
@@ -158,15 +248,14 @@ class DemoExecutionEngine:
             if not symbol or signal_time <= 0:
                 report["blocked"].append({"symbol": symbol, "reason": "INVALID_SIGNAL"})
                 continue
+            if signal_time <= self._harvest_bar_floor.get(symbol, 0):
+                report["blocked"].append({"symbol": symbol, "reason": "POST_HARVEST_REQUIRES_FRESH_M1_BAR"})
+                continue
             if self._last_signal_bar.get(symbol) == signal_time:
                 continue
             if positions_by_symbol.get(symbol, 0) >= self.max_positions_per_asset:
-                report["blocked"].append({
-                    "symbol": symbol,
-                    "reason": "MAX_POSITIONS_PER_ASSET_REACHED",
-                })
+                report["blocked"].append({"symbol": symbol, "reason": "MAX_POSITIONS_PER_ASSET_REACHED"})
                 continue
-
             try:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
@@ -177,84 +266,53 @@ class DemoExecutionEngine:
                 if not live_tick:
                     raise ValueError("LIVE_TICK_UNAVAILABLE")
                 tick_time_msc = int(live_tick.get("time_msc", 0))
-                tick_age = (
-                    time.time() - tick_time_msc / 1000.0
-                    if tick_time_msc
-                    else float("inf")
-                )
+                tick_age = time.time() - tick_time_msc / 1000.0 if tick_time_msc else float("inf")
                 if tick_age > 120 or tick_age < -5:
                     raise ValueError("STALE_LIVE_TICK")
-                ask = float(live_tick["ask"])
-                bid = float(live_tick["bid"])
+                ask, bid = float(live_tick["ask"]), float(live_tick["bid"])
                 atr_value = float(candidate.get("atr") or 0.0)
                 if bid <= 0 or ask <= bid or atr_value <= 0:
                     raise ValueError("INVALID_LIVE_QUOTE_OR_ATR")
                 if (ask - bid) / atr_value > self.max_spread_atr_fraction:
                     raise ValueError("LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR")
                 entry = ask if direction == "BUY" else bid
-                if (direction == "BUY" and entry <= trigger) or (
-                    direction == "SELL" and entry >= trigger
-                ):
+                if (direction == "BUY" and entry <= trigger) or (direction == "SELL" and entry >= trigger):
                     raise ValueError("BREAKOUT_NO_LONGER_ACTIVE")
                 risk_distance = entry - stop if direction == "BUY" else stop - entry
                 if risk_distance <= 0:
                     raise ValueError("PRICE_ALREADY_INVALIDATED_STOP")
-                target = (
-                    entry + 2.0 * risk_distance
-                    if direction == "BUY"
-                    else entry - 2.0 * risk_distance
-                )
-                if (
-                    direction == "BUY" and not (0 < stop < entry < target)
-                ) or (
+                target = entry + 2.0 * risk_distance if direction == "BUY" else entry - 2.0 * risk_distance
+                if (direction == "BUY" and not (0 < stop < entry < target)) or (
                     direction == "SELL" and not (0 < target < entry < stop)
                 ):
                     raise ValueError("INVALID_ORDER_GEOMETRY")
-
                 info = self.adapter.symbol_info(symbol)
                 if not info or not info.get("visible") or not info.get("trade_allowed"):
                     raise ValueError("SYMBOL_NOT_TRADABLE")
-                volume = float(info["volume_min"])
-                step = float(info["volume_step"])
-                maximum = float(info["volume_max"])
+                volume, step, maximum = float(info["volume_min"]), float(info["volume_step"]), float(info["volume_max"])
                 if step <= 0 or volume <= 0 or maximum < volume:
                     raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
-
                 chosen: float | None = None
                 while volume <= maximum + step * 1e-8:
-                    loss = self.adapter.calculate_profit(
-                        direction, symbol, volume, entry, stop
-                    )
+                    loss = self.adapter.calculate_profit(direction, symbol, volume, entry, stop)
                     if loss is None:
                         raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
-                    risk = max(0.0, -float(loss))
-                    if risk > self.risk_per_trade:
+                    if max(0.0, -float(loss)) > self.risk_per_trade:
                         break
                     chosen = volume
                     volume = round(volume + step, 8)
                 if chosen is None:
                     raise ValueError("BROKER_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK")
-
-                estimated = self.adapter.calculate_profit(
-                    direction, symbol, chosen, entry, stop
-                )
+                estimated = self.adapter.calculate_profit(direction, symbol, chosen, entry, stop)
                 if estimated is None:
                     raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
                 new_risk = max(0.0, -float(estimated))
                 if total_open_risk + new_risk > self.max_total_open_risk:
                     raise ValueError("ACCOUNT_RISK_CAP_REACHED")
-
                 result = self.adapter.submit_market_order(
-                    symbol=symbol,
-                    direction=direction,
-                    volume=chosen,
-                    stop_loss=stop,
-                    take_profit=target,
-                    magic=self.magic,
-                    max_risk=min(
-                        self.risk_per_trade,
-                        self.max_total_open_risk - total_open_risk,
-                    ),
+                    symbol=symbol, direction=direction, volume=chosen, stop_loss=stop,
+                    take_profit=target, magic=self.magic,
+                    max_risk=min(self.risk_per_trade, self.max_total_open_risk - total_open_risk),
                 )
                 self._last_signal_bar[symbol] = signal_time
                 if not result.get("success"):
@@ -262,15 +320,10 @@ class DemoExecutionEngine:
                 report["submitted"] += 1
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
                 total_open_risk += new_risk
-                report["orders"].append({
-                    "symbol": symbol,
-                    "direction": direction,
-                    "volume": chosen,
-                    "estimated_stop_risk": round(new_risk, 2),
-                    "ticket": result.get("ticket"),
-                })
+                report["orders"].append({"symbol": symbol, "direction": direction,
+                                         "volume": chosen, "estimated_stop_risk": round(new_risk, 2),
+                                         "ticket": result.get("ticket")})
             except Exception as exc:
                 report["blocked"].append({"symbol": symbol, "reason": str(exc)})
-
         report["open_risk_after_cycle"] = round(total_open_risk, 2)
         return report
