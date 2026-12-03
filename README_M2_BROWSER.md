@@ -280,3 +280,40 @@ Review pooled net mean return, compounded return, qualified-fold positivity,
 and the point at which the net mean turns negative. This is a cost-sensitivity
 diagnostic, not a forecast of actual broker costs. It inherits the DEMO-only,
 READ-ONLY restrictions of the walk-forward endpoint.
+
+
+## DEMO execution research: 500 completed-trade study
+
+The research sequence for the next phase is broker DEMO execution followed by journal-based forensic analysis. This is not a request to prove an edge from synthetic nulls before observing actual broker fills.
+
+### Activation boundary
+
+The application already contains a DEMO-only order path in `DemoExecutionEngine` and the MT5 adapter. It is disabled by default. To opt in locally, first verify that the MT5 desktop terminal is logged into the intended Deriv DEMO account and that the visible Market Watch contains only instruments intended for this experiment. Then set all three local settings in `.env`:
+
+```dotenv
+ACCOUNT_MODE=DEMO
+TRADING_ENABLED=true
+EXECUTION_ARMED=true
+```
+
+Restart KVR after changing the file. The service independently checks MT5 account mode at startup and before order submission. If account mode is REAL, CONTEST, or UNKNOWN, execution must fail closed. Never copy these settings into a REAL-account installation. Do not store terminal passwords in `.env`.
+
+The existing risk settings are not changed by this protocol. Current defaults are a maximum $4 stop-risk estimate per position, $15 aggregate open stop risk, and three positions per symbol. The broker minimum volume must fit the per-position cap or the candidate is rejected. Confirm the contract-specific risk calculations in DEMO before allowing the unattended session to continue. The current application does not automatically modify or close positions; attached SL/TP orders are responsible for exits. Monitor the terminal and stop the application if protection or account state is uncertain.
+
+### Observation target and counting rules
+
+The first review batch targets at least 500 **closed broker positions/deals**, not 500 signal evaluations. Rejected signals and rejected orders are retained as diagnostics but do not count toward 500. Multiple positions opened by one signal count as separate broker positions for execution statistics and must also be grouped under one signal/campaign identifier for setup-level analysis. Partial fills and partial closes must be reconciled by position identifier and deal ticket; do not count each partial close as a new independent trade.
+
+### Required journal fields
+
+Preserve immutable raw broker history and an application event log. Reconcile them using account server, symbol, magic number, order ticket, deal ticket, position identifier, and timestamps. Capture signal bar time, direction, setup snapshot, bid/ask at decision, requested and filled volume, requested and filled price, SL/TP, order-check result, retcode/comment, actual deal price, commission, swap, fee, realized profit, and close reason where available. Record blocked/rejected candidates and the exact rejection reason. Never synthesize missing commissions, slippage, or fills; mark them unavailable.
+
+### Analysis protocol
+
+After at least 500 closed positions and a reconciliation audit, export the journal CSV and companion metadata. Report position-level and campaign-level results separately. Analyse expectancy, profit factor, win rate, average win/loss, drawdown, consecutive losses, MAE/MFE where tick data exists, realized spread/slippage/commission, rejection rate, and results by symbol, session, direction, setup and regime. Show sample sizes and uncertainty; do not infer robust edge from a single aggregate win rate.
+
+Do not change strategy parameters during the first baseline batch. Preserve the exact code commit, .env settings with secrets redacted, terminal/broker identity, symbol universe, and journal hash. After the baseline review, propose one isolated change at a time, retain the original baseline, and evaluate the changed version on a fresh subsequent batch. No live-account execution is authorized by this research protocol.
+
+### Current implementation limitation
+
+The current MT5 adapter can submit guarded DEMO market orders and inspect open positions, but the repository does not yet provide a durable, downloadable, reconciled 500-position journal. The existing execution report is in-memory and represents submission attempts, not completed trades. Therefore, do not treat a submitted order as a completed trade or claim that the 500-trade study is underway until persistent broker-deal capture, export, and reconciliation are implemented and verified. This journal implementation is the next engineering task before unattended collection.
