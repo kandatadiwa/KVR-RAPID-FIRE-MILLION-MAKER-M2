@@ -91,6 +91,10 @@ class DemoExecutionEngine:
         tick = mt5.symbol_info_tick(symbol)
         if info is None or tick is None or not info.visible:
             return {"accepted": False, "ticket": ticket, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
+        tick_time_msc = int(getattr(tick, "time_msc", 0))
+        tick_age = time.time() - tick_time_msc / 1000.0 if tick_time_msc else float("inf")
+        if tick_age > 120 or tick_age < -5:
+            return {"accepted": False, "ticket": ticket, "error": "STALE_CLOSE_QUOTE"}
         volume = float(current["volume"])
         if volume <= 0:
             return {"accepted": False, "ticket": ticket, "error": "INVALID_POSITION_VOLUME"}
