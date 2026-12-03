@@ -16,6 +16,9 @@ class DemoExecutionEngine:
         max_positions_per_asset: int = 3,
         max_spread_atr_fraction: float = 0.15,
         magic: int = 26112901,
+        trailing_enabled: bool = False,
+        trailing_activation_r: float = 1.0,
+        trailing_atr_multiple: float = 1.5,
     ) -> None:
         if risk_per_trade <= 0 or max_total_open_risk <= 0 or max_positions_per_asset < 1:
             raise ValueError("Execution risk limits must be positive.")
@@ -24,7 +27,12 @@ class DemoExecutionEngine:
         self.max_total_open_risk = max_total_open_risk
         self.max_positions_per_asset = max_positions_per_asset
         self.max_spread_atr_fraction = max_spread_atr_fraction
+        if trailing_activation_r <= 0 or trailing_atr_multiple <= 0:
+            raise ValueError("Trailing parameters must be positive.")
         self.magic = magic
+        self.trailing_enabled = trailing_enabled
+        self.trailing_activation_r = trailing_activation_r
+        self.trailing_atr_multiple = trailing_atr_multiple
         self._last_signal_bar: dict[str, int] = {}
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
@@ -40,11 +48,64 @@ class DemoExecutionEngine:
             return None
         return max(0.0, -float(pnl))
 
+
+    def _manage_trailing_stops(
+        self, positions: list[dict[str, Any]], candidates: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        if not self.trailing_enabled:
+            return []
+        atr_by_symbol = {
+            str(item.get("symbol")): float(item.get("atr") or 0.0)
+            for item in candidates
+            if item.get("symbol") and float(item.get("atr") or 0.0) > 0
+        }
+        changes: list[dict[str, Any]] = []
+        for position in positions:
+            if int(position.get("magic") or 0) != self.magic:
+                continue
+            symbol = str(position["symbol"])
+            atr = atr_by_symbol.get(symbol, 0.0)
+            old_stop = float(position.get("sl") or 0.0)
+            entry = float(position.get("price_open") or 0.0)
+            current = float(position.get("price_current") or 0.0)
+            if atr <= 0 or old_stop <= 0 or entry <= 0 or current <= 0:
+                continue
+            direction = str(position["type"])
+            initial_risk = entry - old_stop if direction == "BUY" else old_stop - entry
+            favorable_move = current - entry if direction == "BUY" else entry - current
+            if initial_risk <= 0 or favorable_move < initial_risk * self.trailing_activation_r:
+                continue
+            trail_distance = atr * self.trailing_atr_multiple
+            minimum_lock = atr * 0.05
+            if direction == "BUY":
+                proposed = max(entry + minimum_lock, current - trail_distance)
+                improves = proposed >= old_stop + atr * 0.10
+            else:
+                proposed = min(entry - minimum_lock, current + trail_distance)
+                improves = proposed <= old_stop - atr * 0.10
+            if not improves:
+                continue
+            result = self.adapter.modify_position_stop(
+                ticket=int(position["ticket"]), symbol=symbol, direction=direction,
+                stop_loss=proposed, take_profit=float(position.get("tp") or 0.0),
+                current_stop=old_stop, magic=self.magic,
+            )
+            changes.append({
+                "ticket": int(position["ticket"]), "symbol": symbol,
+                "direction": direction, "old_stop": old_stop,
+                "proposed_stop": proposed, "success": bool(result.get("success")),
+                "error": result.get("error"),
+            })
+        return changes
+
     def process(self, candidates: list[dict[str, Any]]) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
         positions = self.adapter.positions()
+        trailing_changes = self._manage_trailing_stops(positions, candidates)
+        if any(item["success"] for item in trailing_changes):
+            positions = self.adapter.positions()
         pending_orders = self.adapter.pending_orders()
         if pending_orders:
             return {
@@ -82,6 +143,8 @@ class DemoExecutionEngine:
             "orders": [],
             "open_positions": len(positions),
             "open_risk": round(total_open_risk, 2),
+            "trailing_enabled": self.trailing_enabled,
+            "trailing_changes": trailing_changes,
         }
         positions_by_symbol: dict[str, int] = {}
         for position in positions:

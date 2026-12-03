@@ -524,3 +524,29 @@ The independent portfolio-gate confirmation also compares the minimum 100-event
 sample with a 250-event sample under the same four null processes. This tests
 whether requiring more held-out observations reduces false qualification before
 any minimum-sample threshold is changed.
+
+
+## DEMO broker-position reconciliation and ATR trailing
+
+The API now exposes `GET /api/positions`, a fresh read-only snapshot of broker positions
+including ticket, symbol, side, volume, entry/current prices, SL/TP, floating profit,
+swap, magic number and open time. Use this endpoint to compare the live MT5 terminal
+with the API's execution report; the broker terminal remains the source of truth.
+
+ATR trailing is deliberately opt-in and disabled by default. After this change has been
+merged, installed and validated on a DEMO terminal, the local `.env` may enable it:
+
+```env
+TRAILING_ENABLED=true
+TRAILING_ACTIVATION_R=1.0
+TRAILING_ATR_MULTIPLE=1.5
+```
+
+The manager only considers positions with the KVR M2 magic number. It waits for a
+favorable move of at least 1R, proposes a volatility-scaled stop, preserves the existing
+take-profit, and rejects stop changes that widen risk or violate the current broker
+quote/stops-distance checks. It never closes positions. A successful modification must
+still be confirmed from the broker's returned position snapshot.
+
+Keep `TRAILING_ENABLED=false` until supervised DEMO validation confirms the broker's
+symbol-specific tick sizes, stop levels, freeze levels, and order-modification behavior.

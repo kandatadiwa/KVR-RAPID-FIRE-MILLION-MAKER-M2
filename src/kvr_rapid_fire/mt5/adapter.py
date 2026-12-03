@@ -4,7 +4,7 @@ from typing import Any
 
 
 class MT5Adapter:
-    """Read-only adapter. Intentionally exposes no order_send/modify/close methods."""
+    """DEMO-gated MT5 adapter for execution and protective-stop updates."""
 
     def __init__(self, terminal_path: str | None = None) -> None:
         self.terminal_path = terminal_path
@@ -141,6 +141,11 @@ class MT5Adapter:
             "sl": float(row.sl),
             "tp": float(row.tp),
             "magic": int(row.magic),
+            "price_current": float(row.price_current),
+            "profit": float(row.profit),
+            "swap": float(row.swap),
+            "time": int(row.time),
+            "time_msc": int(getattr(row, "time_msc", 0)),
         } for row in rows]
 
     def pending_orders(self) -> list[dict[str, Any]]:
@@ -233,6 +238,95 @@ class MT5Adapter:
             }
         ticket = int(getattr(result, "order", 0) or getattr(result, "deal", 0))
         return {"success": True, "ticket": ticket}
+
+
+    def modify_position_stop(
+        self, *, ticket: int, symbol: str, direction: str,
+        stop_loss: float, take_profit: float, current_stop: float, magic: int = 26112901,
+    ) -> dict[str, Any]:
+        """Tighten a DEMO position stop; preserve TP and never widen the stop."""
+        self._require_connection()
+        if self.account_snapshot().get("trade_mode") != "DEMO":
+            raise RuntimeError("Stop modification blocked: MT5 account is not DEMO.")
+        if direction not in {"BUY", "SELL"}:
+            return {"success": False, "error": "INVALID_POSITION_DIRECTION"}
+        # Re-read the exact ticket immediately before modification. The earlier
+        # engine snapshot is not sufficient ownership proof because a position
+        # may have changed or disappeared between the snapshot and this request.
+        rows = self._mt5.positions_get(ticket=int(ticket))
+        if rows is None or len(rows) != 1:
+            return {"success": False, "error": "POSITION_TICKET_NOT_FOUND_OR_AMBIGUOUS"}
+        live_position = rows[0]
+        position_type = int(live_position.type)
+        if position_type == int(self._mt5.POSITION_TYPE_BUY):
+            live_direction = "BUY"
+        elif position_type == int(self._mt5.POSITION_TYPE_SELL):
+            live_direction = "SELL"
+        else:
+            return {"success": False, "error": "POSITION_OWNERSHIP_OR_IDENTITY_MISMATCH"}
+        if (
+            int(live_position.magic) != int(magic)
+            or str(live_position.symbol) != str(symbol)
+            or live_direction != direction
+        ):
+            return {"success": False, "error": "POSITION_OWNERSHIP_OR_IDENTITY_MISMATCH"}
+        live_stop = float(live_position.sl or 0.0)
+        live_tp = float(live_position.tp or 0.0)
+        live_info = self._mt5.symbol_info(symbol)
+        if live_info is None or not live_info.point or float(live_info.point) <= 0:
+            return {"success": False, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
+        if live_stop <= 0 or abs(live_stop - float(current_stop)) > float(live_info.point):
+            return {"success": False, "error": "POSITION_STOP_CHANGED_SINCE_SNAPSHOT"}
+        # Preserve the broker's current TP, not a potentially stale caller value.
+        take_profit = live_tp
+        current_stop = live_stop
+        info = live_info
+        tick = self._mt5.symbol_info_tick(symbol)
+        if info is None or tick is None or not info.visible:
+            return {"success": False, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
+        tick_size = float(info.trade_tick_size or info.point)
+        digits = int(info.digits)
+        proposed = round(round(float(stop_loss) / tick_size) * tick_size, digits)
+        old_stop = float(current_stop or 0.0)
+        if old_stop <= 0:
+            return {"success": False, "error": "EXISTING_STOP_UNVERIFIABLE"}
+        if direction == "BUY" and proposed <= old_stop:
+            return {"success": False, "error": "STOP_NOT_TIGHTER"}
+        if direction == "SELL" and proposed >= old_stop:
+            return {"success": False, "error": "STOP_NOT_TIGHTER"}
+        bid, ask = float(tick.bid), float(tick.ask)
+        min_points = max(
+            int(getattr(info, "trade_stops_level", 0)),
+            int(getattr(info, "trade_freeze_level", 0)),
+        )
+        min_distance = float(min_points) * float(info.point)
+        if direction == "BUY" and (proposed >= bid or bid - proposed < min_distance):
+            return {"success": False, "error": "BUY_STOP_TOO_CLOSE_OR_ABOVE_BID"}
+        if direction == "SELL" and (proposed <= ask or proposed - ask < min_distance):
+            return {"success": False, "error": "SELL_STOP_TOO_CLOSE_OR_BELOW_ASK"}
+        request = {
+            "action": self._mt5.TRADE_ACTION_SLTP, "position": int(ticket),
+            "symbol": symbol, "sl": proposed, "tp": float(take_profit or 0.0),
+            "magic": int(magic), "comment": "KVR-M2-DEMO-TRAIL",
+        }
+        check = self._mt5.order_check(request)
+        if check is None or int(check.retcode) != 0:
+            detail = (
+                self._mt5.last_error()
+                if check is None
+                else getattr(check, "comment", str(check.retcode))
+            )
+            return {"success": False, "error": f"STOP_MODIFY_CHECK_FAILED: {detail}"}
+        result = self._mt5.order_send(request)
+        if result is None:
+            return {"success": False, "error": f"STOP_MODIFY_SEND_FAILED: {self._mt5.last_error()}"}
+        done = int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009))
+        if int(result.retcode) != done:
+            return {
+                "success": False,
+                "error": f"STOP_MODIFY_REJECTED: {result.retcode} {result.comment}",
+            }
+        return {"success": True, "ticket": int(ticket), "stop_loss": proposed}
 
     def shutdown(self) -> None:
         if self._connected and self._mt5 is not None:
