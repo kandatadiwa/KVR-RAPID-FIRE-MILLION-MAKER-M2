@@ -114,3 +114,31 @@ def test_harvest_is_demo_only():
     engine = DemoExecutionEngine(FakeAdapter([pos(1, profit=6.0)], mode="REAL"))
     with pytest.raises(RuntimeError, match="not DEMO"):
         engine.process([])
+
+
+
+def test_pending_harvest_latch_is_restored_after_service_restart(tmp_path):
+    journal = tmp_path / "execution_journal.jsonl"
+    journal.write_text(
+        '{"event":"BASKET_HARVEST_TRIGGERED"}\\n'
+        '{"event":"BASKET_HARVEST_PENDING","remaining_tickets":[77]}\\n',
+        encoding="utf-8",
+    )
+
+    engine = DemoExecutionEngine(FakeAdapter(), journal_path=str(journal))
+
+    assert engine._harvest_pending is True
+
+
+def test_completed_harvest_clears_restored_pending_latch(tmp_path):
+    journal = tmp_path / "execution_journal.jsonl"
+    journal.write_text(
+        '{"event":"BASKET_HARVEST_TRIGGERED"}\\n'
+        '{"event":"BASKET_HARVEST_PENDING"}\\n'
+        '{"event":"BASKET_HARVEST_COMPLETE"}\\n',
+        encoding="utf-8",
+    )
+
+    engine = DemoExecutionEngine(FakeAdapter(), journal_path=str(journal))
+
+    assert engine._harvest_pending is False
