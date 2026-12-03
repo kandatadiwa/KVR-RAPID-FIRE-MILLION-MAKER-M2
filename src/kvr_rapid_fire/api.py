@@ -194,7 +194,12 @@ def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "KVR RAPID FIRE M2",
-        "execution_mode": "DEMO_AUTO" if snapshot().get("execution_active") else ("DEMO_MANAGEMENT_ONLY" if settings.trading_enabled else "READ_ONLY"),
+        active = bool(snapshot().get("execution_active"))
+    mode = "DEMO_AUTO" if active else ("DEMO_MANAGEMENT_ONLY" if settings.trading_enabled else "READ_ONLY")
+    return {
+        "ok": True,
+        "service": "KVR RAPID FIRE M2",
+        "execution_mode": mode,
         "trading_enabled": bool(snapshot().get("execution_active")),
     }
 
@@ -243,7 +248,11 @@ def start_execution() -> dict[str, Any]:
     if not settings.trading_enabled or not settings.execution_armed:
         raise HTTPException(
             status_code=409,
-            detail="Execution is not armed. Set TRADING_ENABLED=true and EXECUTION_ARMED=true in the local DEMO .env, restart, and verify /api/safety first.",
+            detail=(
+                "Execution is not armed. Set TRADING_ENABLED=true and "
+                "EXECUTION_ARMED=true in the local DEMO .env, restart, "
+                "and verify /api/safety first."
+            ),
         )
     account = adapter.account_snapshot() if adapter else {}
     if account.get("trade_mode") != "DEMO":
@@ -258,8 +267,14 @@ def stop_execution() -> dict[str, Any]:
     update_state(execution_active=False)
     if execution_engine is not None:
         execution_engine._journal("CONTROL_STOP", mode="DEMO_MANAGEMENT_ONLY")
-    return {"ok": True, "execution_active": False,
-            "message": "New entries paused; basket harvesting and configured protective management remain active."}
+    return {
+        "ok": True,
+        "execution_active": False,
+        "message": (
+            "New entries paused; basket harvesting and configured protective "
+            "management remain active."
+        ),
+    }
 
 
 @app.post("/api/control/close")
@@ -271,7 +286,8 @@ async def close_kvr_positions() -> dict[str, Any]:
         raise HTTPException(status_code=403, detail="CLOSE is DEMO-only.")
     update_state(execution_active=False)
     try:
-        result = await asyncio.to_thread(execution_engine.close_all_owned, snapshot().get("ranked", []))
+        candidates = snapshot().get("ranked", [])
+        result = await asyncio.to_thread(execution_engine.close_all_owned, candidates)
         return {"ok": True, "execution_active": False, "close": result}
     except Exception as exc:
         update_state(last_error=str(exc))
@@ -281,10 +297,16 @@ async def close_kvr_positions() -> dict[str, Any]:
 @app.get("/api/journal.csv")
 async def download_execution_journal() -> StreamingResponse:
     if execution_engine is None:
-        raise HTTPException(status_code=503, detail="Execution journal is unavailable until DEMO engine startup.")
+        raise HTTPException(
+            status_code=503,
+            detail="Execution journal is unavailable until DEMO engine startup.",
+        )
     path = execution_engine.journal_path
     if not path.exists() and (adapter is None or snapshot()["connection"] != "CONNECTED"):
-        raise HTTPException(status_code=404, detail="No execution journal or connected broker history is available yet.")
+        raise HTTPException(
+            status_code=404,
+            detail="No execution journal or connected broker history is available yet.",
+        )
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["timestamp", "event", "symbol", "direction", "volume", "ticket",
@@ -321,8 +343,10 @@ async def download_execution_journal() -> StreamingResponse:
                     json.dumps(deal, default=str),
                 ])
         except Exception as exc:
-            writer.writerow([datetime.now(UTC).isoformat(), "BROKER_HISTORY_ERROR",
-                             "", "", "", "", str(exc), "", "", "", "", "", "", "", "", "", "", "", "", ""])
+            writer.writerow([
+                datetime.now(UTC).isoformat(), "BROKER_HISTORY_ERROR",
+                "", "", "", "", str(exc), "", "", "", "", "", "", "", "", "", "", "", "", "",
+            ])
     output.seek(0)
     filename = f"KVR_RAPID_FIRE_execution_journal_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
     return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
@@ -333,16 +357,26 @@ async def download_execution_journal() -> StreamingResponse:
 def safety() -> dict[str, Any]:
     return {
         "account_mode_required": "DEMO",
-        "execution_mode": "DEMO_AUTO" if snapshot().get("execution_active") else "DEMO_MANAGEMENT_ONLY",
+        "execution_mode": (
+            "DEMO_AUTO" if snapshot().get("execution_active") else "DEMO_MANAGEMENT_ONLY"
+        ),
         "trading_enabled": bool(snapshot().get("execution_active")),
         "execution_armed": settings.execution_armed,
-        "order_submission_available": bool(snapshot().get("execution_active")) and settings.trading_enabled and settings.execution_armed,
+        "order_submission_available": (
+            bool(snapshot().get("execution_active"))
+            and settings.trading_enabled
+            and settings.execution_armed
+        ),
         "order_modification_available": settings.trading_enabled and settings.trailing_enabled,
         "position_closing_available": execution_engine is not None,
         "execution_active": bool(snapshot().get("execution_active")),
         "execution_configured": settings.trading_enabled and settings.execution_armed,
-        "basket_harvest_enabled": execution_engine.basket_harvest_enabled if execution_engine else False,
-        "basket_profit_target_usd": execution_engine.basket_profit_target_usd if execution_engine else 5.0,
+        "basket_harvest_enabled": (
+            execution_engine.basket_harvest_enabled if execution_engine else False
+        ),
+        "basket_profit_target_usd": (
+            execution_engine.basket_profit_target_usd if execution_engine else 5.0
+        ),
         "trailing_enabled": settings.trailing_enabled,
         "trailing_activation_r": settings.trailing_activation_r,
         "trailing_atr_multiple": settings.trailing_atr_multiple,
