@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     trailing_activation_r: float = Field(default=1.0, gt=0, le=5)
     trailing_atr_multiple: float = Field(default=1.5, gt=0, le=10)
     virtual_capital_usd: float = Field(default=100.0, gt=0)
+    basket_profit_target_usd: float = Field(default=8.0, gt=0, le=1000)
     m1_bars: int = Field(default=300, ge=100, le=5000)
     max_spread_atr_fraction: float = Field(default=0.15, gt=0, le=1)
     min_tick_age_seconds: int = Field(default=120, ge=1, le=3600)
