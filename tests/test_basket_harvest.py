@@ -82,13 +82,18 @@ def pos(ticket, magic=26112901, profit=3.0, swap=0.0):
 
 
 def test_global_target_closes_all_kvr_positions_and_leaves_foreign_positions():
-    adapter = FakeAdapter([pos(1, profit=4.2), pos(2, profit=4.1), pos(3, magic=77, profit=20)])
+    adapter = FakeAdapter([pos(1, profit=4.0), pos(2, profit=4.0), pos(3, magic=77, profit=20)])
     engine = DemoExecutionEngine(adapter)
     report = engine.process([])
 
     assert report["basket_harvest"]["complete"] is True
     assert [p["ticket"] for p in adapter.open_positions] == [3]
     assert report["submitted"] == 0
+
+
+def test_default_basket_profit_target_is_eight():
+    engine = DemoExecutionEngine(FakeAdapter())
+    assert engine.basket_profit_target_usd == 8.0
 
 
 def test_target_is_not_triggered_below_eight():
