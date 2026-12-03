@@ -142,3 +142,17 @@ def test_completed_harvest_clears_restored_pending_latch(tmp_path):
     engine = DemoExecutionEngine(FakeAdapter(), journal_path=str(journal))
 
     assert engine._harvest_pending is False
+
+
+
+def test_stale_pending_latch_is_cleared_when_broker_has_no_kvr_positions(tmp_path):
+    journal = tmp_path / "execution_journal.jsonl"
+    journal.write_text(
+        '{"event":"BASKET_HARVEST_TRIGGERED"}\n'
+        '{"event":"BASKET_HARVEST_PENDING"}\n',
+        encoding="utf-8",
+    )
+
+    engine = DemoExecutionEngine(FakeAdapter([pos(2, magic=999)]), journal_path=str(journal))
+
+    assert engine._harvest_pending is False
