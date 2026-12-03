@@ -1,12 +1,12 @@
 # DEMO global basket profit harvesting
 
-The execution engine has a global floating-profit harvest threshold of 5.00 in the
+The execution engine has a global floating-profit harvest threshold of 8.00 in the
 MT5 account currency. The threshold is evaluated across all open positions whose
 magic number matches the KVR M2 strategy magic. Manual positions and positions
 owned by other strategies are excluded from both the basket P/L and close requests.
 
 The measured trigger value is the sum of MT5 position `profit + swap`. MT5 may
-book commissions, fees, and close slippage separately; therefore the +5.00
+book commissions, fees, and close slippage separately; therefore the +8.00
 trigger is a broker-reported floating P/L threshold, not a guarantee of +5.00
 net realized account profit. Reconcile the account deal history after each
 harvest to measure realized net P/L.
@@ -35,7 +35,7 @@ not start trading by itself: the application still requires the existing local
 DEMO execution gates. It is not enabled in read-only scanner mode. Never set
 the execution gates for a REAL account.
 
-The initial target is fixed at 5.00 account-currency units. The $100 virtual
+The initial target is fixed at 8.00 account-currency units. The $100 virtual
 allocation is a dashboard/research allocation and is not used to calculate this
 broker-side floating P/L target.
 
