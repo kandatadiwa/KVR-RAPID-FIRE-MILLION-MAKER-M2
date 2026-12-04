@@ -445,13 +445,13 @@ def test_scenario_snapshot_requires_m1_m5_and_m15_sources_closed_at_quote():
 
     assert MarketScanner._scenario_context_closed_at_quote(quote, m1, m5, m15)
     assert not MarketScanner._scenario_context_closed_at_quote(
-        quote, [{**m1[0], "time": m1[0]["time"] - 60}], m5, m15,
+        quote, [{**m1[0], "time": m1[0]["time"] + 31}], m5, m15,
     )
     assert not MarketScanner._scenario_context_closed_at_quote(
-        quote, m1, [{**m5[0], "time": m5[0]["time"] - 300}], m15,
+        quote, m1, [{**m5[0], "time": m5[0]["time"] + 2}], m15,
     )
     assert not MarketScanner._scenario_context_closed_at_quote(
-        quote, m1, m5, [{**m15[0], "time": m15[0]["time"] - 900}],
+        quote, m1, m5, [{**m15[0], "time": m15[0]["time"] + 2}],
     )
 
 
