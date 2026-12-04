@@ -4,6 +4,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
+from kvr_rapid_fire.ema_journal import EMAInteractionJournal
 from kvr_rapid_fire.ema_monitor import EMATouchMonitor
 from kvr_rapid_fire.intelligence import MarketAssessment, assess_symbol, rank_assessments
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
@@ -24,6 +25,7 @@ class MarketScanner:
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.min_tick_age_seconds = min_tick_age_seconds
         self.ema_touch_monitor = EMATouchMonitor()
+        self.ema_journal = EMAInteractionJournal()
 
     def scan(self) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
@@ -33,6 +35,8 @@ class MarketScanner:
         assessments: list[MarketAssessment] = []
         errors: list[dict[str, str]] = []
         history_quality: dict[str, dict[str, Any]] = {}
+        ema_journal_errors: list[dict[str, str]] = []
+        observed_at = datetime.now(UTC).isoformat()
         for symbol in symbols:
             try:
                 info = self.adapter.symbol_info(symbol)
@@ -53,6 +57,19 @@ class MarketScanner:
                         assessment.atr, float(info.get("tick_size") or 0),
                     )
                     assessment = replace(assessment, ema_interactions=interactions)
+                    try:
+                        self.ema_journal.append(
+                            symbol=symbol,
+                            observed_at=observed_at,
+                            tick_time_msc=int(tick.get("time_msc") or 0),
+                            atr_value=assessment.atr,
+                            interactions=interactions,
+                        )
+                    except OSError as journal_exc:
+                        ema_journal_errors.append({
+                            "symbol": symbol,
+                            "error": f"EMA_JOURNAL_WRITE_FAILED: {journal_exc}",
+                        })
                 assessments.append(assessment)
             except Exception as exc:  # isolate a bad symbol; continue scanning the universe
                 errors.append({"symbol": symbol, "error": str(exc)})
@@ -67,5 +84,6 @@ class MarketScanner:
             "eligible_count": sum(item.eligible for item in assessments),
             "errors": errors,
             "history_quality": history_quality,
+            "ema_journal_errors": ema_journal_errors,
             "ranked": [item.to_dict() for item in ranked],
         }
