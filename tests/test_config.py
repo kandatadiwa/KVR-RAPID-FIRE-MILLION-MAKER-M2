@@ -16,3 +16,10 @@ def test_demo_risk_budgets_default_to_four_per_position_and_fifteen_combined():
     assert settings.positions_per_setup == 2
     assert settings.max_total_open_risk == 15.0
     assert settings.max_positions_per_asset == 3
+
+
+
+def test_basket_harvest_and_scan_defaults_match_one_second_five_dollar_policy():
+    settings = Settings(_env_file=None)
+    assert settings.basket_profit_target_usd == 5.0
+    assert settings.scan_interval_seconds == 1
