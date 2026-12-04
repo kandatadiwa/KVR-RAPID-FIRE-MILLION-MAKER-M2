@@ -249,13 +249,24 @@ class MT5Adapter:
             return {"success": False, "error": f"ORDER_SEND_FAILED: {self._mt5.last_error()}"}
         done = int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009))
         placed = int(getattr(self._mt5, "TRADE_RETCODE_PLACED", 10008))
-        if int(result.retcode) not in {done, placed}:
+        partial = int(getattr(self._mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010))
+        retcode = int(result.retcode)
+        if retcode not in {done, placed, partial}:
             return {
                 "success": False,
                 "error": f"ORDER_REJECTED: {result.retcode} {result.comment}",
+                "retcode": retcode,
             }
         ticket = int(getattr(result, "order", 0) or getattr(result, "deal", 0))
-        return {"success": True, "ticket": ticket}
+        return {
+            "success": True,
+            "ticket": ticket,
+            "retcode": retcode,
+            "partial_fill": retcode == partial,
+            "filled_volume": float(getattr(result, "volume", 0.0) or 0.0),
+            "fill_price": float(getattr(result, "price", 0.0) or 0.0),
+            "comment": str(getattr(result, "comment", "")),
+        }
 
 
     def modify_position_stop(
