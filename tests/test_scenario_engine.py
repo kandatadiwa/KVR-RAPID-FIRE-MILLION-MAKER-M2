@@ -83,3 +83,22 @@ def test_scenario_scores_are_explicitly_not_probabilities():
     assert report["ranking_method"] == "UNWEIGHTED_EVIDENCE_POINTS_NOT_PROBABILITY"
     assert "probability" not in report["scenarios"][0]
     assert "expected_return" not in report["scenarios"][0]
+
+
+def test_bullish_displacement_alone_is_not_reversal_confirmation():
+    report = build_scenario_hypotheses(context(
+        m15_ema_bias="BEARISH",
+        m5_structure_bias="BEARISH",
+        m1_ema_bias="NEUTRAL",
+        m5_structure_event="NONE",
+        m5_liquidity_sweep="NONE",
+        m5_displacement="BULLISH",
+    ))
+    reversal = next(
+        item for item in report["scenarios"]
+        if item["scenario"] == "BULLISH_REVERSAL"
+    )
+    assert not any(
+        "displacement" in item["evidence"]
+        for item in reversal["supporting_evidence"]
+    )
