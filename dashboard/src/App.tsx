@@ -136,6 +136,40 @@ type ScenarioOutcomeReport = {
   history_errors?: {symbol:string;error:string}[];
   interpretation: string;
 };
+type EmaReactionOutcomeMetric = {
+  symbol: string; ema: string; reaction_state: string; reaction_direction: string;
+  horizon_m1_bars: number; observation_count: number;
+  positive_net_follow_through_count: number; negative_net_follow_through_count: number;
+  positive_net_follow_through_rate: number;
+  mean_gross_directional_return_bps: number; mean_net_directional_return_bps: number;
+  median_net_directional_return_bps: number; mean_favourable_excursion_bps: number;
+  mean_adverse_excursion_bps: number; round_trip_cost_assumption_bps: number;
+};
+type EmaReactionOutcomeObservation = {
+  observed_at: string; symbol: string; m1_source_bar_time: number; ema: string;
+  event: string; reaction_state: string; reaction_direction: string; origin_side: string;
+  touch_count: number; distance_atr: number; horizon_m1_bars: number;
+  quote_midpoint_reference: number; future_window_start_time: number;
+  future_window_end_time: number; exit_close_price: number;
+  gross_directional_return_bps: number; round_trip_cost_assumption_bps: number;
+  net_directional_return_bps: number; favourable_excursion_bps: number;
+  adverse_excursion_bps: number; outcome_label: string; sampling_rule: string;
+};
+type EmaReactionOutcomeReport = {
+  status: string; measurement: string; calibration_status: string;
+  horizons_m1_bars: number[]; metrics: EmaReactionOutcomeMetric[];
+  observations: EmaReactionOutcomeObservation[];
+  diagnostics: {
+    journal_snapshot_count: number; confirmed_reaction_count: number;
+    evaluated_reaction_horizon_count: number; incomplete_horizon_count: number;
+    missing_cost_count: number; missing_quote_count: number; missing_history_count: number;
+    invalid_snapshot_count: number; overlapping_window_skip_count: number;
+    skipped_unconfirmed_reaction_count: number;
+    invalid_history_symbols: {symbol:string;error:string}[];
+  };
+  history_errors?: {symbol:string;error:string}[];
+  interpretation: string;
+};
 type CostInputs = { spread: string; commission: string; slippage: string };
 type PerformanceGroup = {
   key: string;
@@ -385,6 +419,9 @@ export default function App() {
   const [scenarioOutcomeLoading, setScenarioOutcomeLoading] = useState(false);
   const [scenarioOutcomeMessage, setScenarioOutcomeMessage] = useState("");
   const [scenarioOutcomeReport, setScenarioOutcomeReport] = useState<ScenarioOutcomeReport | null>(null);
+  const [emaOutcomeLoading, setEmaOutcomeLoading] = useState(false);
+  const [emaOutcomeMessage, setEmaOutcomeMessage] = useState("");
+  const [emaOutcomeReport, setEmaOutcomeReport] = useState<EmaReactionOutcomeReport | null>(null);
   const [featureHorizon, setFeatureHorizon] = useState("5");
   const [featureLoading, setFeatureLoading] = useState(false);
   const [featureMessage, setFeatureMessage] = useState("");
@@ -925,6 +962,88 @@ export default function App() {
     }
   };
 
+
+  const downloadEmaReactionOutcomes = () => {
+    const rows = emaOutcomeReport?.observations ?? [];
+    if (!rows.length) return;
+    const columns: (keyof EmaReactionOutcomeObservation)[] = [
+      "observed_at", "symbol", "m1_source_bar_time", "ema", "event",
+      "reaction_state", "reaction_direction", "origin_side", "touch_count",
+      "distance_atr", "horizon_m1_bars", "quote_midpoint_reference",
+      "future_window_start_time", "future_window_end_time", "exit_close_price",
+      "gross_directional_return_bps", "round_trip_cost_assumption_bps",
+      "net_directional_return_bps", "favourable_excursion_bps",
+      "adverse_excursion_bps", "outcome_label", "sampling_rule",
+    ];
+    const lines = [
+      columns.join(","),
+      ...rows.map(row => columns.map(key => JSON.stringify(row[key] ?? "")).join(",")),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "KVR_RAPID_FIRE_ema_reaction_outcomes_" +
+      new Date().toISOString().replace(/[:.]/g, "-") + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const runEmaReactionOutcomeReplay = async () => {
+    const roundTripCosts: Record<string, number> = {};
+    for (const row of data.ranked) {
+      const values = multiCosts[row.symbol];
+      if (!values || values.spread.trim() === "" || values.commission.trim() === ""
+          || values.slippage.trim() === "") continue;
+      const spread = Number(values.spread);
+      const commission = Number(values.commission);
+      const slippage = Number(values.slippage);
+      if (![spread, commission, slippage].every(
+        value => Number.isFinite(value) && value >= 0
+      )) {
+        setEmaOutcomeMessage("Invalid non-negative cost assumptions for " + row.symbol + ".");
+        return;
+      }
+      roundTripCosts[row.symbol] = spread + commission + 2 * slippage;
+    }
+    if (!Object.keys(roundTripCosts).length) {
+      setEmaOutcomeMessage(
+        "Enter explicit spread, commission and per-side slippage for at least one recorded instrument."
+      );
+      return;
+    }
+    setEmaOutcomeLoading(true);
+    setEmaOutcomeMessage("Replaying confirmed EMA reactions against future closed M1 bars…");
+    setEmaOutcomeReport(null);
+    try {
+      const response = await fetch("/api/research/ema-reaction-outcomes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(roundTripCosts),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        throw new Error(body.detail ?? "EMA reaction replay failed (" + response.status + ")");
+      }
+      const result = body as EmaReactionOutcomeReport;
+      setEmaOutcomeReport(result);
+      setEmaOutcomeMessage(
+        "Replay " + result.status + ": " +
+        result.diagnostics.evaluated_reaction_horizon_count + " reaction outcomes, " +
+        result.diagnostics.incomplete_horizon_count + " incomplete, " +
+        result.diagnostics.overlapping_window_skip_count + " overlapping windows skipped."
+      );
+    } catch (error) {
+      setEmaOutcomeMessage(
+        error instanceof Error ? error.message : "EMA reaction outcome replay failed"
+      );
+    } finally {
+      setEmaOutcomeLoading(false);
+    }
+  };
+
   const updateMultiCost = (symbol: string, field: keyof CostInputs, value: string) => {
     setMultiCosts(current => {
       const previous = current[symbol] ?? { spread: "", commission: "", slippage: "" };
@@ -1224,6 +1343,55 @@ export default function App() {
             History warnings: {[...(scenarioOutcomeReport.history_errors ?? []), ...scenarioOutcomeReport.diagnostics.invalid_history_symbols].map(item => `${item.symbol}: ${item.error}`).join(" · ")}
           </div> : null}
         </>}
+
+        <div className="panel research-panel">
+          <div><h3>EMA Touch / Reaction Outcome Audit</h3>
+            <p className="muted">Confirmed EMA rejection, penetration and reclaim episodes · future closed M1 candles · explicit costs</p>
+          </div>
+          <button onClick={() => void runEmaReactionOutcomeReplay()} disabled={!connected || emaOutcomeLoading}>
+            {emaOutcomeLoading ? "Replaying EMA reactions…" : "Replay confirmed EMA reactions"}
+          </button>
+          {emaOutcomeMessage && <div className="notice">{emaOutcomeMessage}</div>}
+          {emaOutcomeReport && <>
+            <button className="secondary" onClick={downloadEmaReactionOutcomes} disabled={!emaOutcomeReport.observations.length}>
+              DOWNLOAD EMA REACTION OUTCOMES CSV ({emaOutcomeReport.observations.length})
+            </button>
+            <p className="research-disclaimer">{emaOutcomeReport.interpretation}</p>
+            <p className="muted">
+              {emaOutcomeReport.measurement} · horizons: {emaOutcomeReport.horizons_m1_bars.join(", ")} M1 bars ·
+              confirmed reactions: {emaOutcomeReport.diagnostics.confirmed_reaction_count} ·
+              overlapping windows skipped: {emaOutcomeReport.diagnostics.overlapping_window_skip_count} ·
+              calibration: {emaOutcomeReport.calibration_status}
+            </p>
+            <div className="table-wrap"><table>
+              <thead><tr>
+                <th>Instrument</th><th>EMA</th><th>Reaction</th><th>Direction</th>
+                <th>Horizon</th><th>Samples</th><th>Positive net</th>
+                <th>Mean net (bps)</th><th>Median net (bps)</th><th>MFE (bps)</th>
+                <th>MAE (bps)</th><th>Costs (bps)</th>
+              </tr></thead>
+              <tbody>{emaOutcomeReport.metrics.map((item,index) =>
+                <tr key={item.symbol + "-" + item.ema + "-" + item.reaction_state + "-" + item.horizon_m1_bars + "-" + index}>
+                  <td className="symbol">{item.symbol}</td><td>{item.ema}</td>
+                  <td>{item.reaction_state}</td><td>{item.reaction_direction}</td>
+                  <td>{item.horizon_m1_bars}</td><td>{item.observation_count}</td>
+                  <td>{formatPercent(item.positive_net_follow_through_rate)}</td>
+                  <td>{fmt(item.mean_net_directional_return_bps,1)}</td>
+                  <td>{fmt(item.median_net_directional_return_bps,1)}</td>
+                  <td>{fmt(item.mean_favourable_excursion_bps,1)}</td>
+                  <td>{fmt(item.mean_adverse_excursion_bps,1)}</td>
+                  <td>{fmt(item.round_trip_cost_assumption_bps,1)}</td>
+                </tr>
+              )}
+                {!emaOutcomeReport.metrics.length && <tr><td colSpan={12} className="empty">No complete confirmed EMA reaction outcomes are available yet.</td></tr>}
+              </tbody>
+            </table></div>
+            {(emaOutcomeReport.history_errors?.length || emaOutcomeReport.diagnostics.invalid_history_symbols.length) ? <div className="notice">
+              History warnings: {[...(emaOutcomeReport.history_errors ?? []), ...emaOutcomeReport.diagnostics.invalid_history_symbols].map(item => item.symbol + ": " + item.error).join(" · ")}
+            </div> : null}
+          </>}
+        </div>
+
         {walkForwardMessage && <div className="notice">{walkForwardMessage}</div>}
         {walkForwardReport && <>
           <div className="research-metrics">
