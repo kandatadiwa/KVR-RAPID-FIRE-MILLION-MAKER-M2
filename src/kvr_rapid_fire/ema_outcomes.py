@@ -5,7 +5,22 @@ from bisect import bisect_right
 from datetime import UTC, datetime
 from math import isfinite
 from statistics import fmean, median
-from typing import Any
+from typing import Any, TypedDict
+
+
+
+class _EmaOutcomeDiagnostics(TypedDict):
+    journal_snapshot_count: int
+    confirmed_reaction_count: int
+    evaluated_reaction_horizon_count: int
+    incomplete_horizon_count: int
+    missing_cost_count: int
+    missing_quote_count: int
+    missing_history_count: int
+    invalid_snapshot_count: int
+    overlapping_window_skip_count: int
+    skipped_unconfirmed_reaction_count: int
+    invalid_history_symbols: list[dict[str, str]]
 
 
 _CONFIRMED_REACTIONS = {
@@ -39,7 +54,7 @@ def evaluate_ema_reaction_outcomes(
     """
     from .intelligence import validate_ohlc_history
 
-    diagnostics = {
+    diagnostics: _EmaOutcomeDiagnostics = {
         "journal_snapshot_count": len(snapshots),
         "confirmed_reaction_count": 0,
         "evaluated_reaction_horizon_count": 0,
@@ -132,10 +147,10 @@ def evaluate_ema_reaction_outcomes(
             if ema_name not in {"EMA9", "EMA21", "EMA50"}:
                 diagnostics["invalid_snapshot_count"] += 1
                 continue
-            key = (symbol, source_time, ema_name, state, direction)
-            previous = latest.get(key)
+            source_key = (symbol, source_time, ema_name, state, direction)
+            previous = latest.get(source_key)
             if previous is None or observed_time > previous[0]:
-                latest[key] = (observed_time, snapshot, item)
+                latest[source_key] = (observed_time, snapshot, item)
 
     diagnostics["confirmed_reaction_count"] = len(latest)
     if not latest:
@@ -245,8 +260,8 @@ def evaluate_ema_reaction_outcomes(
                 "sampling_rule": "NON_OVERLAPPING_WINDOWS_PER_SYMBOL_EMA_AND_HORIZON",
             }
             observations.append(row)
-            key = (symbol, ema_name, state, direction, horizon)
-            grouped.setdefault(key, []).append(row)
+            group_key = (symbol, ema_name, state, direction, horizon)
+            grouped.setdefault(group_key, []).append(row)
             diagnostics["evaluated_reaction_horizon_count"] += 1
 
     metrics: list[dict[str, Any]] = []
