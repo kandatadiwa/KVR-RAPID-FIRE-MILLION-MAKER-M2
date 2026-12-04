@@ -1,0 +1,319 @@
+# KVR RAPID FIRE — M2 Browser Control Center
+
+## Operating contract
+
+- DEMO account only. Startup and every scan require MT5 to report DEMO mode.
+- M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
+- All visible Market Watch instruments are discovered dynamically.
+- Execution is disabled by default. Optional DEMO-only market orders require TRADING_ENABLED=true and EXECUTION_ARMED=true. REAL, CONTEST, and unknown account modes are always rejected. Automated position modification and closing are not implemented.
+- The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
+
+## One-time installation
+
+1. Install Python 3.13 (64-bit), Node.js LTS, and MetaTrader 5.
+2. Extract this project folder.
+3. Double-click `KVR_INSTALL.bat` and allow it to complete.
+4. Open MetaTrader 5 and sign in to the Deriv DEMO account.
+
+The installer creates `.venv`, installs the Python package and MetaTrader5 bridge, creates `.env` if missing, installs dashboard dependencies, and builds the dashboard.
+
+## Daily launch
+
+Double-click `KVR_START.bat`. It starts the local FastAPI service and opens the browser dashboard at:
+
+`http://127.0.0.1:5173`
+
+The dashboard refreshes status every three seconds. The backend scans the full visible Market Watch universe every 20 seconds. Use **Refresh scan** for an immediate scan. Export results with **Export CSV**.
+
+
+## Historical M1 research backtest
+
+After the dashboard reports **CONNECTED · DEMO ONLY**:
+
+1. In **Historical M1 Research Backtest**, choose a symbol from the visible Market Watch universe.
+2. Enter round-trip spread and commission assumptions in basis points.
+3. Enter slippage per side in basis points. The model charges this once on entry and once on exit.
+4. Select **Run historical backtest**.
+5. Review gross mean return, estimated net mean return, net win rate, and the trade journal.
+6. Select **Export journal CSV** to save all returned trades.
+
+The default research configuration is EMA 9/21/50, a five-bar holding period, and up to 5,000 closed M1 bars. The final 30% of the available history is the test window; earlier bars are used only to warm the indicators. A signal is formed at a completed candle close, entry is at the next candle open, and exit is at the close after the holding period. Trades are non-overlapping.
+
+The dashboard sends the supplied cost assumptions to `POST /api/research/backtest/{symbol}`. The endpoint rechecks DEMO mode and visible Market Watch membership before requesting history. It cannot place, modify, or close orders.
+
+**Important:** This is simplified OHLC research, not a broker fill simulator. Costs are assumptions, not verified Deriv charges. Stops, take-profits, variable spreads, financing/swaps, market impact, latency, leverage, and position sizing are not modelled. Historical metrics are not a promise of future performance.
+
+## Troubleshooting
+
+- If the dashboard says MT5 is not connected, make sure the desktop MT5 terminal is open and logged into a DEMO account.
+- If port 5173 or 8765 is already in use, close the earlier KVR process or another application using that port.
+- If the Python or Node dependencies change, rerun `KVR_INSTALL.bat`.
+- API health: `http://127.0.0.1:8765/api/health`
+- API status: `http://127.0.0.1:8765/api/status`
+- API safety contract: `http://127.0.0.1:8765/api/safety`
+
+## Stop
+
+Close both command windows opened by `KVR_START.bat`. This stops the API polling loop and the Vite dashboard. No broker orders are active or managed by this application.
+
+## Important
+
+M2 combines market intelligence, historical research, and an optional DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep execution disabled while validating the strategy on broker DEMO data.
+
+
+## Full Market Watch research batch
+
+The **Full Market Watch research** section runs the historical backtest for
+every visible Market Watch symbol. Enter each instrument's own round-trip spread,
+round-trip commission, and per-side slippage assumptions. The inputs are
+intentionally blank until you provide them; symbols without all three values are
+reported as skipped. One symbol's history failure does not interrupt the other
+backtests. Review the consolidated gross/net metrics and per-symbol status table.
+
+
+## Full Market Watch empirical validation
+
+Use the **Full Market Watch empirical validation** panel to enter explicit
+spread, commission, and slippage assumptions for every instrument you want to
+include. Run the suite to receive per-symbol history audits, BUY/SELL-separated
+baseline metrics, five-configuration EMA stability results, and walk-forward
+folds where the trade sample permits. A missing assumption is a skipped symbol;
+a history or research failure is isolated to that symbol. No costs are inferred
+or copied from another asset. This feature is DEMO-only and READ-ONLY.
+
+
+### M1 history depth
+
+The empirical validation panel requests 50,000 closed M1 bars per symbol by
+default (up to 100,000 via the API). Results show how many bars MT5 actually
+returned and the elapsed history span. If fewer bars are returned, the report
+warns that terminal history is shorter than requested. In MT5, check **Tools →
+Options → Charts → Max bars in chart** and set it to at least 100,000; the broker
+must also provide the historical candles.
+
+## Optional DEMO automatic execution
+
+The system continues to scan the entire visible Market Watch universe. When explicitly armed in local .env, each completed scan cycle can submit orders for every instrument with a confirmed M1 trend-pullback-breakout setup. The setup requires EMA 9/21/50 alignment, a previous closed candle pulling back to EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
+
+Execution is off unless all three are set and the application is restarted: ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, EXECUTION_ARMED=true.
+
+Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, and a maximum of three concurrent positions per instrument. These are loss-at-stop ceilings, not rules to close a position after a small adverse move; the structurally justified stop remains in place. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission. This is experimental DEMO automation, not evidence of a profitable edge; verify risk amounts and broker contract calculations in your DEMO terminal before arming.
+
+
+## Raw DEMO M1 market-data export
+
+The Historical M1 Research Backtest panel includes **Export raw DEMO M1
+history**. It calls the read-only endpoint
+`POST /api/research/market-data/{symbol}`, rechecks DEMO account mode and
+visible Market Watch membership, and exports up to 100,000 closed M1 bars.
+The CSV includes OHLC, tick volume, broker-reported per-bar spread points,
+real volume, the selected symbol's contract metadata, the UTC history window,
+and an OHLC/timestamp integrity audit.
+
+The export excludes the currently forming candle. It does not invent
+commission or slippage: those fields are explicitly marked as not captured.
+The broker's bar spread points are not a tick-by-tick executable spread series.
+Provide instrument-specific commission and slippage assumptions separately
+before interpreting net performance. The export is local DEMO data and does
+not submit, modify, or close broker orders.
+
+The dashboard export can be independently checked before research ingestion. Preserve the original CSV and run:
+
+```powershell
+python scripts/audit_demo_market_data_export.py "C:\path\to\KVR_M2_DEMO_M1_XAUUSD.csv"
+```
+
+The command writes a companion `.audit.json` with the source SHA-256, independently recomputed OHLC/timestamp checks, a comparison against the exporter audit, elapsed gaps, and descriptive spread-point statistics. It never repairs, fills, deduplicates, or reorders bars. A `PASS_INTEGRITY_WITH_REVIEWABLE_TIME_GAPS` result still requires review of the timestamps; gaps are not automatically classified as missing market bars. Commission and slippage remain uncaptured.
+
+## Causal M1 feature dataset export
+
+In the Historical M1 Research Backtest panel, select a Market Watch instrument,
+set the target horizon in M1 bars, and choose **Export causal feature dataset**.
+The dashboard downloads a CSV containing causal predictors and future-return
+labels for downstream research.
+
+Predictors use only completed candles at or before the row timestamp. The
+`forward_return` and `label_end_time` columns describe a future outcome and
+must not be used as live predictors. The default warm-up is 50 bars and the
+default target horizon is five bars. This export is read-only and requires a
+connected DEMO account and a symbol visible in Market Watch.
+
+
+## Predictive Intelligence baseline
+
+The research dashboard provides **Train predictive baseline** for a selected
+visible Market Watch instrument. It uses a deterministic, standardized logistic
+regression classifier over the causal M1 feature dataset; it does not add a
+third-party ML dependency.
+
+The evaluation is strictly chronological:
+1. Feature scaling and model fitting use the training partition only.
+2. A fixed candidate set of confidence thresholds is compared using
+   non-overlapping, cost-adjusted validation trades only.
+3. The selected threshold is applied once to the untouched test partition.
+4. Test classification metrics and gross/net non-overlapping trade metrics are
+   reported separately.
+
+The embargo must be at least the forward-label horizon. Explicit instrument
+spread, commission, and slippage assumptions are required. The classifier
+predicts whether the future close-to-close return is positive; SELL returns are
+the inverse of the long-direction target. A `RESEARCH_CANDIDATE` status is only
+a research gate requiring sufficient test trades, positive mean net return,
+and balanced accuracy above 50%. It is not proof of a durable edge and never
+authorizes order execution. The endpoint is DEMO-only and read-only:
+`POST /api/research/model/{symbol}`.
+
+
+## Full Market Watch predictive intelligence batch
+
+The dashboard's **Run full Market Watch predictive batch** action calls
+`POST /api/research/model-all`. It enumerates every currently visible MT5
+Market Watch instrument and independently builds causal M1 features, fits a
+standardized logistic baseline, selects a confidence threshold on that
+instrument's validation partition, and evaluates the selected threshold on
+its untouched chronological test partition.
+
+Supply spread, commission, and slippage assumptions in the existing per-symbol
+cost table. No assumptions are copied between instruments. Instruments without
+all three explicit cost values are reported as `SKIPPED`; an instrument's
+history or model failure is reported as `FAILED` without aborting the remaining
+universe. The response includes universe, completed, research-candidate,
+skipped, and failed counts plus per-symbol classification and cost-adjusted
+trade metrics.
+
+The batch is sequential against the local MT5 adapter to avoid concurrent
+terminal history requests. It is DEMO-only and READ-ONLY; it does not place,
+modify, or close orders. A research candidate is not a live trading signal or
+proof of durable profitability.
+
+
+## M2 cross-asset portfolio intelligence
+
+The full Market Watch predictive batch adds a cross-asset intelligence report.
+Instrument ranking is based only on per-instrument validation threshold results
+(validation net mean return, with validation trade count as a tie-breaker).
+Untouched test-period trades are excluded from ranking and threshold choice.
+
+The redundancy diagnostic is calculated only after each instrument model and
+threshold are frozen. It aligns net test trade returns on exact M1 signal
+timestamps, uses zero when a symbol has no trade at a timestamp, and reports
+pairwise Pearson correlation only when the aligned union reaches the minimum
+observation count. Correlation is descriptive strategy-return overlap; it does
+not establish causality or prove diversification.
+
+The report does not calculate portfolio weights, recommend live allocation,
+or authorize orders. It is research-only and inherits the DEMO-only, READ-ONLY
+contract of `POST /api/research/model-all`.
+
+
+## M2 synchronized held-out portfolio replay
+
+The full Market Watch predictive batch now reports a portfolio replay alongside
+the validation-only instrument ranking and held-out strategy-return redundancy
+diagnostic. The replay intersects the completed instruments' chronological
+test windows and includes only trades whose complete entry-to-label interval
+falls inside that common period. If the test windows do not overlap, the API
+reports that no synchronized portfolio result is available rather than mixing
+different market regimes.
+
+The $100 virtual research allocation is divided into equal, fixed per-symbol
+sleeves across the entire visible Market Watch universe. Symbols skipped or
+failed because of missing cost assumptions or history remain in cash. Each
+symbol's non-overlapping, cost-adjusted test trades compound only that symbol's
+sleeve. The report includes final virtual equity, net return, realized-event
+maximum drawdown, trade count, win rate, profit factor, and maximum simultaneous
+open positions.
+
+This is an unlevered accounting experiment, not a broker execution or margin
+simulator. It does not model MT5 contract sizing, stop-loss exposure, margin,
+financing, variable spreads, fills, or slippage beyond the explicit cost
+assumptions. It does not authorize execution or recommend live portfolio
+weights. Correlation is calculated using the model's actual trade timestamp
+field and only within the shared held-out test window.
+
+
+## Predictive walk-forward validation
+
+Use **Run predictive walk-forward across Market Watch** to evaluate the logistic
+baseline over successive chronological periods for every visible DEMO instrument
+with explicit cost assumptions. The default suite requests 50,000 closed M1 bars,
+uses a 45% initial training window, 10% validation windows, 10% test windows, and
+10% expanding-window steps.
+
+Every fold refits feature scaling and model weights using only its expanding
+training history. Its confidence threshold is selected using that fold's
+validation trades only. The selected threshold is then evaluated on the next
+held-out test window. Test windows do not overlap; trades whose label endpoint
+would cross into the next test fold are excluded from the earlier fold.
+
+The dashboard reports fold counts, the fraction of qualified folds with positive
+net mean returns, pooled cost-adjusted held-out metrics, and per-fold diagnostics.
+A positive result across several folds is stronger evidence than a single test
+window, but it is still historical research, not proof of future profitability.
+The endpoint is DEMO-only and READ-ONLY:
+`POST /api/research/model-walk-forward-all`.
+
+The causal feature dataset also records the signal-bar regime and its
+EMA9/EMA50 separation in ATR14 units. The shared labels are TRENDING at or above
+0.8 ATR, RANGING at or below 0.25 ATR, and TRANSITIONAL otherwise. The
+walk-forward report includes held-out sample coverage and gross/net trade
+metrics by regime for each fold and the pooled test window. Regime-specific
+trade metrics are also included in each transaction-cost stress scenario.
+The CSV feature export includes `regime` and `regime_separation_atr`.
+
+These labels are diagnostic strata only; they are not model predictors, trading
+filters, or statistically validated market-state boundaries. Empirical
+regime conclusions still require actual DEMO history and instrument-specific
+cost assumptions.
+
+
+
+### Walk-forward transaction-cost stress
+
+The predictive walk-forward report also evaluates each fold at 1.0x, 1.5x,
+2.0x, and 3.0x the explicitly supplied transaction-cost assumptions. The model,
+selected confidence threshold, and test trades are held fixed; only the
+round-trip cost deduction is increased. Thresholds are not re-optimized using
+test data or higher-cost test outcomes.
+
+Review pooled net mean return, compounded return, qualified-fold positivity,
+and the point at which the net mean turns negative. This is a cost-sensitivity
+diagnostic, not a forecast of actual broker costs. It inherits the DEMO-only,
+READ-ONLY restrictions of the walk-forward endpoint.
+
+
+## DEMO execution research: 500 completed-trade study
+
+The research sequence for the next phase is broker DEMO execution followed by journal-based forensic analysis. This is not a request to prove an edge from synthetic nulls before observing actual broker fills.
+
+### Activation boundary
+
+The application already contains a DEMO-only order path in `DemoExecutionEngine` and the MT5 adapter. It is disabled by default. To opt in locally, first verify that the MT5 desktop terminal is logged into the intended Deriv DEMO account and that the visible Market Watch contains only instruments intended for this experiment. Then set all three local settings in `.env`:
+
+```dotenv
+ACCOUNT_MODE=DEMO
+TRADING_ENABLED=true
+EXECUTION_ARMED=true
+```
+
+Restart KVR after changing the file. The service independently checks MT5 account mode at startup and before order submission. If account mode is REAL, CONTEST, or UNKNOWN, execution must fail closed. Never copy these settings into a REAL-account installation. Do not store terminal passwords in `.env`.
+
+The existing risk settings are not changed by this protocol. Current defaults are a maximum $4 stop-risk estimate per position, $15 aggregate open stop risk, and three positions per symbol. The broker minimum volume must fit the per-position cap or the candidate is rejected. Confirm the contract-specific risk calculations in DEMO before allowing the unattended session to continue. The current application does not automatically modify or close positions; attached SL/TP orders are responsible for exits. Monitor the terminal and stop the application if protection or account state is uncertain.
+
+### Observation target and counting rules
+
+The first review batch targets at least 500 **closed broker positions/deals**, not 500 signal evaluations. Rejected signals and rejected orders are retained as diagnostics but do not count toward 500. Multiple positions opened by one signal count as separate broker positions for execution statistics and must also be grouped under one signal/campaign identifier for setup-level analysis. Partial fills and partial closes must be reconciled by position identifier and deal ticket; do not count each partial close as a new independent trade.
+
+### Required journal fields
+
+Preserve immutable raw broker history and an application event log. Reconcile them using account server, symbol, magic number, order ticket, deal ticket, position identifier, and timestamps. Capture signal bar time, direction, setup snapshot, bid/ask at decision, requested and filled volume, requested and filled price, SL/TP, order-check result, retcode/comment, actual deal price, commission, swap, fee, realized profit, and close reason where available. Record blocked/rejected candidates and the exact rejection reason. Never synthesize missing commissions, slippage, or fills; mark them unavailable.
+
+### Analysis protocol
+
+After at least 500 closed positions and a reconciliation audit, export the journal CSV and companion metadata. Report position-level and campaign-level results separately. Analyse expectancy, profit factor, win rate, average win/loss, drawdown, consecutive losses, MAE/MFE where tick data exists, realized spread/slippage/commission, rejection rate, and results by symbol, session, direction, setup and regime. Show sample sizes and uncertainty; do not infer robust edge from a single aggregate win rate.
+
+Do not change strategy parameters during the first baseline batch. Preserve the exact code commit, .env settings with secrets redacted, terminal/broker identity, symbol universe, and journal hash. After the baseline review, propose one isolated change at a time, retain the original baseline, and evaluate the changed version on a fresh subsequent batch. No live-account execution is authorized by this research protocol.
+
+### Current implementation limitation
+
+The current MT5 adapter can submit guarded DEMO market orders and inspect open positions, but the repository does not yet provide a durable, downloadable, reconciled 500-position journal. The existing execution report is in-memory and represents submission attempts, not completed trades. Therefore, do not treat a submitted order as a completed trade or claim that the 500-trade study is underway until persistent broker-deal capture, export, and reconciliation are implemented and verified. This journal implementation is the next engineering task before unattended collection.

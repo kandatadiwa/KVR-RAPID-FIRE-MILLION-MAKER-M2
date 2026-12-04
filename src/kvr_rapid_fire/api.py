@@ -1,0 +1,1260 @@
+from __future__ import annotations
+
+import asyncio
+import csv
+import io
+import json
+import logging
+import threading
+from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
+from typing import Annotated, Any
+
+from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import StreamingResponse
+
+from kvr_rapid_fire.config import get_settings
+from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
+from kvr_rapid_fire.execution import DemoExecutionEngine
+from kvr_rapid_fire.logging_config import configure_logging
+from kvr_rapid_fire.mt5.adapter import MT5Adapter
+from kvr_rapid_fire.portfolio_robustness import (
+    build_walk_forward_portfolio_replay,
+    build_walk_forward_robustness,
+)
+from kvr_rapid_fire.research import (
+    audit_ohlc_history,
+    build_causal_feature_dataset,
+    evaluate_ema_parameter_stability,
+    evaluate_predictive_model,
+    evaluate_predictive_walk_forward,
+    evaluate_walk_forward,
+    run_ema_backtest,
+    summarize_directional_trade_metrics,
+)
+from kvr_rapid_fire.safety import assert_read_only_demo
+from kvr_rapid_fire.scanner import MarketScanner
+
+settings = get_settings()
+configure_logging(settings.log_level)
+logger = logging.getLogger("kvr.api")
+
+state: dict[str, Any] = {
+    "service": "KVR RAPID FIRE M2",
+    "connection": "STARTING",
+    "account_mode": "DEMO REQUIRED",
+    "execution_mode": "READ_ONLY",
+    "execution_report": None,
+    "execution_active": False,
+    "entry_timeframe": "M1",
+    "virtual_capital_usd": settings.virtual_capital_usd,
+    "broker_balance": None,
+    "server": None,
+    "company": None,
+    "currency": None,
+    "universe_count": 0,
+    "assessed_count": 0,
+    "eligible_count": 0,
+    "ranked": [],
+    "errors": [],
+    "last_scan": None,
+    "last_error": None,
+    "scan_interval_seconds": settings.scan_interval_seconds,
+}
+state_lock = threading.RLock()
+scan_lock = threading.Lock()
+adapter: MT5Adapter | None = None
+scanner: MarketScanner | None = None
+execution_engine: DemoExecutionEngine | None = None
+poll_task: asyncio.Task[None] | None = None
+
+
+def snapshot() -> dict[str, Any]:
+    with state_lock:
+        return dict(state)
+
+
+def update_state(**values: Any) -> None:
+    with state_lock:
+        state.update(values)
+
+
+def scan_once() -> dict[str, Any]:
+    with scan_lock:
+        return _scan_once_locked()
+
+
+def _scan_once_locked() -> dict[str, Any]:
+    if scanner is None:
+        raise RuntimeError("MT5 scanner is not connected.")
+    report = scanner.scan()
+    account = adapter.account_snapshot() if adapter else {}
+    if execution_engine is not None:
+        active = bool(snapshot().get("execution_active"))
+        execution_report = execution_engine.process(report["ranked"], allow_entries=active)
+        report["execution_mode"] = "DEMO_AUTO" if active else "DEMO_MANAGEMENT_ONLY"
+        report["execution"] = execution_report
+    else:
+        report["execution_mode"] = "READ_ONLY"
+        report["execution"] = {"mode": "READ_ONLY", "submitted": 0, "blocked": []}
+    update_state(
+        connection="CONNECTED",
+        account_mode="DEMO",
+        broker_balance=account.get("balance"),
+        server=account.get("server"),
+        company=account.get("company"),
+        currency=account.get("currency"),
+        universe_count=report["universe_count"],
+        assessed_count=report["assessed_count"],
+        eligible_count=report["eligible_count"],
+        execution_mode=report["execution_mode"],
+        execution_report=report["execution"],
+        ranked=report["ranked"],
+        errors=report["errors"],
+        last_scan=report["generated_at"],
+        last_error=None,
+    )
+    return report
+
+
+async def scan_loop() -> None:
+    while True:
+        try:
+            await asyncio.to_thread(scan_once)
+        except Exception as exc:  # API remains available so the dashboard can show diagnostics.
+            logger.exception("M2 scan cycle failed")
+            update_state(connection="ERROR", last_error=str(exc))
+        await asyncio.sleep(settings.scan_interval_seconds)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    global adapter, scanner, execution_engine, poll_task
+    try:
+        assert_read_only_demo(settings)
+        adapter = MT5Adapter(terminal_path=settings.mt5_path or None)
+        await asyncio.to_thread(adapter.connect)
+        account = await asyncio.to_thread(adapter.account_snapshot)
+        if account.get("trade_mode") != "DEMO":
+            raise RuntimeError("Connected account is not DEMO. M2 refuses to scan this account.")
+        scanner = MarketScanner(
+            adapter,
+            bars=settings.m1_bars,
+            max_spread_atr_fraction=settings.max_spread_atr_fraction,
+            min_tick_age_seconds=settings.min_tick_age_seconds,
+        )
+        execution_engine = DemoExecutionEngine(
+            adapter,
+            risk_per_trade=settings.risk_per_trade,
+            positions_per_setup=settings.positions_per_setup,
+            max_total_open_risk=settings.max_total_open_risk,
+            max_positions_per_asset=settings.max_positions_per_asset,
+            max_spread_atr_fraction=settings.max_spread_atr_fraction,
+            trailing_enabled=settings.trailing_enabled,
+            trailing_activation_r=settings.trailing_activation_r,
+            trailing_atr_multiple=settings.trailing_atr_multiple,
+            basket_profit_target_usd=settings.basket_profit_target_usd,
+        )
+        update_state(execution_active=False)
+        update_state(
+            connection="CONNECTED",
+            account_mode="DEMO",
+            broker_balance=account.get("balance"),
+            server=account.get("server"),
+            company=account.get("company"),
+            currency=account.get("currency"),
+            last_error=None,
+        )
+        poll_task = asyncio.create_task(scan_loop())
+    except Exception as exc:
+        logger.exception("M2 startup connection failed")
+        update_state(connection="ERROR", last_error=str(exc))
+    try:
+        yield
+    finally:
+        if poll_task:
+            poll_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await poll_task
+        if adapter:
+            await asyncio.to_thread(adapter.shutdown)
+
+
+app = FastAPI(
+    title="KVR RAPID FIRE M2 API",
+    version="0.2.0",
+    description=(
+        "DEMO-only full Market Watch M1 scanner with optional "
+        "risk-capped automatic execution."
+    ),
+    lifespan=lifespan,
+)
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    active = bool(snapshot().get("execution_active"))
+    if active:
+        mode = "DEMO_AUTO"
+    elif settings.trading_enabled:
+        mode = "DEMO_MANAGEMENT_ONLY"
+    else:
+        mode = "READ_ONLY"
+    return {
+        "ok": True,
+        "service": "KVR RAPID FIRE M2",
+        "execution_mode": mode,
+        "trading_enabled": active,
+    }
+
+
+@app.get("/api/status")
+def get_status() -> dict[str, Any]:
+    return snapshot()
+
+
+
+@app.get("/api/positions")
+async def get_broker_positions() -> dict[str, Any]:
+    """Return a fresh broker-side position snapshot; does not modify positions."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="Position snapshots require a DEMO account.")
+    positions = await asyncio.to_thread(adapter.positions)
+    return {
+        "account_mode": "DEMO", "server": account.get("server"),
+        "currency": account.get("currency"), "balance": account.get("balance"),
+        "equity": account.get("equity"), "positions_count": len(positions),
+        "positions": positions, "generated_at": datetime.now(UTC).isoformat(),
+    }
+
+
+@app.post("/api/scan")
+async def refresh_scan() -> dict[str, Any]:
+    current = snapshot()
+    if current["connection"] != "CONNECTED":
+        detail = current["last_error"] or "MT5 is not connected."
+        raise HTTPException(status_code=503, detail=detail)
+    try:
+        return await asyncio.to_thread(scan_once)
+    except Exception as exc:
+        update_state(last_error=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/control/start")
+def start_execution() -> dict[str, Any]:
+    if snapshot()["connection"] != "CONNECTED" or execution_engine is None:
+        raise HTTPException(status_code=503, detail="DEMO engine is not connected.")
+    if not settings.trading_enabled or not settings.execution_armed:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "Execution is not armed. Set TRADING_ENABLED=true and "
+                "EXECUTION_ARMED=true in the local DEMO .env, restart, "
+                "and verify /api/safety first."
+            ),
+        )
+    account = adapter.account_snapshot() if adapter else {}
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="START is DEMO-only.")
+    update_state(execution_active=True)
+    execution_engine._journal("CONTROL_START", mode="DEMO")
+    return {"ok": True, "execution_active": True, "message": "DEMO entries enabled."}
+
+
+@app.post("/api/control/stop")
+def stop_execution() -> dict[str, Any]:
+    update_state(execution_active=False)
+    if execution_engine is not None:
+        execution_engine._journal("CONTROL_STOP", mode="DEMO_MANAGEMENT_ONLY")
+    return {
+        "ok": True,
+        "execution_active": False,
+        "message": (
+            "New entries paused; basket harvesting and configured protective "
+            "management remain active."
+        ),
+    }
+
+
+@app.post("/api/control/close")
+async def close_kvr_positions() -> dict[str, Any]:
+    if snapshot()["connection"] != "CONNECTED" or adapter is None or execution_engine is None:
+        raise HTTPException(status_code=503, detail="DEMO engine is not connected.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="CLOSE is DEMO-only.")
+    update_state(execution_active=False)
+    try:
+        candidates = snapshot().get("ranked", [])
+        result = await asyncio.to_thread(execution_engine.close_all_owned, candidates)
+        return {"ok": True, "execution_active": False, "close": result}
+    except Exception as exc:
+        update_state(last_error=str(exc))
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/journal.csv")
+async def download_execution_journal() -> StreamingResponse:
+    if execution_engine is None:
+        raise HTTPException(
+            status_code=503,
+            detail="Execution journal is unavailable until DEMO engine startup.",
+        )
+    path = execution_engine.journal_path
+    if not path.exists() and (adapter is None or snapshot()["connection"] != "CONNECTED"):
+        raise HTTPException(
+            status_code=404,
+            detail="No execution journal or connected broker history is available yet.",
+        )
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["timestamp", "event", "symbol", "direction", "volume", "ticket",
+                     "reason", "floating_pnl", "target", "complete", "remaining_tickets",
+                     "deal_type", "deal_entry", "profit", "commission", "swap", "fee",
+                     "position_id", "comment", "details"])
+    if path.exists():
+        with path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    item = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                writer.writerow([
+                    item.get("timestamp"), item.get("event"), item.get("symbol"),
+                    item.get("direction"), item.get("volume"), item.get("ticket"),
+                    item.get("reason"), item.get("floating_pnl"), item.get("target"),
+                    item.get("complete"), json.dumps(item.get("remaining_tickets", [])),
+                    "", "", "", "", "", "", "", "", json.dumps(item, default=str),
+                ])
+    if adapter is not None and snapshot()["connection"] == "CONNECTED":
+        try:
+            deals = await asyncio.to_thread(adapter.deal_history, 365)
+            magic = execution_engine.magic
+            for deal in deals:
+                if int(deal.get("magic") or 0) != magic:
+                    continue
+                writer.writerow([
+                    datetime.fromtimestamp(int(deal["time"]), UTC).isoformat(), "BROKER_DEAL",
+                    deal.get("symbol"), "", deal.get("volume"), deal.get("ticket"),
+                    "", "", "", "", "", deal.get("type"), deal.get("entry"),
+                    deal.get("profit"), deal.get("commission"), deal.get("swap"),
+                    deal.get("fee"), deal.get("position_id"), deal.get("comment"),
+                    json.dumps(deal, default=str),
+                ])
+        except Exception as exc:
+            writer.writerow([
+                datetime.now(UTC).isoformat(), "BROKER_HISTORY_ERROR",
+                "", "", "", "", str(exc), "", "", "", "", "", "", "", "", "", "", "", "", "",
+            ])
+    output.seek(0)
+    filename = f"KVR_RAPID_FIRE_execution_journal_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
+    return StreamingResponse(iter([output.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{filename}"'})
+
+
+@app.get("/api/safety")
+def safety() -> dict[str, Any]:
+    return {
+        "account_mode_required": "DEMO",
+        "execution_mode": (
+            "DEMO_AUTO" if snapshot().get("execution_active") else "DEMO_MANAGEMENT_ONLY"
+        ),
+        "trading_enabled": bool(snapshot().get("execution_active")),
+        "execution_armed": settings.execution_armed,
+        "order_submission_available": (
+            bool(snapshot().get("execution_active"))
+            and settings.trading_enabled
+            and settings.execution_armed
+        ),
+        "order_modification_available": (
+            execution_engine is not None and execution_engine.trailing_enabled
+        ),
+        "position_closing_available": execution_engine is not None,
+        "execution_active": bool(snapshot().get("execution_active")),
+        "execution_configured": settings.trading_enabled and settings.execution_armed,
+        "basket_harvest_enabled": (
+            execution_engine.basket_harvest_enabled if execution_engine else False
+        ),
+        "basket_profit_target_usd": (
+            execution_engine.basket_profit_target_usd if execution_engine else 8.0
+        ),
+        "trailing_enabled": settings.trailing_enabled,
+        "trailing_activation_r": settings.trailing_activation_r,
+        "trailing_atr_multiple": settings.trailing_atr_multiple,
+        "risk_per_trade": settings.risk_per_trade,
+        "max_total_open_risk": settings.max_total_open_risk,
+        "max_positions_per_asset": settings.max_positions_per_asset,
+        "entry_timeframe": "M1",
+        "virtual_capital_usd": settings.virtual_capital_usd,
+    }
+
+
+
+@app.post("/api/research/backtest/{symbol}")
+async def research_backtest(
+    symbol: str,
+    fast_period: int = Query(default=9, ge=2, le=200),
+    medium_period: int = Query(default=21, ge=2, le=300),
+    slow_period: int = Query(default=50, ge=2, le=500),
+    holding_bars: int = Query(default=5, ge=1, le=500),
+    bars_count: int = Query(default=50000, ge=100, le=100000),
+    spread_bps_round_trip: float = Query(..., ge=0),
+    commission_bps_round_trip: float = Query(..., ge=0),
+    slippage_bps_per_side: float = Query(..., ge=0),
+    test_start_fraction: float = Query(default=0.70, gt=0, lt=1),
+) -> dict[str, Any]:
+    """Run a read-only historical research backtest on closed M1 bars from DEMO MT5."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    try:
+        account = await asyncio.to_thread(adapter.account_snapshot)
+        if account.get("trade_mode") != "DEMO":
+            raise HTTPException(
+                status_code=403,
+                detail="M2 safety block: research backtests require a DEMO account.",
+            )
+        visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+        if symbol not in visible_symbols:
+            raise HTTPException(
+                status_code=404,
+                detail="Symbol is not present in the visible Market Watch universe.",
+            )
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        report = await asyncio.to_thread(
+            run_ema_backtest,
+            history,
+            fast_period=fast_period,
+            medium_period=medium_period,
+            slow_period=slow_period,
+            holding_bars=holding_bars,
+            spread_bps_round_trip=spread_bps_round_trip,
+            commission_bps_round_trip=commission_bps_round_trip,
+            slippage_bps_per_side=slippage_bps_per_side,
+            test_start_fraction=test_start_fraction,
+        )
+        return {
+            "symbol": symbol,
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY",
+            "generated_at": datetime.now(UTC).isoformat(),
+            **report,
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Historical research backtest failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+
+
+@app.post("/api/research/market-data/{symbol}")
+async def research_market_data_export(
+    symbol: str,
+    bars_count: int = Query(default=50000, ge=100, le=100000),
+) -> dict[str, Any]:
+    """Export closed DEMO M1 OHLC and broker-reported bar spread for external audit."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    try:
+        account = await asyncio.to_thread(adapter.account_snapshot)
+        if account.get("trade_mode") != "DEMO":
+            raise HTTPException(
+                status_code=403,
+                detail="M2 safety block: market-data export requires a DEMO account.",
+            )
+        visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+        if symbol not in visible_symbols:
+            raise HTTPException(
+                status_code=404,
+                detail="Symbol is not present in the visible Market Watch universe.",
+            )
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        history_quality = await asyncio.to_thread(audit_ohlc_history, history)
+        symbol_info = await asyncio.to_thread(adapter.symbol_info, symbol)
+        timestamps = [int(row["time"]) for row in history if "time" in row]
+        return {
+            "symbol": symbol,
+            "timeframe": "M1",
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY",
+            "server": account.get("server"),
+            "company": account.get("company"),
+            "currency": account.get("currency"),
+            "generated_at": datetime.now(UTC).isoformat(),
+            "requested_bars": bars_count,
+            "received_bars": len(history),
+            "history_window": {
+                "first_bar_time": timestamps[0] if timestamps else None,
+                "last_bar_time": timestamps[-1] if timestamps else None,
+                "span_days": (
+                    (timestamps[-1] - timestamps[0]) / 86400.0
+                    if len(timestamps) >= 2
+                    else 0.0
+                ),
+            },
+            "history_quality": history_quality,
+            "symbol_contract": (
+                {
+                    key: symbol_info.get(key)
+                    for key in (
+                        "digits",
+                        "point",
+                        "tick_size",
+                        "tick_value",
+                        "volume_min",
+                        "volume_step",
+                        "contract_size",
+                        "currency_base",
+                        "currency_profit",
+                        "currency_margin",
+                    )
+                }
+                if symbol_info
+                else None
+            ),
+            "cost_capture": {
+                "bar_spread_field": "spread in broker points per M1 bar",
+                "commission_bps_round_trip": None,
+                "slippage_bps_per_side": None,
+                "note": (
+                    "Commission and slippage are not present in OHLC history and "
+                    "must be supplied explicitly for net-return evaluation."
+                ),
+            },
+            "bars": history,
+            "interpretation": (
+                "The export contains closed M1 bars only; the current forming candle "
+                "is excluded by the MT5 adapter. Broker-reported spread is retained "
+                "in points when available. It is not a tick-by-tick executable spread "
+                "series. Commission and slippage are not inferred. Gaps are elapsed-time "
+                "observations and are not automatically classified as missing sessions. "
+                "This endpoint is DEMO-only and READ-ONLY."
+            ),
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("DEMO M1 market-data export failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/research/features/{symbol}")
+async def research_feature_dataset(
+    symbol: str,
+    bars_count: int = Query(default=50000, ge=100, le=100000),
+    horizon_bars: int = Query(default=5, ge=1, le=500),
+    min_history_bars: int = Query(default=50, ge=50, le=1000),
+) -> dict[str, Any]:
+    """Export causal M1 predictors with explicitly future-dependent research targets."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    try:
+        account = await asyncio.to_thread(adapter.account_snapshot)
+        if account.get("trade_mode") != "DEMO":
+            raise HTTPException(
+                status_code=403,
+                detail="M2 safety block: feature research requires a DEMO account.",
+            )
+        visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+        if symbol not in visible_symbols:
+            raise HTTPException(
+                status_code=404,
+                detail="Symbol is not present in the visible Market Watch universe.",
+            )
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        records = await asyncio.to_thread(
+            build_causal_feature_dataset,
+            history,
+            horizon_bars=horizon_bars,
+            min_history_bars=min_history_bars,
+        )
+        return {
+            "symbol": symbol,
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY",
+            "generated_at": datetime.now(UTC).isoformat(),
+            "requested_bars": bars_count,
+            "received_bars": len(history),
+            "dataset_count": len(records),
+            "feature_names": list(records[0]["features"]) if records else [],
+            "parameters": {
+                "horizon_bars": horizon_bars,
+                "min_history_bars": min_history_bars,
+                "target": "close_to_close_forward_return",
+            },
+            "rows": records,
+            "interpretation": (
+                "Predictor features use completed OHLC bars at or before each row timestamp. "
+                "The forward_return target uses a future close and label_end_time records "
+                "the exact future boundary. Targets are raw long-direction returns and "
+                "exclude spread, commission, slippage, financing, and position sizing. "
+                "Do not use target fields as live predictors. Apply chronological splits "
+                "and an embargo that respects each label_end_time before model evaluation."
+            ),
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("M1 feature dataset export failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+
+
+@app.post("/api/research/model/{symbol}")
+async def research_predictive_model(
+    symbol: str,
+    costs: Annotated[dict[str, float], Body()],
+    bars_count: int = Query(default=50000, ge=500, le=100000),
+    horizon_bars: int = Query(default=5, ge=1, le=500),
+    embargo_bars: int = Query(default=5, ge=0, le=1000),
+    min_validation_trades: int = Query(default=10, ge=1, le=1000),
+    min_test_trades: int = Query(default=30, ge=1, le=5000),
+) -> dict[str, Any]:
+    """Train and evaluate a causal logistic baseline on one visible DEMO instrument."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    required_costs = (
+        "spread_bps_round_trip",
+        "commission_bps_round_trip",
+        "slippage_bps_per_side",
+    )
+    missing = [key for key in required_costs if key not in costs]
+    if missing:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Missing explicit transaction-cost assumptions: {', '.join(missing)}",
+        )
+    if embargo_bars < horizon_bars:
+        raise HTTPException(
+            status_code=422,
+            detail="embargo_bars must be at least horizon_bars to prevent label overlap.",
+        )
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: predictive research requires a DEMO account.",
+        )
+    visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    if symbol not in visible_symbols:
+        raise HTTPException(
+            status_code=404,
+            detail="Symbol is not present in the visible Market Watch universe.",
+        )
+    try:
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        quality = audit_ohlc_history(history)
+        records = await asyncio.to_thread(
+            build_causal_feature_dataset,
+            history,
+            horizon_bars=horizon_bars,
+            min_history_bars=50,
+        )
+        report = await asyncio.to_thread(
+            evaluate_predictive_model,
+            records,
+            spread_bps_round_trip=costs["spread_bps_round_trip"],
+            commission_bps_round_trip=costs["commission_bps_round_trip"],
+            slippage_bps_per_side=costs["slippage_bps_per_side"],
+            embargo_bars=embargo_bars,
+            min_validation_trades=min_validation_trades,
+            min_test_trades=min_test_trades,
+        )
+        first_time = int(history[0]["time"]) if history else None
+        last_time = int(history[-1]["time"]) if history else None
+        return {
+            "symbol": symbol,
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY",
+            "generated_at": datetime.now(UTC).isoformat(),
+            "history": {
+                "requested_bars": bars_count,
+                "received_bars": len(history),
+                "feature_rows": len(records),
+                "first_bar_time": first_time,
+                "last_bar_time": last_time,
+                "request_fulfilled": len(history) >= bars_count,
+                "quality": quality,
+            },
+            "parameters": {
+                "horizon_bars": horizon_bars,
+                "embargo_bars": embargo_bars,
+                "minimum_validation_trades": min_validation_trades,
+                "minimum_test_trades": min_test_trades,
+            },
+            "report": report,
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Predictive model research failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.post("/api/research/model-all")
+async def research_predictive_model_all(
+    costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
+    bars_count: int = Query(default=50000, ge=500, le=100000),
+    horizon_bars: int = Query(default=5, ge=1, le=500),
+    embargo_bars: int = Query(default=5, ge=0, le=1000),
+    min_validation_trades: int = Query(default=10, ge=1, le=1000),
+    min_test_trades: int = Query(default=30, ge=1, le=5000),
+) -> dict[str, Any]:
+    """Evaluate the predictive baseline independently across visible DEMO Market Watch."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    if embargo_bars < horizon_bars:
+        raise HTTPException(
+            status_code=422,
+            detail="embargo_bars must be at least horizon_bars to prevent label overlap.",
+        )
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: predictive research requires a DEMO account.",
+        )
+
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    required_costs = (
+        "spread_bps_round_trip",
+        "commission_bps_round_trip",
+        "slippage_bps_per_side",
+    )
+    results: list[dict[str, Any]] = []
+    for symbol in symbols:
+        assumptions = costs_by_symbol.get(symbol)
+        if assumptions is None:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": "No instrument-specific transaction-cost assumptions supplied.",
+            })
+            continue
+        missing = [key for key in required_costs if key not in assumptions]
+        if missing:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": f"Missing cost assumptions: {', '.join(missing)}",
+            })
+            continue
+        try:
+            history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+            quality = audit_ohlc_history(history)
+            records = await asyncio.to_thread(
+                build_causal_feature_dataset,
+                history,
+                horizon_bars=horizon_bars,
+                min_history_bars=50,
+            )
+            report = await asyncio.to_thread(
+                evaluate_predictive_model,
+                records,
+                spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                embargo_bars=embargo_bars,
+                min_validation_trades=min_validation_trades,
+                min_test_trades=min_test_trades,
+            )
+            results.append({
+                "symbol": symbol,
+                "status": "COMPLETED",
+                "history": {
+                    "requested_bars": bars_count,
+                    "received_bars": len(history),
+                    "feature_rows": len(records),
+                    "first_bar_time": int(history[0]["time"]) if history else None,
+                    "last_bar_time": int(history[-1]["time"]) if history else None,
+                    "request_fulfilled": len(history) >= bars_count,
+                    "quality": quality,
+                },
+                "cost_assumptions_bps": assumptions,
+                "report": report,
+            })
+        except Exception as exc:
+            logger.exception("Predictive batch research failed for %s", symbol)
+            results.append({
+                "symbol": symbol,
+                "status": "FAILED",
+                "error": str(exc),
+            })
+
+    completed = [item for item in results if item["status"] == "COMPLETED"]
+    candidates = [
+        item for item in completed
+        if item["report"]["status"] == "RESEARCH_CANDIDATE"
+    ]
+    cross_asset = build_cross_asset_intelligence(
+        results,
+        universe_count=len(symbols),
+        virtual_capital=100.0,
+    )
+    return {
+        "account_mode": "DEMO",
+        "execution_mode": "READ_ONLY",
+        "generated_at": datetime.now(UTC).isoformat(),
+        "universe_count": len(symbols),
+        "completed_count": len(completed),
+        "candidate_count": len(candidates),
+        "cross_asset_intelligence": cross_asset,
+        "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
+        "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "parameters": {
+            "bars_count": bars_count,
+            "horizon_bars": horizon_bars,
+            "embargo_bars": embargo_bars,
+            "minimum_validation_trades": min_validation_trades,
+            "minimum_test_trades": min_test_trades,
+            "model": "STANDARDIZED_LOGISTIC_REGRESSION",
+        },
+        "results": results,
+        "interpretation": (
+            "Each visible Market Watch instrument is fitted and evaluated independently. "
+            "Feature scaling/model fitting use each instrument's training partition; "
+            "threshold selection uses its validation partition; test data remains "
+            "untouched until final evaluation. Per-symbol cost assumptions are mandatory. "
+            "A candidate label is a research gate, not proof of durable edge and never "
+            "authorizes order execution. This endpoint is DEMO-only and READ-ONLY."
+        ),
+    }
+
+
+@app.post("/api/research/model-walk-forward-all")
+async def research_predictive_walk_forward_all(
+    costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
+    bars_count: int = Query(default=50000, ge=500, le=100000),
+    horizon_bars: int = Query(default=5, ge=1, le=500),
+    embargo_bars: int = Query(default=5, ge=0, le=1000),
+    min_validation_trades: int = Query(default=10, ge=1, le=1000),
+    min_test_trades: int = Query(default=10, ge=1, le=1000),
+    model_epochs: int = Query(default=60, ge=10, le=200),
+) -> dict[str, Any]:
+    """Run expanding-window predictive walk-forward tests across visible DEMO symbols."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    if embargo_bars < horizon_bars:
+        raise HTTPException(
+            status_code=422,
+            detail="embargo_bars must be at least horizon_bars to prevent label overlap.",
+        )
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: predictive walk-forward research requires a DEMO account.",
+        )
+
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    required_costs = (
+        "spread_bps_round_trip",
+        "commission_bps_round_trip",
+        "slippage_bps_per_side",
+    )
+    results: list[dict[str, Any]] = []
+    for symbol in symbols:
+        assumptions = costs_by_symbol.get(symbol)
+        if assumptions is None:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": "No instrument-specific transaction-cost assumptions supplied.",
+            })
+            continue
+        missing = [key for key in required_costs if key not in assumptions]
+        if missing:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": f"Missing cost assumptions: {', '.join(missing)}",
+            })
+            continue
+        try:
+            history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+            quality = audit_ohlc_history(history)
+            records = await asyncio.to_thread(
+                build_causal_feature_dataset,
+                history,
+                horizon_bars=horizon_bars,
+                min_history_bars=50,
+            )
+            report = await asyncio.to_thread(
+                evaluate_predictive_walk_forward,
+                records,
+                spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                embargo_bars=embargo_bars,
+                min_validation_trades=min_validation_trades,
+                min_test_trades=min_test_trades,
+                model_epochs=model_epochs,
+            )
+            results.append({
+                "symbol": symbol,
+                "status": "COMPLETED",
+                "history": {
+                    "requested_bars": bars_count,
+                    "received_bars": len(history),
+                    "feature_rows": len(records),
+                    "first_bar_time": int(history[0]["time"]) if history else None,
+                    "last_bar_time": int(history[-1]["time"]) if history else None,
+                    "request_fulfilled": len(history) >= bars_count,
+                    "quality": quality,
+                },
+                "cost_assumptions_bps": assumptions,
+                "report": report,
+            })
+        except Exception as exc:
+            logger.exception("Predictive walk-forward research failed for %s", symbol)
+            results.append({
+                "symbol": symbol,
+                "status": "FAILED",
+                "error": str(exc),
+            })
+
+    completed = [item for item in results if item["status"] == "COMPLETED"]
+    cross_asset_robustness = build_walk_forward_robustness(results)
+    walk_forward_portfolio = build_walk_forward_portfolio_replay(
+        results,
+        universe_count=len(symbols),
+        virtual_capital=100.0,
+    )
+    return {
+        "account_mode": "DEMO",
+        "execution_mode": "READ_ONLY",
+        "generated_at": datetime.now(UTC).isoformat(),
+        "universe_count": len(symbols),
+        "completed_count": len(completed),
+        "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
+        "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "cross_asset_robustness": cross_asset_robustness,
+        "walk_forward_portfolio": walk_forward_portfolio,
+        "parameters": {
+            "bars_count": bars_count,
+            "horizon_bars": horizon_bars,
+            "embargo_bars": embargo_bars,
+            "minimum_validation_trades": min_validation_trades,
+            "minimum_test_trades_per_fold": min_test_trades,
+            "model_epochs": model_epochs,
+            "initial_train_fraction": 0.45,
+            "validation_fraction": 0.10,
+            "test_fraction": 0.10,
+            "step_fraction": 0.10,
+            "model": "STANDARDIZED_LOGISTIC_REGRESSION",
+        },
+        "results": results,
+        "interpretation": (
+            "Each visible DEMO Market Watch instrument is evaluated with an expanding "
+            "training window, a validation-only threshold choice, and successive "
+            "non-overlapping held-out test folds. Scaling and model weights are refit "
+            "inside each fold. Per-symbol costs are mandatory. This endpoint is "
+            "DEMO-only and READ-ONLY; no execution is available or authorized."
+        ),
+    }
+
+
+@app.post("/api/research/backtest-all")
+async def research_backtest_all(
+    costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
+    fast_period: int = Query(default=9, ge=2, le=200),
+    medium_period: int = Query(default=21, ge=2, le=300),
+    slow_period: int = Query(default=50, ge=2, le=500),
+    holding_bars: int = Query(default=5, ge=1, le=500),
+    bars_count: int = Query(default=50000, ge=100, le=100000),
+    test_start_fraction: float = Query(default=0.70, gt=0, lt=1),
+) -> dict[str, Any]:
+    """Run isolated historical backtests for every visible Market Watch symbol.
+
+    Transaction-cost assumptions are mandatory per symbol. A failure or missing
+    cost configuration for one instrument is reported without aborting the batch.
+    """
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: research backtests require a DEMO account.",
+        )
+
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    results: list[dict[str, Any]] = []
+    for symbol in symbols:
+        assumptions = costs_by_symbol.get(symbol)
+        if assumptions is None:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": "No instrument-specific transaction-cost assumptions supplied.",
+            })
+            continue
+        required_costs = (
+            "spread_bps_round_trip",
+            "commission_bps_round_trip",
+            "slippage_bps_per_side",
+        )
+        missing = [key for key in required_costs if key not in assumptions]
+        if missing:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": f"Missing cost assumptions: {', '.join(missing)}",
+            })
+            continue
+        try:
+            history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+            report = await asyncio.to_thread(
+                run_ema_backtest,
+                history,
+                fast_period=fast_period,
+                medium_period=medium_period,
+                slow_period=slow_period,
+                holding_bars=holding_bars,
+                spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                test_start_fraction=test_start_fraction,
+            )
+            results.append({"symbol": symbol, "status": "COMPLETED", **report})
+        except Exception as exc:
+            logger.exception("Multi-asset historical research failed for %s", symbol)
+            results.append({
+                "symbol": symbol,
+                "status": "FAILED",
+                "error": str(exc),
+            })
+
+    completed = [item for item in results if item["status"] == "COMPLETED"]
+    return {
+        "account_mode": "DEMO",
+        "execution_mode": "READ_ONLY",
+        "generated_at": datetime.now(UTC).isoformat(),
+        "universe_count": len(symbols),
+        "completed_count": len(completed),
+        "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
+        "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "parameters": {
+            "fast_period": fast_period,
+            "medium_period": medium_period,
+            "slow_period": slow_period,
+            "holding_bars": holding_bars,
+            "bars_count": bars_count,
+            "test_start_fraction": test_start_fraction,
+        },
+        "results": results,
+        "interpretation": (
+            "Each visible Market Watch instrument is evaluated independently with "
+            "its own explicitly supplied transaction-cost assumptions. Missing cost "
+            "assumptions are skipped; an instrument-level data or backtest failure "
+            "does not stop the remaining universe. Results are simplified OHLC "
+            "research, not broker fill simulation or evidence of future profitability."
+        ),
+    }
+
+
+@app.post("/api/research/validate-all")
+async def research_validate_all(
+    costs_by_symbol: Annotated[dict[str, dict[str, float]], Body()],
+    bars_count: int = Query(default=50000, ge=500, le=100000),
+    holding_bars: int = Query(default=5, ge=1, le=500),
+    test_start_fraction: float = Query(default=0.70, gt=0, lt=1),
+) -> dict[str, Any]:
+    """Run a per-instrument empirical validation suite on the visible DEMO universe."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="M2 safety block: empirical validation requires a DEMO account.",
+        )
+
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    parameter_sets = [
+        {"fast_period": 5, "medium_period": 13, "slow_period": 34},
+        {"fast_period": 8, "medium_period": 21, "slow_period": 55},
+        {"fast_period": 9, "medium_period": 21, "slow_period": 50},
+        {"fast_period": 10, "medium_period": 30, "slow_period": 60},
+        {"fast_period": 12, "medium_period": 26, "slow_period": 55},
+    ]
+    results: list[dict[str, Any]] = []
+    for symbol in symbols:
+        quality: dict[str, Any] | None = None
+        history_window: dict[str, Any] | None = None
+        assumptions = costs_by_symbol.get(symbol)
+        if assumptions is None:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": "No instrument-specific transaction-cost assumptions supplied.",
+            })
+            continue
+        required = (
+            "spread_bps_round_trip",
+            "commission_bps_round_trip",
+            "slippage_bps_per_side",
+        )
+        missing = [key for key in required if key not in assumptions]
+        if missing:
+            results.append({
+                "symbol": symbol,
+                "status": "SKIPPED",
+                "error": f"Missing cost assumptions: {', '.join(missing)}",
+            })
+            continue
+        try:
+            history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+            quality = audit_ohlc_history(history)
+            first_time = int(history[0]["time"]) if history else None
+            last_time = int(history[-1]["time"]) if history else None
+            history_window = {
+                "requested_bars": bars_count,
+                "received_bars": len(history),
+                "first_bar_time": first_time,
+                "last_bar_time": last_time,
+                "span_days": (
+                    round((last_time - first_time) / 86400.0, 2)
+                    if first_time is not None and last_time is not None
+                    else 0.0
+                ),
+                "request_fulfilled": len(history) >= bars_count,
+            }
+            baseline = await asyncio.to_thread(
+                run_ema_backtest,
+                history,
+                fast_period=9,
+                medium_period=21,
+                slow_period=50,
+                holding_bars=holding_bars,
+                spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                test_start_fraction=test_start_fraction,
+            )
+            baseline["directional_metrics"] = summarize_directional_trade_metrics(
+                baseline["trades"]
+            )
+
+            validation: dict[str, Any] = {
+                "parameter_stability": None,
+                "walk_forward_gross": None,
+                "walk_forward_net": None,
+                "warnings": [],
+            }
+            if not history_window["request_fulfilled"]:
+                validation["warnings"].append(
+                    "MT5 returned fewer M1 bars than requested; increase terminal Max bars "
+                    "in chart or load more history."
+                )
+            try:
+                validation["parameter_stability"] = await asyncio.to_thread(
+                    evaluate_ema_parameter_stability,
+                    history,
+                    parameter_sets,
+                    horizon_bars=holding_bars,
+                    spread_bps_round_trip=assumptions["spread_bps_round_trip"],
+                    commission_bps_round_trip=assumptions["commission_bps_round_trip"],
+                    slippage_bps_per_side=assumptions["slippage_bps_per_side"],
+                    min_test_samples=10,
+                )
+            except ValueError as exc:
+                validation["warnings"].append(
+                    f"EMA parameter stability unavailable: {exc}"
+                )
+
+            trades = baseline["trades"]
+            if len(trades) >= 10:
+                gross_records = [
+                    {"time": trade["signal_time"], "forward_return": trade["gross_forward_return"]}
+                    for trade in trades
+                ]
+                net_records = [
+                    {"time": trade["signal_time"], "forward_return": trade["net_forward_return"]}
+                    for trade in trades
+                ]
+                try:
+                    validation["walk_forward_gross"] = evaluate_walk_forward(
+                        gross_records, embargo_bars=0
+                    )
+                    validation["walk_forward_net"] = evaluate_walk_forward(
+                        net_records, embargo_bars=0
+                    )
+                except ValueError as exc:
+                    validation["warnings"].append(
+                        f"Walk-forward evaluation unavailable: {exc}"
+                    )
+            else:
+                validation["warnings"].append(
+                    "Walk-forward evaluation requires at least 10 baseline trades."
+                )
+
+            results.append({
+                "symbol": symbol,
+                "status": "COMPLETED",
+                "history_quality": quality,
+                "history_window": history_window,
+                "baseline": baseline,
+                "validation": validation,
+            })
+        except Exception as exc:
+            logger.exception("Empirical validation failed for %s", symbol)
+            results.append({
+                "symbol": symbol,
+                "status": "FAILED",
+                "error": str(exc),
+                "history_quality": quality,
+                "history_window": history_window,
+            })
+
+    completed = [item for item in results if item["status"] == "COMPLETED"]
+    return {
+        "account_mode": "DEMO",
+        "execution_mode": "READ_ONLY",
+        "generated_at": datetime.now(UTC).isoformat(),
+        "universe_count": len(symbols),
+        "completed_count": len(completed),
+        "skipped_count": sum(item["status"] == "SKIPPED" for item in results),
+        "failed_count": sum(item["status"] == "FAILED" for item in results),
+        "parameters": {
+            "bars_count": bars_count,
+            "holding_bars": holding_bars,
+            "baseline_ema": {"fast_period": 9, "medium_period": 21, "slow_period": 50},
+            "stability_parameter_sets": parameter_sets,
+            "test_start_fraction": test_start_fraction,
+        },
+        "results": results,
+        "interpretation": (
+            "Every visible Market Watch symbol is processed independently. The baseline "
+            "uses next-bar-open, fixed-horizon, non-overlapping trades; BUY and SELL "
+            "metrics are separated and both gross and estimated net outcomes are shown. "
+            "EMA stability uses a shared chronological test window; walk-forward folds "
+            "are reported only when the baseline trade sample is sufficient. Data gaps "
+            "are observations, not automatically classified as missing candles. Cost "
+            "assumptions are estimates, not verified broker fills. This research does "
+            "not establish future profitability and cannot place or manage orders."
+        ),
+    }

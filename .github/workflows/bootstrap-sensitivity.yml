@@ -1,0 +1,61 @@
+name: KVR Predeclared Block and HAC Sensitivity
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "scripts/run_bootstrap_calibration.py"
+      - "src/kvr_rapid_fire/bootstrap_calibration.py"
+      - ".github/workflows/bootstrap-sensitivity.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kvr-bootstrap-sensitivity-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sensitivity:
+    name: Autocorrelated null sensitivity grid
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Install package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e .
+
+      - name: Run predeclared sensitivity grid
+        run: |
+          set -euo pipefail
+          python scripts/run_bootstrap_calibration.py \
+            --simulations 250 \
+            --bootstrap-replicates 399 \
+            --sample-sizes 50,100 \
+            --autocorrelations 0.5 \
+            --distributions GAUSSIAN,STUDENT_T5 \
+            --block-lengths 2,4,8 \
+            --hac-lags 0,2,4,8 \
+            --seed 424244 \
+            --output artifacts/bootstrap-sensitivity
+
+      - name: Upload sensitivity reports
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: kvr-block-hac-sensitivity-${{ github.run_id }}
+          path: artifacts/bootstrap-sensitivity/*
+          if-no-files-found: error
+          retention-days: 30
