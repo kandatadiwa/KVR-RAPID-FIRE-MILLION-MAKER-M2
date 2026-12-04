@@ -38,6 +38,8 @@ def test_latest_three_bars_are_not_used_as_unconfirmed_pivots():
     last_confirmable = len(bars) - 4
     assert before["last_swing_high"]["index"] <= last_confirmable
     assert before["last_swing_low"]["index"] <= last_confirmable
+    assert before["equal_high_liquidity"] is True
+    assert before["equal_low_liquidity"] is True
 
 
 def test_closed_candle_break_above_confirmed_swing_is_detected_as_bos():
