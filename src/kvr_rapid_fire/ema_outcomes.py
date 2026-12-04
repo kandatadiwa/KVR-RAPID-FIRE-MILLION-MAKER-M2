@@ -116,10 +116,17 @@ def evaluate_ema_reaction_outcomes(
             if not isinstance(item, dict):
                 continue
             state = str(item.get("reaction_state") or "NONE").upper()
+            phase = str(item.get("reaction_phase") or "IDLE").upper()
+            event = str(item.get("event") or "CLEAR").upper()
             direction = str(item.get("reaction_direction") or "NONE").upper()
             ema_name = str(item.get("ema") or "").upper()
             if state not in _CONFIRMED_REACTIONS or direction not in {"UP", "DOWN"}:
-                diagnostics["skipped_unconfirmed_reaction_count"] += 1
+                if (
+                    state == "PENDING"
+                    or phase in {"WATCHING", "PENETRATED"}
+                    or event in {"APPROACH", "TOUCH", "CROSS_UP", "CROSS_DOWN"}
+                ):
+                    diagnostics["skipped_unconfirmed_reaction_count"] += 1
                 continue
             if ema_name not in {"EMA9", "EMA21", "EMA50"}:
                 diagnostics["invalid_snapshot_count"] += 1
