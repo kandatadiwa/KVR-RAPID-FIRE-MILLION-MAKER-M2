@@ -12,7 +12,7 @@ type Status = {
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
-  last_error: string | null; scan_interval_seconds: number;
+  last_error: string | null; scan_interval_seconds: number; ema_journal_errors?: {symbol:string;error:string}[];
   basket_management?: { basket_floating_pnl?: number; owned_positions?: number; entries_blocked?: boolean; basket_harvest?: { complete: boolean; reason?: string; remaining_tickets?: number[] } } | null;
   basket_monitor_error?: string | null;
 };
@@ -896,6 +896,7 @@ export default function App() {
         <div className="actions">
           <button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/archive.csv", "KVR_RAPID_FIRE_broker_deals.csv")} disabled={!journalProgress}>DOWNLOAD BROKER DEALS</button>
           <button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/campaigns.csv", "KVR_RAPID_FIRE_campaign_reconciliation.csv")} disabled={!journalProgress}>DOWNLOAD CAMPAIGNS</button>
+          <button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/ema-interactions.csv", "KVR_RAPID_FIRE_ema_interactions.csv")} disabled={!connected}>DOWNLOAD EMA INTERACTIONS</button>
         </div>
       </div>
       {journalProgress ? <>
