@@ -138,3 +138,25 @@ def test_campaign_link_marks_multiple_campaigns_for_review():
 
     assert result[0]["campaign_link_status"] == "MULTIPLE_CAMPAIGNS_REVIEW"
     assert result[0]["campaign_id"] is None
+
+
+def test_campaign_link_reports_partial_when_any_broker_order_is_unmatched():
+    from kvr_rapid_fire.broker_journal import attach_campaign_metadata
+
+    positions = [{"position_id": 9003, "status": "CLOSED"}]
+    deals = [
+        {"order": 201, "position_id": 9003},
+        {"order": 202, "position_id": 9003},
+    ]
+    events = [{
+        "event": "ORDER_SUBMITTED",
+        "ticket": 201,
+        "campaign_id": "CAMPAIGN-C",
+        "signal_bar_time": 300,
+    }]
+
+    result = attach_campaign_metadata(positions, deals, events)
+
+    assert result[0]["campaign_link_status"] == "PARTIAL_MATCH"
+    assert result[0]["campaign_id"] is None
+    assert result[0]["signal_bar_time"] is None
