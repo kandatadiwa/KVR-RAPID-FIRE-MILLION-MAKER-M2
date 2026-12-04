@@ -148,6 +148,7 @@ class MarketScanner:
                     time_msc / 1000.0, tz=UTC,
                 ).isoformat(),
                 "tick_time_msc": time_msc,
+                "m1_bar_time": assessment.signal_bar_time,
                 "interactions": current,
                 "source": source,
             })
