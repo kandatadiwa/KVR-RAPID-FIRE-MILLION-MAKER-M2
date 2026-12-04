@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import time
-from math import isfinite
 from dataclasses import replace
 from datetime import UTC, datetime
+from math import isfinite
 from typing import Any
 
 from kvr_rapid_fire.ema_journal import EMAInteractionJournal
