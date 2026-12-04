@@ -968,7 +968,7 @@ def test_scenario_outcome_replay_endpoint_is_demo_only_and_uses_future_closed_ba
         "LATEST_OBSERVATION_PER_SYMBOL_AND_M1_SOURCE_BAR"
     )
     assert body["diagnostics"]["evaluated_hypothesis_count"] == 3
-    assert len(body["metrics"]) == 1
+    assert len(body["metrics"]) == 3
     assert body["metrics"][0]["mean_net_directional_return_bps"] == 190.0
     assert body["metrics"][0]["round_trip_cost_assumption_bps"] == 10.0
 
