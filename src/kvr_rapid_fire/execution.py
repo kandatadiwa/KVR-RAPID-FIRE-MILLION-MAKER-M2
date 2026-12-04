@@ -467,6 +467,14 @@ class DemoExecutionEngine:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
+                existing_owned_directions = {
+                    str(position.get("type"))
+                    for position in owned
+                    if str(position.get("symbol")) == symbol
+                }
+                opposite_direction = "SELL" if direction == "BUY" else "BUY"
+                if opposite_direction in existing_owned_directions:
+                    raise ValueError("OPPOSITE_KVR_POSITION_ALREADY_OPEN_FOR_SYMBOL")
                 stop = float(candidate["stop_loss"])
                 trigger = float(candidate.get("trigger_price") or 0.0)
                 live_tick = self.adapter.tick(symbol)
