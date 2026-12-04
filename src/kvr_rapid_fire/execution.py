@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import time
 from datetime import UTC, datetime
+from contextlib import nullcontext
 from pathlib import Path
-from threading import Lock
+from threading import Lock, RLock
 from typing import Any
 
 
@@ -33,6 +34,7 @@ class DemoExecutionEngine:
         if basket_profit_target_usd <= 0:
             raise ValueError("Basket profit target must be positive.")
         self.adapter = adapter
+        self._execution_lock = RLock()
         self.risk_per_trade = risk_per_trade
         self.positions_per_setup = positions_per_setup
         self.max_total_open_risk = max_total_open_risk
@@ -110,6 +112,11 @@ class DemoExecutionEngine:
                    for p in self._owned_positions(positions))
 
     def _close_demo_position(self, position: dict[str, Any]) -> dict[str, Any]:
+        """Serialize direct MT5 close calls against scanner and adapter I/O."""
+        with getattr(self.adapter, "_io_lock", nullcontext()):
+            return self._close_demo_position_locked(position)
+
+    def _close_demo_position_locked(self, position: dict[str, Any]) -> dict[str, Any]:
         """Submit a ticket-specific close request. Caller must reconcile afterwards."""
         self.adapter._require_connection()
         if self.adapter.account_snapshot().get("trade_mode") != "DEMO":
@@ -311,7 +318,40 @@ class DemoExecutionEngine:
             })
         return changes
 
+    def manage_positions(self, candidates: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        """Independently monitor KVR basket P/L and protective trailing stops; never enter."""
+        candidates = candidates or []
+        with self._execution_lock:
+            account = self.adapter.account_snapshot()
+            if account.get("trade_mode") != "DEMO":
+                raise RuntimeError("Position management blocked: account is not DEMO.")
+            positions = self.adapter.positions()
+            owned = self._owned_positions(positions)
+            if self.basket_harvest_enabled and self._harvest_pending:
+                harvest = self._harvest_basket(positions, candidates, "MONITOR_RETRY_PENDING_HARVEST")
+                return {"mode": "DEMO_MANAGEMENT_ONLY", "basket_harvest": harvest,
+                        "basket_floating_pnl": round(self._basket_float(positions), 2),
+                        "entries_blocked": not harvest["complete"], "trailing_changes": []}
+            floating = self._basket_float(positions)
+            if self.basket_harvest_enabled and owned and floating >= self.basket_profit_target_usd:
+                harvest = self._harvest_basket(
+                    positions, candidates, "INDEPENDENT_GLOBAL_FLOAT_TARGET_REACHED"
+                )
+                return {"mode": "DEMO_MANAGEMENT_ONLY", "basket_harvest": harvest,
+                        "basket_floating_pnl": round(floating, 2),
+                        "entries_blocked": not harvest["complete"], "trailing_changes": []}
+            trailing_changes = self._manage_trailing_stops(positions, candidates)
+            return {"mode": "DEMO_MANAGEMENT_ONLY", "basket_floating_pnl": round(floating, 2),
+                    "owned_positions": len(owned), "entries_blocked": False,
+                    "trailing_changes": trailing_changes}
+
     def process(
+        self, candidates: list[dict[str, Any]], *, allow_entries: bool = True
+    ) -> dict[str, Any]:
+        with self._execution_lock:
+            return self._process_locked(candidates, allow_entries=allow_entries)
+
+    def _process_locked(
         self, candidates: list[dict[str, Any]], *, allow_entries: bool = True
     ) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
