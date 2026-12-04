@@ -31,6 +31,7 @@ class MarketAssessment:
     trigger_price: float = 0.0
     ema_interactions: list[dict[str, Any]] | None = None
     multi_timeframe_context: dict[str, Any] | None = None
+    scenario_analysis: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
