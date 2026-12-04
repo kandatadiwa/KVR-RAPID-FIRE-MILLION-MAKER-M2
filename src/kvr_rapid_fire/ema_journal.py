@@ -17,7 +17,7 @@ class EMAInteractionJournal:
     def append(
         self, *, symbol: str, observed_at: str, tick_time_msc: int,
         atr_value: float, interactions: list[dict[str, Any]],
-        source: str = "MT5_ONE_SECOND_QUOTE_SAMPLE",
+        source: str = "MT5_ONE_SECOND_QUOTE_SAMPLE", m1_bar_time: int = 0,
     ) -> int:
         return self.append_many(
             symbol=symbol,
@@ -25,6 +25,7 @@ class EMAInteractionJournal:
             observations=[{
                 "observed_at": observed_at,
                 "tick_time_msc": tick_time_msc,
+                "m1_bar_time": m1_bar_time,
                 "interactions": interactions,
                 "source": source,
             }],
@@ -55,6 +56,7 @@ class EMAInteractionJournal:
                 records.append({
                     "observed_at": observed_at,
                     "tick_time_msc": tick_time_msc,
+                    "m1_bar_time": int(observation.get("m1_bar_time") or 0),
                     "symbol": symbol,
                     "ema": item.get("ema"),
                     "event": event,
