@@ -416,3 +416,10 @@ This replay is not a broker fill simulation or a profitability/edge claim. Its r
 ### Non-overlapping replay samples
 
 The outcome replay processes scenario snapshots chronologically and, separately for each symbol and horizon, only accepts disjoint forward M1 windows. The competing bullish/bearish scenario alternatives recorded at one observation share the same future window. A later observation is skipped for that horizon when its future window overlaps an already accepted sample. The replay reports `overlapping_snapshot_horizon_skip_count`; positive follow-through rates therefore use non-overlapping windows per symbol/horizon rather than counting every adjacent M1 observation as an independent sample. Samples across different horizons remain separate, and different scenario alternatives at one timestamp remain paired comparisons, not independent trades.
+
+
+### Row-level scenario outcome ledger
+
+The scenario outcome replay also returns the accepted observation-level rows, not only summary metrics. Each row preserves the observed-at timestamp, M1/M5/M15 source-bar timestamps, scenario name and candidate/watch class, support/opposition points, confirmation/invalidation text, quote-midpoint reference, accepted future-window start/end, exit close, gross and net directional returns, explicit round-trip cost assumption, MFE/MAE and an after-cost outcome label. The dashboard can download these rows as a CSV for chronological model research and later probability-calibration work.
+
+Rows are produced only for accepted non-overlapping windows. Bullish and bearish alternatives from one timestamp share the same future window and therefore form paired scenario comparisons; they are not independent trades. Outcome labels refer to directional follow-through from a quote midpoint, not verified MT5 position P/L or actual fills. The data remains NOT_CALIBRATED until a separate chronological train/calibration/held-out-test evaluation demonstrates calibration and out-of-sample reliability.
