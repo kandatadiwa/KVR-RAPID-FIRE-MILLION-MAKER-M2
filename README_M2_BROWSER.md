@@ -395,3 +395,10 @@ For every symbol with valid M15/M5/M1 context, the scanner compares five competi
 The ranking uses explicit, hand-authored ordinal evidence points. These points are not probabilities, calibrated confidence, expected returns, or a prediction guarantee. The engine labels itself NOT_CALIBRATED and returns NO_CLEAR_EDGE unless a candidate has a material evidence lead. The dashboard displays the favoured hypothesis and leading alternatives for research.
 
 This layer is strictly observational: it does not modify `setup`, `direction`, stop/target, lot sizing, execution permissions or basket management. Before any hypothesis can influence entries, its timestamped forecasts and invalidations must be replayed against historical data, labelled against fixed horizons, evaluated out of sample, calibrated and assessed after actual spread, commission, slippage and financing costs. Until then, it must not be treated as a trade signal.
+
+
+### Scenario hypothesis evidence archive
+
+The scanner writes deduplicated, append-only scenario snapshots to `data/scenario_hypotheses.jsonl`. A new record is captured when a new completed M1/M5/M15 source bar arrives or the scenario/EMA-reaction evidence changes. Each record preserves the source bar timestamps, MTF context, five competing hypotheses, supporting/opposing evidence, next confirmation, invalidation and quote-sampled EMA reactions. The dashboard button downloads a flattened CSV from `GET /api/journal/scenarios.csv`.
+
+This archive is the observation log needed for subsequent forecast-outcome labelling and calibration. It does not itself calculate forecast accuracy. A later replay process must compare each hypothesis with future broker/history prices over explicit horizons and include spreads, commissions, slippage and swaps before any performance claim. Scenario evidence points remain uncalibrated and cannot authorize order entry.
