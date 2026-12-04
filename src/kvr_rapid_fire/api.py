@@ -172,7 +172,9 @@ async def lifespan(_: FastAPI):
             trailing_atr_multiple=settings.trailing_atr_multiple,
             basket_profit_target_usd=settings.basket_profit_target_usd,
         )
-        update_state(execution_active=False)
+        # Auto-arm only after the broker connection is positively identified as DEMO.
+        auto_armed = settings.trading_enabled and settings.execution_armed
+        update_state(execution_active=auto_armed)
         update_state(
             connection="CONNECTED",
             account_mode="DEMO",
