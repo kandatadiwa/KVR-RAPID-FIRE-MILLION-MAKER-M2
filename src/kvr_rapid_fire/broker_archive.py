@@ -113,6 +113,6 @@ def account_scoped_archive_path(
     server = str(account.get("server") or "")
     if not login or not server:
         raise ValueError("Broker login and server are required to scope the deal archive.")
-    fingerprint = hashlib.sha256(f"{server}:{login}".encode("utf-8")).hexdigest()[:12]
+    fingerprint = hashlib.sha256(f"{server}:{login}".encode()).hexdigest()[:12]
     journal = Path(execution_journal_path)
     return journal.with_name(f"broker_deals_{fingerprint}.jsonl")
