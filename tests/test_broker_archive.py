@@ -1,0 +1,44 @@
+from kvr_rapid_fire.broker_archive import BrokerDealArchive
+
+
+def broker_deal(ticket, *, magic=26112901, profit=0.0):
+    return {
+        "ticket": ticket,
+        "position_id": 7000 + ticket,
+        "magic": magic,
+        "symbol": "XAUUSD",
+        "entry_name": "IN",
+        "profit": profit,
+    }
+
+
+def test_archive_persists_only_new_kvr_deal_tickets_and_survives_reload(tmp_path):
+    path = tmp_path / "broker_deals.jsonl"
+    archive = BrokerDealArchive(path, magic=26112901)
+
+    assert archive.append([
+        broker_deal(1),
+        broker_deal(2, profit=4.5),
+        broker_deal(3, magic=999),
+        broker_deal(0),
+    ]) == 2
+    assert archive.append([broker_deal(1), broker_deal(2), broker_deal(4)]) == 1
+
+    reloaded = BrokerDealArchive(path, magic=26112901)
+    assert reloaded.archived_ticket_count == 3
+    assert [deal["ticket"] for deal in reloaded.read_deals()] == [1, 2, 4]
+
+
+def test_archive_ignores_malformed_lines_and_non_kvr_records(tmp_path):
+    path = tmp_path / "broker_deals.jsonl"
+    archive = BrokerDealArchive(path, magic=26112901)
+    path.write_text(
+        '{"event":"BROKER_DEAL_CAPTURED","deal":{"ticket":9,"magic":26112901}}\\n'
+        'not-json\\n',
+        encoding="utf-8",
+    )
+
+    reloaded = BrokerDealArchive(path, magic=26112901)
+    assert reloaded.archived_ticket_count == 1
+    assert [deal["ticket"] for deal in reloaded.read_deals()] == [9]
+    assert reloaded.append([broker_deal(9), broker_deal(10, magic=123)]) == 0
