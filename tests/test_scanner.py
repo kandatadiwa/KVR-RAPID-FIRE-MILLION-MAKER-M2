@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 import pytest
 
+from kvr_rapid_fire.ema_journal import EMAInteractionJournal
 from kvr_rapid_fire.intelligence import atr, ema
 from kvr_rapid_fire.scanner import MarketScanner
 
@@ -234,8 +235,6 @@ def _tick_row(time_msc, bid, ask):
 def test_scanner_processes_ordered_tick_history_and_deduplicates_overlap():
     adapter = FakeAdapter()
     scanner = MarketScanner(adapter)
-    scanner.ema_journal = EMAInteractionJournal(tmp_path / "tick-boundary-ema.jsonl")
-
     baseline = scanner.scan()
     base_time = adapter.tick_snapshot["time_msc"]
     assert baseline["ranked"][0]["ema_tick_feed"]["status"] == "BASELINED_LATEST_QUOTE"
@@ -385,8 +384,6 @@ def test_m1_indicator_context_rejects_ticks_before_history_or_after_a_gap():
 
 
 def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time(tmp_path):
-    from kvr_rapid_fire.ema_journal import EMAInteractionJournal
-
     adapter = FakeAdapter()
     last_open = adapter.bars[-1]["time"]
     tick_before_close = (last_open + 59) * 1000 + 900
@@ -398,6 +395,9 @@ def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time(tmp_path)
         tick_before_close, before_close_ema9 - 0.005, before_close_ema9 + 0.005,
     )
     scanner = MarketScanner(adapter)
+    scanner.ema_journal = EMAInteractionJournal(
+        tmp_path / "tick-boundary-ema.jsonl"
+    )
 
     baseline = scanner.scan()
     baseline_context = MarketScanner._m1_context_for_tick(
