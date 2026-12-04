@@ -589,7 +589,7 @@ def download_scenario_hypothesis_journal() -> StreamingResponse:
     output = io.StringIO()
     columns = [
         "observed_at", "symbol", "m1_bar_time", "m5_bar_time", "m15_bar_time",
-        "m1_close", "mtf_alignment", "directional_bias", "m15_ema_bias",
+        "m1_close", "quote_mid", "mtf_alignment", "directional_bias", "m15_ema_bias",
         "m5_structure_bias", "m1_ema_bias", "m5_structure_event",
         "m5_liquidity_sweep", "favored_scenario", "calibration_status",
         "ranking_method", "scenario", "direction", "status", "support_points",
@@ -610,6 +610,7 @@ def download_scenario_hypothesis_journal() -> StreamingResponse:
                 "m5_bar_time": record.get("m5_bar_time"),
                 "m15_bar_time": record.get("m15_bar_time"),
                 "m1_close": record.get("m1_close"),
+                "quote_mid": record.get("quote_mid"),
                 "mtf_alignment": context.get("alignment"),
                 "directional_bias": context.get("directional_bias"),
                 "m15_ema_bias": context.get("m15_ema_bias"),
