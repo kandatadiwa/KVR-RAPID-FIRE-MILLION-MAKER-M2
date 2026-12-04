@@ -388,6 +388,7 @@ class MarketScanner:
                             m5_bars and m15_bars
                             and scenario_analysis.get("status") == "OBSERVATION_ONLY"
                             and assessment.signal_bar_time > 0
+                            and quote_observation is not None
                             and self._scenario_context_closed_at_quote(
                                 quote_observation, history, m5_bars, m15_bars,
                             )
