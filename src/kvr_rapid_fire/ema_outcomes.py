@@ -117,7 +117,9 @@ def evaluate_ema_reaction_outcomes(
     for snapshot in snapshots:
         symbol = str(snapshot.get("symbol") or "")
         try:
-            source_time = int(snapshot.get("m1_bar_time") or 0)
+            source_time = int(
+                snapshot.get("m1_bar_time") or snapshot.get("m1_source_bar_time") or 0
+            )
             observed_time = _observed_timestamp(snapshot.get("observed_at"))
         except (TypeError, ValueError, OverflowError):
             diagnostics["invalid_snapshot_count"] += 1
@@ -127,6 +129,10 @@ def evaluate_ema_reaction_outcomes(
             continue
         interactions = snapshot.get("ema_interactions")
         if not isinstance(interactions, list):
+            # EMAInteractionJournal stores one row per EMA/tick event, whereas
+            # ScenarioHypothesisJournal stores one snapshot with an interaction list.
+            interactions = [snapshot] if snapshot.get("ema") else []
+        if not interactions:
             continue
         for item in interactions:
             if not isinstance(item, dict):
@@ -189,6 +195,8 @@ def evaluate_ema_reaction_outcomes(
             diagnostics["missing_history_count"] += 1
             continue
         quote = snapshot.get("quote_mid")
+        if quote is None:
+            quote = snapshot.get("price_mid")
         if (
             not isinstance(quote, (int, float)) or isinstance(quote, bool)
             or not isfinite(float(quote)) or float(quote) <= 0
