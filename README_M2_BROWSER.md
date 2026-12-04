@@ -368,3 +368,12 @@ history, download both CSV exports, and reconcile the first completed positions
 against MT5 History. Do not claim the 500-position collection has started or
 that any trades exist until broker records confirm them.
 
+
+
+## Live EMA interaction and reaction telemetry
+
+The scanner preserves EMA 9, EMA 21 and EMA 50 as completed-M1-candle reference levels. At each one-second scan cycle it samples the latest MT5 bid/ask quote and labels each EMA interaction as APPROACH, TOUCH, CROSS_UP, CROSS_DOWN, or CLEAR. Touch distance is scaled to the instrument's ATR and broker tick size.
+
+After a touch/cross, the monitor tracks a reaction episode and requires consecutive observations before labelling REJECTION_CONFIRMED, PENETRATION_CONFIRMED, or RECLAIM_CONFIRMED. It also counts distinct returns to the touch band. A single quote cannot confirm a reaction. The dashboard exposes these states for research and review.
+
+These are quote-sampled observations, not a true every-tick feed; updates occur on the configured scanner cycle (one second by default). EMA levels are refreshed from completed M1 bars, so this telemetry does not claim intrabar EMA recalculation. Broker tick volume in this adapter is not aggressor-side volume or market depth: absorption is explicitly marked unavailable and is not inferred. EMA interaction telemetry does not authorize or trigger orders; the current entry rules remain unchanged pending separate replay, out-of-sample validation and explicit approval.
