@@ -67,6 +67,7 @@ adapter: MT5Adapter | None = None
 scanner: MarketScanner | None = None
 execution_engine: DemoExecutionEngine | None = None
 poll_task: asyncio.Task[None] | None = None
+manager_task: asyncio.Task[None] | None = None
 
 
 def snapshot() -> dict[str, Any]:
@@ -127,9 +128,24 @@ async def scan_loop() -> None:
         await asyncio.sleep(settings.scan_interval_seconds)
 
 
+async def basket_monitor_loop() -> None:
+    """Independent one-second DEMO basket/protection monitor; it never opens trades."""
+    while True:
+        try:
+            engine = execution_engine
+            if engine is not None and adapter is not None:
+                candidates = snapshot().get("ranked", [])
+                report = await asyncio.to_thread(engine.manage_positions, candidates)
+                update_state(basket_management=report, basket_monitor_error=None)
+        except Exception as exc:
+            logger.exception("Independent basket monitor cycle failed")
+            update_state(basket_monitor_error=str(exc))
+        await asyncio.sleep(1)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global adapter, scanner, execution_engine, poll_task
+    global adapter, scanner, execution_engine, poll_task, manager_task
     try:
         assert_read_only_demo(settings)
         adapter = MT5Adapter(terminal_path=settings.mt5_path or None)
@@ -166,16 +182,18 @@ async def lifespan(_: FastAPI):
             last_error=None,
         )
         poll_task = asyncio.create_task(scan_loop())
+        manager_task = asyncio.create_task(basket_monitor_loop())
     except Exception as exc:
         logger.exception("M2 startup connection failed")
         update_state(connection="ERROR", last_error=str(exc))
     try:
         yield
     finally:
-        if poll_task:
-            poll_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await poll_task
+        for task in (poll_task, manager_task):
+            if task:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
         if adapter:
             await asyncio.to_thread(adapter.shutdown)
 
