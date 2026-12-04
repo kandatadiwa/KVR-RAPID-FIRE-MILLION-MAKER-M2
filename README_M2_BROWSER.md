@@ -52,9 +52,15 @@ The dashboard sends the supplied cost assumptions to `POST /api/research/backtes
 - API status: `http://127.0.0.1:8765/api/status`
 - API safety contract: `http://127.0.0.1:8765/api/safety`
 
-## Stop
+## Stop safely
 
-Close both command windows opened by `KVR_START.bat`. This stops the API polling loop and the Vite dashboard. No broker orders are active or managed by this application.
+Closing both command windows opened by `KVR_START.bat` stops the API polling loop,
+the basket manager, and the Vite dashboard. **It does not close broker positions.**
+Any open MT5 positions remain open at Deriv and will no longer receive KVR's
+automated management after the service stops. Before stopping, inspect the MT5
+terminal, confirm every KVR-owned position has an acceptable broker-side stop,
+and manually manage or close positions if required. Never assume stopping the
+dashboard closes trades.
 
 ## Important
 
@@ -316,6 +322,49 @@ After at least 500 closed positions and a reconciliation audit, export the journ
 
 Do not change strategy parameters during the first baseline batch. Preserve the exact code commit, .env settings with secrets redacted, terminal/broker identity, symbol universe, and journal hash. After the baseline review, propose one isolated change at a time, retain the original baseline, and evaluate the changed version on a fresh subsequent batch. No live-account execution is authorized by this research protocol.
 
-### Current implementation limitation
+## Current implementation status
 
-The current MT5 adapter can submit guarded DEMO market orders and inspect open positions, but the repository does not yet provide a durable, downloadable, reconciled 500-position journal. The existing execution report is in-memory and represents submission attempts, not completed trades. Therefore, do not treat a submitted order as a completed trade or claim that the 500-trade study is underway until persistent broker-deal capture, export, and reconciliation are implemented and verified. This journal implementation is the next engineering task before unattended collection.
+The durable DEMO broker journal is now implemented in M2:
+
+- On startup, KVR backfills up to 365 days of MT5 deal history into an append-only
+  JSONL archive. The archive filename uses a non-identifying hash of the DEMO
+  login/server identity so different DEMO accounts cannot share a journal.
+- The archive polls a rolling seven-day history window every 15 seconds, retries
+  a full backfill after sync failures, deduplicates broker deal tickets, and
+  retains only deals carrying the KVR magic number.
+- The MT5 adapter binds the running session to the startup DEMO login/server.
+  Switching to another DEMO account fails closed. The API latches execution into
+  READ_ONLY, clears stale basket status, and the dashboard reports the account
+  identity fault until the service is restarted.
+- `GET /api/journal/archive.csv` exports raw broker deal records.
+- `GET /api/journal/campaigns.csv` exports broker positions linked to
+  `ORDER_SUBMITTED` records by MT5 order ticket, including signal time, original
+  reference price, stop/target, trigger, ATR, score, regime, spread and requested
+  volume. Unmatched, partial, multiple-campaign and conflicting-context records
+  are explicitly classified.
+- `GET /api/journal/progress` reports unique broker position counts toward the
+  500 closed-position target, campaign-link and signal-context quality, and
+  descriptive closed-position performance by symbol, direction and signal
+  regime. The dashboard refreshes this evidence panel every 15 seconds.
+
+The 500-trade target counts unique, fully closed MT5 position identifiers.
+Individual deal rows and partial exits do not count as separate trades. Positions
+requiring reconciliation review are excluded from the completed count. Campaign
+linkage is reported separately so broker-confirmed closed positions are not
+silently discarded when local event metadata is incomplete.
+
+The descriptive win rate, profit factor and expectancy-related metrics are
+observational summaries only. They do not establish a durable edge, authorize
+strategy changes, or justify live execution. Keep the baseline strategy and
+risk settings unchanged during the first 500-position DEMO collection.
+
+### Remaining operational validation
+
+The repository and CI checks do not prove that a Windows desktop terminal is
+connected or that Deriv DEMO has executed trades. The archive must be verified
+on the user's Windows MT5 terminal. Confirm the archive file appears under the
+configured data directory, check that its deal count increases from real broker
+history, download both CSV exports, and reconcile the first completed positions
+against MT5 History. Do not claim the 500-position collection has started or
+that any trades exist until broker records confirm them.
+
