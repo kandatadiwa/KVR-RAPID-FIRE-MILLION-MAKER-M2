@@ -1,13 +1,30 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
+from functools import wraps
+from threading import RLock
 from typing import Any
 
 
+def _serialize_mt5_calls(cls):
+    """Serialize adapter operations over the single MT5 terminal connection."""
+    for name, method in tuple(vars(cls).items()):
+        if name == "__init__" or not callable(method):
+            continue
+        @wraps(method)
+        def synchronized(self, *args, __method=method, **kwargs):
+            with self._io_lock:
+                return __method(self, *args, **kwargs)
+        setattr(cls, name, synchronized)
+    return cls
+
+
+@_serialize_mt5_calls
 class MT5Adapter:
     """DEMO-gated MT5 adapter for execution and protective-stop updates."""
 
     def __init__(self, terminal_path: str | None = None) -> None:
+        self._io_lock = RLock()
         self.terminal_path = terminal_path
         self._mt5: Any = None
         self._connected = False
