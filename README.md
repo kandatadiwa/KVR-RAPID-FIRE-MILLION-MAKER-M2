@@ -570,8 +570,8 @@ broker deals by MT5 position identifier. It reports OPEN, PARTIALLY_CLOSED, CLOS
 REVIEW_REQUIRED status, weighted entry/exit prices, volumes, deal tickets, realized
 profit, commission, swap, fees, and realized net P/L. Reversals and unclassified deal
 entries are flagged for review rather than silently misreported. This export depends on
-deal history remains available from the connected broker terminal; the append-only
-archive documented below preserves newly observed broker deals locally. The +5.00 trigger is based on broker
+broker history remaining available from the connected terminal; the append-only archive
+documented below preserves newly observed broker deals locally. The +5.00 trigger is based on broker
 position profit plus swap; separately booked commission, fees and close slippage can
 change realized net P/L. Do not enable unattended DEMO execution until all automated
 checks and supervised broker close/reconciliation tests pass. Never arm this system on
