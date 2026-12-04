@@ -285,6 +285,7 @@ def evaluate_ema_reaction_outcomes(
             "observation_count": len(rows),
             "positive_net_follow_through_count": sum(value > 0 for value in net_values),
             "negative_net_follow_through_count": sum(value < 0 for value in net_values),
+            "flat_after_costs_count": sum(value == 0 for value in net_values),
             "positive_net_follow_through_rate": (
                 sum(value > 0 for value in net_values) / len(net_values)
             ),
