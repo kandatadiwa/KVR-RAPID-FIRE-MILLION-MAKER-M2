@@ -470,3 +470,19 @@ def test_scanner_skips_scenario_journal_when_source_m1_bar_has_not_closed(tmp_pa
 
     assert report["scenario_journal_errors"] == []
     assert scanner.scenario_journal.read_records() == []
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda bars: bars[-1].update({"high": bars[-1]["low"] - 1.0}),
+        lambda bars: bars.__setitem__(-1, {**bars[-1], "time": bars[-2]["time"]}),
+        lambda bars: bars[-1].pop("close"),
+    ],
+)
+def test_m1_indicator_context_rejects_invalid_ohlc_history(mutate):
+    history = make_bars(count=100, last_time=1_800_000_000)
+    mutate(history)
+    close_times, contexts = MarketScanner._build_m1_indicator_contexts(history)
+    assert close_times == []
+    assert contexts == []
