@@ -85,6 +85,7 @@ type ScenarioOutcomeReport = {
   status: string;
   measurement: string;
   calibration_status: string;
+  sampling_rule: string;
   horizons_m1_bars: number[];
   metrics: ScenarioOutcomeMetric[];
   diagnostics: {
@@ -96,6 +97,7 @@ type ScenarioOutcomeReport = {
     missing_quote_count: number;
     no_future_history_count: number;
     skipped_non_directional_count: number;
+    overlapping_snapshot_horizon_skip_count: number;
     invalid_snapshot_count: number;
     invalid_history_symbols: {symbol:string;error:string}[];
   };
@@ -1125,6 +1127,7 @@ export default function App() {
           <p className="muted">
             {scenarioOutcomeReport.measurement} · horizons: {scenarioOutcomeReport.horizons_m1_bars.join(", ")} M1 bars ·
             unique source bars: {scenarioOutcomeReport.diagnostics.unique_source_bar_count} ·
+            overlapping windows skipped: {scenarioOutcomeReport.diagnostics.overlapping_snapshot_horizon_skip_count} ·
             calibration: {scenarioOutcomeReport.calibration_status}
           </p>
           <div className="table-wrap"><table>
