@@ -1,6 +1,6 @@
 # DEMO global basket profit harvesting
 
-The execution engine has a global floating-profit harvest threshold of 8.00 in the
+The execution engine has a global floating-profit harvest threshold of 5.00 in the
 MT5 account currency. The threshold is evaluated across all open positions whose
 magic number matches the KVR M2 strategy magic. Manual positions and positions
 owned by other strategies are excluded from both the basket P/L and close requests.
