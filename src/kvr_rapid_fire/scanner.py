@@ -177,7 +177,7 @@ class MarketScanner:
                     "error": f"EMA_JOURNAL_WRITE_FAILED: {exc}",
                 })
 
-        feed = {
+        feed: dict[str, Any] = {
             "status": status,
             "ticks_received": received,
             "ticks_processed": processed,
