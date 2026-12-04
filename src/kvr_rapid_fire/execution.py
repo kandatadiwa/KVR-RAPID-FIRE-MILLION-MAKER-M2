@@ -570,10 +570,25 @@ class DemoExecutionEngine:
                     report["submitted"] += 1
                     positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
                     total_open_risk += new_risk
+                    campaign_id = f"KVR-{symbol}-{direction}-{signal_time}"
                     order_record = {
+                        "campaign_id": campaign_id,
+                        "signal_bar_time": signal_time,
                         "symbol": symbol,
                         "direction": direction,
+                        "requested_volume": chosen,
                         "volume": chosen,
+                        "signal_reference_price": float(candidate.get("entry_price") or entry),
+                        "signal_stop_loss": float(candidate.get("stop_loss") or stop),
+                        "signal_take_profit": float(candidate.get("take_profit") or target),
+                        "signal_trigger_price": float(candidate.get("trigger_price") or 0.0),
+                        "signal_atr": float(candidate.get("atr") or 0.0),
+                        "signal_score": float(candidate.get("score") or 0.0),
+                        "signal_regime": str(candidate.get("regime") or ""),
+                        "signal_spread": float(candidate.get("spread") or 0.0),
+                        "signal_spread_atr_fraction": float(
+                            candidate.get("spread_atr_fraction") or 0.0
+                        ),
                         "estimated_stop_risk": round(new_risk, 2),
                         "ticket": result.get("ticket"),
                         "partial_fill": bool(result.get("partial_fill")),
