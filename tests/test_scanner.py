@@ -26,6 +26,13 @@ class FakeAdapter:
         self.mode = mode
         self.bars = bars if bars is not None else make_bars()
         self.rate_requests = []
+        self.tick_snapshot = {
+            "bid": 108.0, "ask": 108.01,
+            "time_msc": int(datetime.now(UTC).timestamp() * 1000),
+            "last": 108.0, "volume": 0.0,
+        }
+        self.tick_rows = []
+        self.tick_history_requests = []
 
     def account_snapshot(self):
         return {"trade_mode": self.mode}
@@ -43,11 +50,11 @@ class FakeAdapter:
         }
 
     def tick(self, symbol):
-        return {
-            "bid": 108.0,
-            "ask": 108.01,
-            "time_msc": int(datetime.now(UTC).timestamp() * 1000),
-        }
+        return dict(self.tick_snapshot)
+
+    def ticks_from(self, symbol, since_time_msc, count=5000):
+        self.tick_history_requests.append((symbol, since_time_msc, count))
+        return list(self.tick_rows)
 
     def m1_rates(self, symbol, count):
         return self.bars
@@ -148,3 +155,84 @@ def test_scanner_persists_scenario_snapshots_only_when_context_is_ready(tmp_path
     assert len(records) == 1
     assert records[0]["scenario_analysis"]["status"] == "OBSERVATION_ONLY"
     assert records[0]["m1_bar_time"] > 0
+
+
+def _tick_row(time_msc, bid, ask):
+    return {
+        "symbol": "TEST",
+        "time": time_msc // 1000,
+        "time_msc": time_msc,
+        "bid": bid,
+        "ask": ask,
+        "last": (bid + ask) / 2,
+        "volume": 0.0,
+        "volume_real": 0.0,
+        "flags": 0,
+    }
+
+
+def test_scanner_processes_ordered_tick_history_and_deduplicates_overlap():
+    adapter = FakeAdapter()
+    scanner = MarketScanner(adapter)
+
+    baseline = scanner.scan()
+    base_time = adapter.tick_snapshot["time_msc"]
+    assert baseline["ranked"][0]["ema_tick_feed"]["status"] == "BASELINED_LATEST_QUOTE"
+    assert baseline["ranked"][0]["ema_tick_feed"]["ticks_processed"] == 1
+
+    adapter.tick_rows = [
+        _tick_row(base_time, 108.0, 108.01),  # repeated baseline boundary
+        _tick_row(base_time + 50, 107.98, 107.99),
+        _tick_row(base_time + 100, 108.02, 108.03),
+    ]
+    second = scanner.scan()
+    feed = second["ranked"][0]["ema_tick_feed"]
+    assert feed["status"] == "MT5_TICK_HISTORY"
+    assert feed["ticks_received"] == 3
+    assert feed["ticks_processed"] == 2
+    assert feed["last_tick_time_msc"] == base_time + 100
+    assert adapter.tick_history_requests[-1] == ("TEST", base_time, 5000)
+
+    third = scanner.scan()
+    repeated = third["ranked"][0]["ema_tick_feed"]
+    assert repeated["ticks_received"] == 3
+    assert repeated["ticks_processed"] == 0
+    assert repeated["last_tick_time_msc"] == base_time + 100
+
+
+def test_scanner_reports_truncated_tick_history_batch():
+    adapter = FakeAdapter()
+    scanner = MarketScanner(adapter)
+    scanner.ema_tick_batch_size = 2
+    scanner.scan()
+    base_time = adapter.tick_snapshot["time_msc"]
+    adapter.tick_rows = [
+        _tick_row(base_time + 10, 108.0, 108.01),
+        _tick_row(base_time + 20, 108.01, 108.02),
+    ]
+
+    report = scanner.scan()
+    feed = report["ranked"][0]["ema_tick_feed"]
+    assert feed["status"] == "MT5_TICK_HISTORY_BATCH_LIMIT_REACHED"
+    assert feed["batch_limit_reached"] is True
+    assert feed["ticks_processed"] == 2
+
+
+def test_scanner_falls_back_to_latest_quote_and_reports_tick_history_error():
+    adapter = FakeAdapter()
+    scanner = MarketScanner(adapter)
+    scanner.scan()
+
+    def fail_history(symbol, since_time_msc, count=5000):
+        raise RuntimeError("tick history offline")
+
+    adapter.ticks_from = fail_history
+    base_time = adapter.tick_snapshot["time_msc"]
+    adapter.tick_snapshot = _tick_row(base_time + 100, 108.02, 108.03)
+
+    report = scanner.scan()
+    feed = report["ranked"][0]["ema_tick_feed"]
+    assert feed["status"] == "LATEST_QUOTE_FALLBACK"
+    assert "tick history offline" in feed["error"]
+    assert feed["ticks_processed"] == 1
+    assert report["ema_tick_history_errors"][0]["symbol"] == "TEST"
