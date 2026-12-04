@@ -50,8 +50,8 @@ def reconcile_broker_deals(deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
             float(row.get("price") or 0.0) * float(row.get("volume") or 0.0)
             for row in exits
         )
-        entry_average = entry_notional / entry_volume if entry_volume > tolerance else None
-        exit_average = exit_notional / exit_volume if exit_volume > tolerance else None
+        entry_average = round(entry_notional / entry_volume, 8) if entry_volume > tolerance else None
+        exit_average = round(exit_notional / exit_volume, 8) if exit_volume > tolerance else None
 
         first_entry = entries[0] if entries else rows[0]
         last_exit = exits[-1] if exits and status == "CLOSED" else None
