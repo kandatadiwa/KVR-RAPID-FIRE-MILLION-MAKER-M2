@@ -4,7 +4,7 @@ type Assessment = {
   symbol: string; eligible: boolean; setup: boolean; reason: string; direction: string; regime: string;
   score: number; close: number; atr: number; ema9: number; ema21: number; ema50: number;
   spread: number; spread_atr_fraction: number; bars: number;
-  ema_interactions?: {ema:string;event:string;side:string;distance_atr:number}[];
+  ema_interactions?: {ema:string;event:string;side:string;distance_atr:number;reaction_state:string;reaction_direction:string;touch_count:number;absorption_assessment:string}[];
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
@@ -936,7 +936,7 @@ export default function App() {
           <td><span className={`pill ${row.eligible ? "eligible" : "rejected"}`}>{row.eligible ? "TREND" : "FILTERED"}</span></td>
           <td><span className={`pill ${row.setup ? "eligible" : "rejected"}`}>{row.setup ? "READY" : "WAIT"}</span></td>
           <td className={row.direction.toLowerCase()}>{row.direction}</td><td>{row.regime}</td><td className="score">{fmt(row.score,1)}</td>
-          <td>{fmt(row.close)}</td><td>{fmt(row.atr)}</td><td>{fmt(row.spread_atr_fraction,3)}</td><td>{row.ema_interactions?.filter(item => item.event !== "CLEAR").map(item => `${item.ema} ${item.event}`).join(" · ") || "—"}</td><td>{row.history_quality?.gap_count ?? "—"}</td><td>{row.history_quality?.max_gap_seconds ?? "—"}</td><td>{row.history_quality?.invalid_ohlc_count ?? "—"}</td><td className="reason">{row.reason}</td></tr>)}
+          <td>{fmt(row.close)}</td><td>{fmt(row.atr)}</td><td>{fmt(row.spread_atr_fraction,3)}</td><td>{row.ema_interactions?.filter(item => item.event !== "CLEAR" || item.reaction_state !== "NONE").map(item => `${item.ema} ${item.event} / ${item.reaction_state}${item.reaction_direction !== "NONE" ? ` ${item.reaction_direction}` : ""}`).join(" · ") || "—"}</td><td>{row.history_quality?.gap_count ?? "—"}</td><td>{row.history_quality?.max_gap_seconds ?? "—"}</td><td>{row.history_quality?.invalid_ohlc_count ?? "—"}</td><td className="reason">{row.reason}</td></tr>)}
           {!visible.length && <tr><td colSpan={15} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
         </tbody></table></div>
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
