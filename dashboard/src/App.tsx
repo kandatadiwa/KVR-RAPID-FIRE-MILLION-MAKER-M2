@@ -926,7 +926,7 @@ export default function App() {
       </> : <p className="muted">Waiting for the local DEMO broker archive to initialize. No trade count is assumed before MT5 history is captured.</p>}
     </section>
 
-    {(controlMessage || message || data.last_error || data.basket_monitor_error) && <div className="notice">{controlMessage || data.basket_monitor_error || data.last_error || message}</div>}
+    {(controlMessage || message || data.last_error || data.basket_monitor_error || data.ema_journal_errors?.length) && <div className="notice">{controlMessage || data.basket_monitor_error || data.last_error || (data.ema_journal_errors?.length ? `EMA evidence journal write errors: ${data.ema_journal_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || message}</div>}
     <section className="panel table-panel">
       <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Sorted by eligibility and transparent 0–100 score</p></div>
         <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
