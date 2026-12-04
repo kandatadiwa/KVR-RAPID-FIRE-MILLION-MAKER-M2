@@ -483,7 +483,11 @@ def download_campaign_reconciliation() -> StreamingResponse:
     positions = _archived_campaign_positions()
     columns = [
         "position_id", "symbol", "direction", "status", "campaign_id",
-        "campaign_link_status", "signal_bar_time", "campaign_order_tickets",
+        "campaign_link_status", "signal_context_status", "signal_bar_time",
+        "campaign_order_count", "campaign_order_tickets", "requested_volume_total",
+        "signal_reference_price", "signal_stop_loss", "signal_take_profit",
+        "signal_trigger_price", "signal_atr", "signal_score", "signal_regime",
+        "signal_spread", "signal_spread_atr_fraction",
         "entry_time", "close_time", "entry_volume", "closed_volume",
         "open_volume", "average_entry_price", "average_exit_price", "deal_count",
         "realized_profit", "commission", "swap", "fee", "realized_net_pnl",
@@ -537,6 +541,15 @@ def broker_journal_progress() -> dict[str, Any]:
         "campaign_multiple_match_review_count": sum(
             item["campaign_link_status"] == "MULTIPLE_CAMPAIGNS_REVIEW"
             for item in positions
+        ),
+        "signal_context_complete_count": sum(
+            item["signal_context_status"] == "COMPLETE" for item in positions
+        ),
+        "signal_context_partial_count": sum(
+            item["signal_context_status"] == "PARTIAL" for item in positions
+        ),
+        "signal_context_conflict_count": sum(
+            item["signal_context_status"] == "CONFLICT" for item in positions
         ),
         "completed_campaign_linked_count": sum(
             item["status"] == "CLOSED"
