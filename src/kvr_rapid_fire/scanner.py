@@ -90,7 +90,7 @@ class MarketScanner:
     ) -> tuple[
         list[dict[str, Any]],
         dict[str, Any],
-        list[dict[str, Any]],
+        dict[str, Any] | None,
         list[dict[str, Any]],
         list[dict[str, Any]],
     ]:
