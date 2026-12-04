@@ -13,7 +13,7 @@ def test_health_contract() -> None:
         assert response.json() == {
             "ok": True,
             "service": "KVR RAPID FIRE M2",
-            "execution_mode": "DEMO_MANAGEMENT_ONLY",
+            "execution_mode": "READ_ONLY",
             "trading_enabled": False,
         }
 
@@ -27,7 +27,7 @@ def test_safety_contract_has_no_execution() -> None:
         assert body["entry_timeframe"] == "M1"
         assert body["trading_enabled"] is False
         assert body["order_submission_available"] is False
-        assert body["order_modification_available"] is True
+        assert body["order_modification_available"] is False
         assert body["position_closing_available"] is True
 
 
