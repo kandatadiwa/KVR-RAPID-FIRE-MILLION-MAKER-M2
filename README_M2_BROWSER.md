@@ -386,3 +386,12 @@ The scanner now requests closed M5 and M15 bars in addition to the existing clos
 The M15 snapshot classifies EMA 9/21/50 directional context. The M5 snapshot identifies confirmed swing highs/lows using left/right confirmation bars, structural sequence bias, closed-candle BOS/MSS candidates, wick-through-and-close-back liquidity sweeps, approximate equal-high/equal-low pools, and displacement candles. M1 EMA direction is then compared with M15 context and M5 structure as FULLY_ALIGNED, LOWER_TIMEFRAME_ALIGNED, CONFLICTING, MIXED, or INSUFFICIENT_DATA. Dashboard rows display the current context and M5 structure event; unavailable history is reported separately.
 
 All pivots use right-side closed bars before being considered confirmed. BOS/MSS and sweep events use the latest completed candle only. This is structural telemetry, not a forecast probability or an entry trigger. It does not change the existing M1 order-entry rules. Multi-timeframe snapshots still require replay and empirical validation before any use in automated entry decisions.
+
+
+## Short-term scenario hypotheses (observation only)
+
+For every symbol with valid M15/M5/M1 context, the scanner compares five competing short-term hypotheses: bullish continuation, bearish continuation, bullish reversal, bearish reversal, and range/rotation. Evidence includes M15 EMA context, M5 confirmed structure, closed-candle BOS/MSS, liquidity sweeps, displacement and confirmed M1 EMA reactions. Each scenario lists supporting evidence, opposing evidence, its next confirmation requirement and an invalidation condition.
+
+The ranking uses explicit, hand-authored ordinal evidence points. These points are not probabilities, calibrated confidence, expected returns, or a prediction guarantee. The engine labels itself NOT_CALIBRATED and returns NO_CLEAR_EDGE unless a candidate has a material evidence lead. The dashboard displays the favoured hypothesis and leading alternatives for research.
+
+This layer is strictly observational: it does not modify `setup`, `direction`, stop/target, lot sizing, execution permissions or basket management. Before any hypothesis can influence entries, its timestamped forecasts and invalidations must be replayed against historical data, labelled against fixed horizons, evaluated out of sample, calibrated and assessed after actual spread, commission, slippage and financing costs. Until then, it must not be treated as a trade signal.
