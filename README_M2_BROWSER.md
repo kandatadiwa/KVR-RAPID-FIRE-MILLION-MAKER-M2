@@ -302,7 +302,9 @@ The current execution defaults are a maximum $4 stop-risk estimate per position,
 
 ### Observation target and counting rules
 
-The first review batch targets at least 500 **closed broker positions/deals**, not 500 signal evaluations. Rejected signals and rejected orders are retained as diagnostics but do not count toward 500. Multiple positions opened by one signal count as separate broker positions for execution statistics and must also be grouped under one signal/campaign identifier for setup-level analysis. Partial fills and partial closes must be reconciled by position identifier and deal ticket; do not count each partial close as a new independent trade.
+The dashboard now provides **DOWNLOAD RECONCILED TRADES**. It calls `GET /api/journal/reconciled.csv?days=365`, filters broker history to the KVR magic number, and groups deals by MT5 position identifier. Each row includes position status (OPEN, PARTIALLY_CLOSED, CLOSED, or REVIEW_REQUIRED), weighted entry/exit prices, requested and closed volume, deal tickets, realized profit, commission, swap, fees, and realized net P/L. Reversals and unclassified entry types are explicitly marked for review. The export relies on deal history returned by the connected broker terminal and is not yet an immutable local archive of every broker event.
+
+The first review batch targets at least 500 **closed broker positions**, not 500 signal evaluations. Rejected signals and rejected orders are retained as diagnostics but do not count toward 500. Multiple positions opened by one signal count as separate broker positions for execution statistics and must also be grouped under one signal/campaign identifier for setup-level analysis. Partial fills and partial closes must be reconciled by position identifier and deal ticket; do not count each partial close as a new independent trade.
 
 ### Required journal fields
 
