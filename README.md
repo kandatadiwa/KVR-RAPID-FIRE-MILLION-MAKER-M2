@@ -581,7 +581,7 @@ a REAL account.
 ## Broker-confirmed DEMO trade archive
 
 The M2 service maintains an append-only local broker-deal archive at
-`data/broker_deals.jsonl`. On startup it backfills up to 365 days of MT5 deal
+`data/broker_deals_<account-fingerprint>.jsonl`. On startup it backfills up to 365 days of MT5 deal
 history, then polls a rolling seven-day window every 15 seconds. Deal tickets
 are deduplicated across polls and restarts, and only records carrying the KVR
 execution magic number are retained. Archive writes are flushed to disk.
