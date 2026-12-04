@@ -120,3 +120,39 @@ def test_journal_batches_tick_reaction_records_and_preserves_source_order(tmp_pa
     ]
     assert {row["source"] for row in records} == {"MT5_TICK_HISTORY"}
     assert {row["m1_bar_time"] for row in records} == {1_700_000_000}
+
+
+def test_journal_uses_each_tick_aligned_atr_in_a_mixed_m1_batch(tmp_path):
+    journal = EMAInteractionJournal(tmp_path / "ema.jsonl")
+    base = {
+        "ema": "EMA21", "event": "TOUCH", "reaction_state": "PENDING",
+        "reaction_phase": "WATCHING", "reaction_direction": "NONE",
+        "origin_side": "ABOVE", "touch_count": 1, "confirmation_count": 0,
+        "price_mid": 100.0, "level": 100.0, "distance": 0.0,
+        "distance_atr": 0.0, "absorption_assessment": "UNAVAILABLE_QUOTE_ONLY",
+    }
+    count = journal.append_many(
+        symbol="XAUUSD",
+        atr_value=9.0,
+        observations=[
+            {
+                "observed_at": "2026-12-04T12:00:00.100+00:00",
+                "tick_time_msc": 1_700_000_000_100,
+                "m1_bar_time": 1_700_000_000,
+                "atr": 1.25,
+                "interactions": [base],
+                "source": "MT5_TICK_HISTORY",
+            },
+            {
+                "observed_at": "2026-12-04T12:01:00.100+00:00",
+                "tick_time_msc": 1_700_000_060_100,
+                "m1_bar_time": 1_700_000_060,
+                "atr": 1.75,
+                "interactions": [base],
+                "source": "MT5_TICK_HISTORY",
+            },
+        ],
+    )
+    records = journal.read_records()
+    assert count == 2
+    assert [record["atr"] for record in records] == [1.25, 1.75]
