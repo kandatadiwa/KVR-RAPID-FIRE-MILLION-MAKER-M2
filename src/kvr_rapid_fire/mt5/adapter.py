@@ -179,6 +179,55 @@ class MT5Adapter:
         }
 
 
+    def ticks_from(
+        self, symbol: str, since_time_msc: int, count: int = 5000,
+    ) -> list[dict[str, Any]]:
+        """Return ordered broker ticks from a UTC millisecond cursor.
+
+        MT5's Python API accepts a UTC datetime with second-level overlap here;
+        callers must deduplicate the returned boundary second using time_msc.
+        """
+        self._require_connection()
+        if not symbol or since_time_msc <= 0:
+            raise ValueError("Tick-history symbol and positive millisecond cursor are required")
+        if count < 1 or count > 20_000:
+            raise ValueError("Tick-history count must be between 1 and 20000")
+        copy_ticks = getattr(self._mt5, "copy_ticks_from", None)
+        if not callable(copy_ticks):
+            raise RuntimeError("MT5 terminal does not expose copy_ticks_from.")
+        flags = getattr(self._mt5, "COPY_TICKS_ALL", None)
+        if flags is None:
+            raise RuntimeError("MT5 terminal does not expose COPY_TICKS_ALL.")
+        date_from = datetime.fromtimestamp(since_time_msc // 1000, tz=UTC)
+        rows = copy_ticks(symbol, date_from, count, flags)
+        if rows is None:
+            raise RuntimeError(
+                f"MT5 tick history failed for {symbol}: {self._mt5.last_error()}"
+            )
+        normalized: list[tuple[int, dict[str, Any]]] = []
+        for index, row in enumerate(rows):
+            try:
+                time_msc = int(row["time_msc"])
+                if time_msc <= 0:
+                    continue
+                normalized.append((time_msc, {
+                    "symbol": symbol,
+                    "time": int(row["time"]),
+                    "time_msc": time_msc,
+                    "bid": float(row["bid"]),
+                    "ask": float(row["ask"]),
+                    "last": float(row["last"]),
+                    "volume": float(row["volume"]),
+                    "volume_real": float(row["volume_real"]),
+                    "flags": int(row["flags"]),
+                }))
+            except (KeyError, TypeError, ValueError, OverflowError) as exc:
+                raise RuntimeError(
+                    f"MT5 returned malformed tick history for {symbol} at row {index}: {exc}"
+                ) from exc
+        normalized.sort(key=lambda item: item[0])
+        return [item for _, item in normalized]
+
     def positions(self) -> list[dict[str, Any]]:
         self._require_connection()
         rows = self._mt5.positions_get()
