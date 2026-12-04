@@ -795,10 +795,20 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(
             json.dumps({
                 "event": "ORDER_SUBMITTED", "ticket": 101,
                 "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
+                "requested_volume": 0.1, "signal_reference_price": 2000.0,
+                "signal_stop_loss": 1990.0, "signal_take_profit": 2020.0,
+                "signal_trigger_price": 2001.0, "signal_atr": 5.0,
+                "signal_score": 0.8, "signal_regime": "TREND",
+                "signal_spread": 0.2, "signal_spread_atr_fraction": 0.04,
             }),
             json.dumps({
                 "event": "ORDER_SUBMITTED", "ticket": 102,
                 "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
+                "requested_volume": 0.1, "signal_reference_price": 2000.0,
+                "signal_stop_loss": 1990.0, "signal_take_profit": 2020.0,
+                "signal_trigger_price": 2001.0, "signal_atr": 5.0,
+                "signal_score": 0.8, "signal_regime": "TREND",
+                "signal_spread": 0.2, "signal_spread_atr_fraction": 0.04,
             }),
         ]) + "\n",
         encoding="utf-8",
@@ -818,6 +828,7 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(
     assert report["open_position_count"] == 1
     assert report["campaign_linked_position_count"] == 1
     assert report["completed_campaign_linked_count"] == 1
+    assert report["signal_context_complete_count"] == 1
     assert report["realized_net_pnl"] == 9.8
 
     import asyncio
