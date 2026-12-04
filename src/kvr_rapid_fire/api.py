@@ -13,7 +13,10 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from kvr_rapid_fire.broker_archive import (\n    BrokerDealArchive,\n    account_scoped_archive_path,\n)
+from kvr_rapid_fire.broker_archive import (
+    BrokerDealArchive,
+    account_scoped_archive_path,
+)
 from kvr_rapid_fire.broker_journal import (
     attach_campaign_metadata,
     reconcile_broker_deals,
