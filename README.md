@@ -43,7 +43,7 @@ pytest
 
 ## M2 settings
 - `ACCOUNT_MODE=DEMO` (mandatory)
-- `TRADING_ENABLED=false` (mandatory)
+- `TRADING_ENABLED=false` by default; optional DEMO entry requires both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
 - `VIRTUAL_CAPITAL_USD=100.00` (displayed allocation only; not broker balance)
 - `M1_BARS=300` (closed M1 bars requested per symbol)
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
