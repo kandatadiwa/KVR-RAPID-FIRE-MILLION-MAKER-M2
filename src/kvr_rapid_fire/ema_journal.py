@@ -23,7 +23,8 @@ class EMAInteractionJournal:
             event = str(item.get("event") or "CLEAR")
             phase = str(item.get("reaction_phase") or "IDLE")
             state = str(item.get("reaction_state") or "NONE")
-            if event == "CLEAR" and phase not in {"WATCHING", "PENETRATED"}:
+            is_confirmed = state.endswith("_CONFIRMED")
+            if event == "CLEAR" and phase not in {"WATCHING", "PENETRATED"} and not is_confirmed:
                 continue
             records.append({
                 "observed_at": observed_at,
