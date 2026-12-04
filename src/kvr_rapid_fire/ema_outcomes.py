@@ -6,7 +6,7 @@ from math import isfinite
 from statistics import fmean, median
 from typing import Any
 
-from kvr_rapid_fire.intelligence import validate_ohlc_history
+from .intelligence import validate_ohlc_history
 
 
 _CONFIRMED_REACTIONS = {
