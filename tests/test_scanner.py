@@ -103,7 +103,10 @@ def test_scanner_exposes_m15_m5_m1_context_without_changing_entry_setup():
     context = row["multi_timeframe_context"]
     assert context["status"] == "READY"
     assert context["m15_ema_bias"] == "BULLISH"
-    assert context["m1_ema_bias"] == row["direction"]
+    assert context["m1_entry_direction"] == row["direction"]
+    assert context["m1_ema_bias"] == {"BUY": "BULLISH", "SELL": "BEARISH"}.get(
+        row["direction"], "NEUTRAL",
+    )
     assert context["alignment"] in {
         "FULLY_ALIGNED", "LOWER_TIMEFRAME_ALIGNED", "MIXED", "CONFLICTING"
     }
