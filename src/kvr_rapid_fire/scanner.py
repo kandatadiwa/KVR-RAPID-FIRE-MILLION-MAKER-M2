@@ -37,7 +37,9 @@ class MarketScanner:
         self.scenario_journal = ScenarioHypothesisJournal()
         self.ema_tick_batch_size = 5000
         self._ema_tick_cursor_msc: dict[str, int] = {}
-        self._ema_tick_seen_at_cursor: dict[str, set[tuple[int, float, float, float, float, float]]] = {}
+        self._ema_tick_seen_at_cursor: dict[
+            str, set[tuple[int, float, float, float, float, float]]
+        ] = {}
         self._ema_last_interactions: dict[str, list[dict[str, Any]]] = {}
 
     def _context_rates(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
