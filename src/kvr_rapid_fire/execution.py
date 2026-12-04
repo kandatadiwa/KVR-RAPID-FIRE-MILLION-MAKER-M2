@@ -2,8 +2,8 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import UTC, datetime
 from contextlib import nullcontext
+from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock, RLock
 from typing import Any
@@ -94,7 +94,9 @@ class DemoExecutionEngine:
         with self._execution_lock:
             return self._close_all_owned_locked(candidates)
 
-    def _close_all_owned_locked(self, candidates: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    def _close_all_owned_locked(
+        self, candidates: list[dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
         if self.adapter.account_snapshot().get("trade_mode") != "DEMO":
             raise RuntimeError("Manual basket close blocked: MT5 account is not DEMO.")
         positions = self.adapter.positions()
@@ -332,7 +334,9 @@ class DemoExecutionEngine:
             positions = self.adapter.positions()
             owned = self._owned_positions(positions)
             if self.basket_harvest_enabled and self._harvest_pending:
-                harvest = self._harvest_basket(positions, candidates, "MONITOR_RETRY_PENDING_HARVEST")
+                harvest = self._harvest_basket(
+                    positions, candidates, "MONITOR_RETRY_PENDING_HARVEST"
+                )
                 return {"mode": "DEMO_MANAGEMENT_ONLY", "basket_harvest": harvest,
                         "basket_floating_pnl": round(self._basket_float(positions), 2),
                         "entries_blocked": not harvest["complete"], "trailing_changes": []}
