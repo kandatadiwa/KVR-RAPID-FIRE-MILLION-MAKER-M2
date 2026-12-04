@@ -15,7 +15,11 @@ class ScenarioHypothesisJournal:
         self.path = Path(path)
         self._lock = Lock()
         self._last_signature: dict[str, str] = {}
-        self._restore_signatures()
+        self._restore_error: str | None = None
+        try:
+            self._restore_signatures()
+        except OSError as exc:
+            self._restore_error = f"{type(exc).__name__}: {exc}"
 
     def _restore_signatures(self) -> None:
         if not self.path.exists():
@@ -50,6 +54,8 @@ class ScenarioHypothesisJournal:
         scenario_analysis: dict[str, Any],
         ema_interactions: list[dict[str, Any]] | None = None,
     ) -> bool:
+        if self._restore_error is not None:
+            raise OSError(f"SCENARIO_JOURNAL_RESTORE_FAILED: {self._restore_error}")
         if not symbol or min(m1_bar_time, m5_bar_time, m15_bar_time) <= 0:
             return False
         identity = {
