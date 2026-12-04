@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Any
+
+
+def reconcile_broker_deals(deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Aggregate MT5 deal history by position identifier without inventing fills.
+
+    Entry/exit classifications come from the broker's DEAL_ENTRY_* constants.
+    Reversal (INOUT) records are deliberately marked for review because a single
+    deal both closes and opens exposure and must not be silently misallocated.
+    """
+    grouped: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for deal in deals:
+        position_id = int(deal.get("position_id") or 0)
+        if position_id > 0:
+            grouped[position_id].append(deal)
+
+    reconciled: list[dict[str, Any]] = []
+    for position_id, rows in grouped.items():
+        rows.sort(key=lambda row: (int(row.get("time_msc") or 0), int(row.get("ticket") or 0)))
+        entries = [row for row in rows if row.get("entry_name") == "IN"]
+        exits = [row for row in rows if row.get("entry_name") in {"OUT", "OUT_BY"}]
+        reversals = [row for row in rows if row.get("entry_name") == "INOUT"]
+        unknown = [
+            row for row in rows
+            if row.get("entry_name") not in {"IN", "OUT", "OUT_BY", "INOUT"}
+        ]
+
+        entry_volume = sum(float(row.get("volume") or 0.0) for row in entries)
+        exit_volume = sum(float(row.get("volume") or 0.0) for row in exits)
+        open_volume = max(0.0, entry_volume - exit_volume)
+        tolerance = 1e-8
+        if reversals or unknown or not entries:
+            status = "REVIEW_REQUIRED"
+        elif open_volume <= tolerance:
+            status = "CLOSED"
+            open_volume = 0.0
+        elif exit_volume > tolerance:
+            status = "PARTIALLY_CLOSED"
+        else:
+            status = "OPEN"
+
+        entry_notional = sum(
+            float(row.get("price") or 0.0) * float(row.get("volume") or 0.0)
+            for row in entries
+        )
+        exit_notional = sum(
+            float(row.get("price") or 0.0) * float(row.get("volume") or 0.0)
+            for row in exits
+        )
+        entry_average = entry_notional / entry_volume if entry_volume > tolerance else None
+        exit_average = exit_notional / exit_volume if exit_volume > tolerance else None
+
+        first_entry = entries[0] if entries else rows[0]
+        last_exit = exits[-1] if exits and status == "CLOSED" else None
+        realized_profit = sum(float(row.get("profit") or 0.0) for row in rows)
+        commission = sum(float(row.get("commission") or 0.0) for row in rows)
+        swap = sum(float(row.get("swap") or 0.0) for row in rows)
+        fee = sum(float(row.get("fee") or 0.0) for row in rows)
+        reconciled.append({
+            "position_id": position_id,
+            "symbol": str(first_entry.get("symbol") or rows[0].get("symbol") or ""),
+            "direction": (
+                str(first_entry.get("type_name") or "UNKNOWN")
+                if first_entry.get("type_name") in {"BUY", "SELL"}
+                else "UNKNOWN"
+            ),
+            "status": status,
+            "entry_time": int(first_entry.get("time") or 0) if entries else None,
+            "close_time": int(last_exit.get("time") or 0) if last_exit else None,
+            "entry_volume": round(entry_volume, 8),
+            "closed_volume": round(exit_volume, 8),
+            "open_volume": round(open_volume, 8),
+            "average_entry_price": entry_average,
+            "average_exit_price": exit_average,
+            "deal_count": len(rows),
+            "deal_tickets": [int(row.get("ticket") or 0) for row in rows],
+            "realized_profit": round(realized_profit, 8),
+            "commission": round(commission, 8),
+            "swap": round(swap, 8),
+            "fee": round(fee, 8),
+            "realized_net_pnl": round(realized_profit + commission + swap + fee, 8),
+            "requires_review": bool(reversals or unknown or not entries),
+        })
+
+    return sorted(
+        reconciled,
+        key=lambda item: (item["entry_time"] or 0, item["position_id"]),
+    )
