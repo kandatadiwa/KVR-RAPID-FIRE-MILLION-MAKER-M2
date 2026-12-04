@@ -184,8 +184,8 @@ class MT5Adapter:
     ) -> list[dict[str, Any]]:
         """Return ordered broker ticks from a UTC millisecond cursor.
 
-        MT5's Python API accepts a UTC datetime with second-level overlap here;
-        callers must deduplicate the returned boundary second using time_msc.
+        MT5's Python API accepts a UTC datetime. Preserve the millisecond cursor;
+        the inclusive boundary tick is deduplicated by the scanner using time_msc.
         """
         self._require_connection()
         if not symbol or since_time_msc <= 0:
@@ -198,7 +198,7 @@ class MT5Adapter:
         flags = getattr(self._mt5, "COPY_TICKS_ALL", None)
         if flags is None:
             raise RuntimeError("MT5 terminal does not expose COPY_TICKS_ALL.")
-        date_from = datetime.fromtimestamp(since_time_msc // 1000, tz=UTC)
+        date_from = datetime.fromtimestamp(since_time_msc / 1000.0, tz=UTC)
         rows = copy_ticks(symbol, date_from, count, flags)
         if rows is None:
             raise RuntimeError(
