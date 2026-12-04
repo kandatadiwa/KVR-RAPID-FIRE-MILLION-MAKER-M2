@@ -73,3 +73,19 @@ def test_scanner_reports_history_gaps_without_aborting_scan():
 def test_scanner_refuses_non_demo_account():
     with pytest.raises(RuntimeError, match="not DEMO"):
         MarketScanner(FakeAdapter(mode="REAL")).scan()
+
+
+@pytest.mark.parametrize("missing", ["info", "tick"])
+def test_scanner_keeps_symbol_assessment_when_ema_quote_inputs_are_unavailable(missing):
+    adapter = FakeAdapter()
+    if missing == "info":
+        adapter.symbol_info = lambda symbol: None
+    else:
+        adapter.tick = lambda symbol: None
+
+    report = MarketScanner(adapter).scan()
+
+    assert report["assessed_count"] == 1
+    assert report["ranked"][0]["eligible"] is False
+    assert report["ranked"][0]["ema_interactions"] is None
+    assert report["ema_journal_errors"] == []
