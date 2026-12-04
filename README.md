@@ -599,7 +599,10 @@ not individual deal rows or partial exits. Reversal/ambiguous broker histories
 are excluded from the completed count and surfaced for review. Campaign links
 are only marked matched when every broker order ticket associated with a
 position maps to the same locally journalled campaign; partial or multiple
-matches remain explicitly classified. These endpoints report broker evidence;
+matches remain explicitly classified. Campaign exports preserve the original
+signal reference, stop/target, trigger, ATR, score, regime, spread and requested
+volume, with COMPLETE/PARTIAL/CONFLICT signal-context quality labels. These
+endpoints report broker evidence;
 they do not generate synthetic trades or claim that any trade has occurred
 before MT5 records it.
 
