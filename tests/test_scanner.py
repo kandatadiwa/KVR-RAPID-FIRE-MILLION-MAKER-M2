@@ -2,17 +2,21 @@ from datetime import UTC, datetime
 
 import pytest
 
+from kvr_rapid_fire.intelligence import atr, ema
 from kvr_rapid_fire.scanner import MarketScanner
 
 
-def make_bars(count=100):
+def make_bars(count=100, *, step_seconds=60, last_time=None):
     rows = []
     price = 100.0
+    if last_time is None:
+        last_time = 1_700_000_000 + (count - 1) * step_seconds
+    first_time = last_time - (count - 1) * step_seconds
     for index in range(count):
         previous = price
         price += 0.08
         rows.append({
-            "time": 1_700_000_000 + index * 60,
+            "time": first_time + index * step_seconds,
             "open": previous,
             "high": price + 0.04,
             "low": previous - 0.04,
@@ -24,11 +28,15 @@ def make_bars(count=100):
 class FakeAdapter:
     def __init__(self, mode="DEMO", bars=None):
         self.mode = mode
-        self.bars = bars if bars is not None else make_bars()
+        now = datetime.now(UTC)
+        now_seconds = int(now.timestamp())
+        self.bars = bars if bars is not None else make_bars(
+            last_time=(now_seconds // 60) * 60 - 60,
+        )
         self.rate_requests = []
         self.tick_snapshot = {
             "bid": 108.0, "ask": 108.01,
-            "time_msc": int(datetime.now(UTC).timestamp() * 1000),
+            "time_msc": int(now.timestamp() * 1000),
             "last": 108.0, "volume": 0.0,
         }
         self.tick_rows = []
@@ -61,7 +69,10 @@ class FakeAdapter:
 
     def rates(self, symbol, timeframe, count):
         self.rate_requests.append((symbol, timeframe, count))
-        return make_bars(count)
+        step = {"M5": 300, "M15": 900}[timeframe]
+        now_seconds = self.tick_snapshot["time_msc"] // 1000
+        last_open = (now_seconds // step) * step - step
+        return make_bars(count, step_seconds=step, last_time=last_open)
 
 
 def test_scanner_includes_per_symbol_history_quality():
@@ -71,8 +82,9 @@ def test_scanner_includes_per_symbol_history_quality():
     assert report["ranked"][0]["symbol"] == "TEST"
     interactions = report["ranked"][0]["ema_interactions"]
     assert [item["ema"] for item in interactions] == ["EMA9", "EMA21", "EMA50"]
-    assert all(item["event"] in {"TOUCH", "APPROACH", "CLEAR", "CROSS_UP", "CROSS_DOWN"}
-               for item in interactions)
+    assert all(item["event"] in {
+        "TOUCH", "APPROACH", "CLEAR", "CROSS_UP", "CROSS_DOWN", "EMA_LEVEL_UPDATE",
+    } for item in interactions)
 
 
 def test_scanner_reports_history_gaps_without_aborting_scan():
@@ -310,3 +322,98 @@ def test_scanner_attaches_quote_dynamics_from_broker_tick_sequence():
     )
     # Tick dynamics remain telemetry only: the existing entry setup is unchanged.
     assert report["ranked"][0]["setup"] is False
+
+
+def test_m1_indicator_contexts_use_only_closed_candles_at_tick_time():
+    history = make_bars(
+        count=100,
+        last_time=1_800_000_000,
+    )
+    close_times, contexts = MarketScanner._build_m1_indicator_contexts(history)
+
+    before_latest_close = MarketScanner._m1_context_for_tick(
+        {"time_msc": (history[-1]["time"] + 59) * 1000 + 999},
+        close_times,
+        contexts,
+    )
+    at_latest_close = MarketScanner._m1_context_for_tick(
+        {"time_msc": (history[-1]["time"] + 60) * 1000},
+        close_times,
+        contexts,
+    )
+
+    assert before_latest_close is not None
+    assert before_latest_close["m1_bar_time"] == history[-2]["time"]
+    assert at_latest_close is not None
+    assert at_latest_close["m1_bar_time"] == history[-1]["time"]
+    assert at_latest_close["ema_values"]["ema9"] == pytest.approx(
+        ema([float(row["close"]) for row in history], 9)
+    )
+    assert at_latest_close["ema_values"]["ema21"] == pytest.approx(
+        ema([float(row["close"]) for row in history], 21)
+    )
+    assert at_latest_close["ema_values"]["ema50"] == pytest.approx(
+        ema([float(row["close"]) for row in history], 50)
+    )
+    assert at_latest_close["atr"] == pytest.approx(atr(history))
+
+
+def test_m1_indicator_context_rejects_ticks_before_history_or_after_a_gap():
+    history = make_bars(count=100, last_time=1_800_000_000)
+    close_times, contexts = MarketScanner._build_m1_indicator_contexts(history)
+
+    before_history = MarketScanner._m1_context_for_tick(
+        {"time_msc": (history[0]["time"] + 30) * 1000},
+        close_times,
+        contexts,
+    )
+    after_gap = MarketScanner._m1_context_for_tick(
+        {"time_msc": (history[-1]["time"] + 120) * 1000},
+        close_times,
+        contexts,
+    )
+
+    assert before_history is None
+    assert after_gap is None
+
+
+def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time():
+    adapter = FakeAdapter()
+    scanner = MarketScanner(adapter)
+    baseline = scanner.scan()
+    base_time = adapter.tick_snapshot["time_msc"]
+    baseline_context = MarketScanner._m1_context_for_tick(
+        adapter.tick_snapshot,
+        *MarketScanner._build_m1_indicator_contexts(adapter.bars),
+    )
+    assert baseline_context is not None
+
+    # Shift the tick sequence across an M1 boundary; the later tick must use
+    # the newly completed bar, while the earlier tick retains the prior EMA/ATR.
+    last_open = adapter.bars[-1]["time"]
+    tick_before_close = (last_open + 59) * 1000 + 900
+    tick_after_close = (last_open + 60) * 1000 + 100
+    adapter.tick_rows = [
+        _tick_row(tick_before_close, 108.00, 108.01),
+        _tick_row(tick_after_close, 108.02, 108.03),
+    ]
+    adapter.tick_snapshot = _tick_row(tick_after_close, 108.02, 108.03)
+
+    report = scanner.scan()
+    records = scanner.ema_journal.read_records()
+    assert report["ranked"][0]["ema_tick_feed"]["ticks_skipped_no_m1_context"] == 0
+    assert records
+    before_record = next(
+        record for record in records
+        if record["tick_time_msc"] == tick_before_close
+    )
+    after_record = next(
+        record for record in records
+        if record["tick_time_msc"] == tick_after_close
+    )
+    assert before_record["m1_bar_time"] == adapter.bars[-2]["time"]
+    assert after_record["m1_bar_time"] == adapter.bars[-1]["time"]
+    assert before_record["atr"] == pytest.approx(
+        atr(adapter.bars[:-1])
+    )
+    assert after_record["atr"] == pytest.approx(atr(adapter.bars))
