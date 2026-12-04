@@ -96,3 +96,17 @@ class BrokerDealArchive:
     def archived_ticket_count(self) -> int:
         with self._lock:
             return len(self._tickets)
+
+
+def account_scoped_archive_path(
+    execution_journal_path: str | Path,
+    account: dict[str, Any],
+) -> Path:
+    """Build a stable, non-identifying archive filename for one broker account."""
+    login = str(account.get("login") or "")
+    server = str(account.get("server") or "")
+    if not login or not server:
+        raise ValueError("Broker login and server are required to scope the deal archive.")
+    fingerprint = hashlib.sha256(f"{server}:{login}".encode("utf-8")).hexdigest()[:12]
+    journal = Path(execution_journal_path)
+    return journal.with_name(f"broker_deals_{fingerprint}.jsonl")
