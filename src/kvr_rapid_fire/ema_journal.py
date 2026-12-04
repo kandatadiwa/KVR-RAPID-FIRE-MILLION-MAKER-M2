@@ -1,0 +1,74 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+from threading import Lock
+from typing import Any
+
+
+class EMAInteractionJournal:
+    """Append-only local journal of meaningful EMA interaction observations."""
+
+    def __init__(self, path: str | Path = "data/ema_interactions.jsonl") -> None:
+        self.path = Path(path)
+        self._lock = Lock()
+
+    def append(
+        self, *, symbol: str, observed_at: str, tick_time_msc: int,
+        atr_value: float, interactions: list[dict[str, Any]],
+    ) -> int:
+        records = []
+        for item in interactions:
+            event = str(item.get("event") or "CLEAR")
+            phase = str(item.get("reaction_phase") or "IDLE")
+            state = str(item.get("reaction_state") or "NONE")
+            if event == "CLEAR" and phase not in {"WATCHING", "PENETRATED"}:
+                continue
+            records.append({
+                "observed_at": observed_at,
+                "tick_time_msc": tick_time_msc,
+                "symbol": symbol,
+                "ema": item.get("ema"),
+                "event": event,
+                "reaction_state": state,
+                "reaction_phase": phase,
+                "reaction_direction": item.get("reaction_direction"),
+                "origin_side": item.get("origin_side"),
+                "touch_count": item.get("touch_count"),
+                "confirmation_count": item.get("confirmation_count"),
+                "price_mid": item.get("price_mid"),
+                "ema_level": item.get("level"),
+                "distance": item.get("distance"),
+                "distance_atr": item.get("distance_atr"),
+                "atr": atr_value,
+                "absorption_assessment": item.get("absorption_assessment"),
+                "source": "MT5_ONE_SECOND_QUOTE_SAMPLE",
+            })
+        if not records:
+            return 0
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self._lock, self.path.open("a", encoding="utf-8") as handle:
+            for record in records:
+                handle.write(json.dumps(record, ensure_ascii=True, allow_nan=False) + "\n")
+        return len(records)
+
+    def read_records(self) -> list[dict[str, Any]]:
+        if not self.path.exists():
+            return []
+        records: list[dict[str, Any]] = []
+        with self._lock, self.path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    value = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(value, dict):
+                    records.append(value)
+        return records
+
+    @property
+    def last_modified(self) -> str | None:
+        if not self.path.exists():
+            return None
+        return datetime.fromtimestamp(self.path.stat().st_mtime, tz=UTC).isoformat()
