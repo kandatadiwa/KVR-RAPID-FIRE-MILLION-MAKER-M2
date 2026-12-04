@@ -24,6 +24,7 @@ from kvr_rapid_fire.broker_journal import (
 )
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
+from kvr_rapid_fire.ema_journal import EMAInteractionJournal
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
@@ -510,6 +511,32 @@ def download_campaign_reconciliation() -> StreamingResponse:
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
+
+@app.get("/api/journal/ema-interactions.csv")
+def download_ema_interaction_journal() -> StreamingResponse:
+    """Export local quote-sampled EMA interaction/reaction telemetry."""
+    scanner_instance = scanner
+    if scanner_instance is None:
+        raise HTTPException(status_code=503, detail="MT5 scanner is not initialized.")
+    output = io.StringIO()
+    columns = [
+        "observed_at", "tick_time_msc", "symbol", "ema", "event",
+        "reaction_state", "reaction_phase", "reaction_direction", "origin_side",
+        "touch_count", "confirmation_count", "price_mid", "ema_level",
+        "distance", "distance_atr", "atr", "absorption_assessment", "source",
+    ]
+    writer = csv.DictWriter(output, fieldnames=columns)
+    writer.writeheader()
+    for record in scanner_instance.ema_journal.read_records():
+        writer.writerow({key: record.get(key) for key in columns})
+    output.seek(0)
+    timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    filename = f"KVR_RAPID_FIRE_ema_interactions_{timestamp}.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=" + filename},
+    )
 
 @app.get("/api/journal/progress")
 def broker_journal_progress() -> dict[str, Any]:
