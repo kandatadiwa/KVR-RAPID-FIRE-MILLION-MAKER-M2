@@ -109,7 +109,11 @@ class MarketScanner:
                         scenario_analysis=scenario_analysis,
                     )
                     try:
-                        if m5_bars and m15_bars:
+                        if (
+                            m5_bars and m15_bars
+                            and scenario_analysis.get("status") == "OBSERVATION_ONLY"
+                            and assessment.signal_bar_time > 0
+                        ):
                             self.scenario_journal.append_snapshot(
                                 symbol=symbol,
                                 observed_at=observed_at,
