@@ -384,9 +384,11 @@ async def download_execution_journal() -> StreamingResponse:
     output = io.StringIO()
     writer = csv.writer(output)
     writer.writerow(["timestamp", "event", "symbol", "direction", "volume", "ticket",
-                     "reason", "floating_pnl", "target", "complete", "remaining_tickets",
-                     "deal_type", "deal_entry", "profit", "commission", "swap", "fee",
-                     "position_id", "comment", "details"])
+                     "campaign_id", "signal_bar_time", "requested_volume",
+                     "signal_reference_price", "fill_price", "signal_stop_loss",
+                     "signal_take_profit", "reason", "floating_pnl", "target", "complete",
+                     "remaining_tickets", "deal_type", "deal_entry", "profit", "commission",
+                     "swap", "fee", "position_id", "comment", "details"])
     if path.exists():
         with path.open("r", encoding="utf-8") as handle:
             for line in handle:
@@ -397,8 +399,12 @@ async def download_execution_journal() -> StreamingResponse:
                 writer.writerow([
                     item.get("timestamp"), item.get("event"), item.get("symbol"),
                     item.get("direction"), item.get("volume"), item.get("ticket"),
-                    item.get("reason"), item.get("floating_pnl"), item.get("target"),
-                    item.get("complete"), json.dumps(item.get("remaining_tickets", [])),
+                    item.get("campaign_id"), item.get("signal_bar_time"),
+                    item.get("requested_volume"), item.get("signal_reference_price"),
+                    item.get("fill_price"), item.get("signal_stop_loss"),
+                    item.get("signal_take_profit"), item.get("reason"),
+                    item.get("floating_pnl"), item.get("target"), item.get("complete"),
+                    json.dumps(item.get("remaining_tickets", [])),
                     "", "", "", "", "", "", "", "", json.dumps(item, default=str),
                 ])
     if adapter is not None and snapshot()["connection"] == "CONNECTED":
@@ -411,9 +417,10 @@ async def download_execution_journal() -> StreamingResponse:
                 writer.writerow([
                     datetime.fromtimestamp(int(deal["time"]), UTC).isoformat(), "BROKER_DEAL",
                     deal.get("symbol"), "", deal.get("volume"), deal.get("ticket"),
-                    "", "", "", "", "", deal.get("type"), deal.get("entry"),
-                    deal.get("profit"), deal.get("commission"), deal.get("swap"),
-                    deal.get("fee"), deal.get("position_id"), deal.get("comment"),
+                    "", "", "", "", "", "", "", "", "", "", "", "", "",
+                    deal.get("type"), deal.get("entry"), deal.get("profit"),
+                    deal.get("commission"), deal.get("swap"), deal.get("fee"),
+                    deal.get("position_id"), deal.get("comment"),
                     json.dumps(deal, default=str),
                 ])
         except Exception as exc:
