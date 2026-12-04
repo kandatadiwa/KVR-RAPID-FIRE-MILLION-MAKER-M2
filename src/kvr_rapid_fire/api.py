@@ -528,7 +528,7 @@ def download_ema_interaction_journal() -> StreamingResponse:
         raise HTTPException(status_code=503, detail="MT5 scanner is not initialized.")
     output = io.StringIO()
     columns = [
-        "observed_at", "tick_time_msc", "symbol", "ema", "event",
+        "observed_at", "tick_time_msc", "m1_bar_time", "symbol", "ema", "event",
         "reaction_state", "reaction_phase", "reaction_direction", "origin_side",
         "touch_count", "confirmation_count", "price_mid", "ema_level",
         "distance", "distance_atr", "atr", "absorption_assessment", "source",
