@@ -1,4 +1,4 @@
-from functools import lru_cache
+﻿from functools import lru_cache
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -13,16 +13,21 @@ class Settings(BaseSettings):
     trading_enabled: bool = False
     execution_armed: bool = False
     risk_per_trade: float = Field(default=4.0, gt=0, le=10)
+    positions_per_setup: int = Field(default=2, ge=1, le=2)
     max_total_open_risk: float = Field(default=15.0, gt=0, le=20)
     max_positions_per_asset: int = Field(default=3, ge=1, le=10)
+    trailing_enabled: bool = False
+    trailing_activation_r: float = Field(default=1.0, gt=0, le=5)
+    trailing_atr_multiple: float = Field(default=1.5, gt=0, le=10)
     virtual_capital_usd: float = Field(default=100.0, gt=0)
+    basket_profit_target_usd: float = Field(default=8.0, gt=0, le=1000)
     m1_bars: int = Field(default=300, ge=100, le=5000)
     max_spread_atr_fraction: float = Field(default=0.15, gt=0, le=1)
     min_tick_age_seconds: int = Field(default=120, ge=1, le=3600)
     mt5_path: str = ""
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8765, ge=1024, le=65535)
-    scan_interval_seconds: int = Field(default=20, ge=5, le=300)
+    scan_interval_seconds: int = Field(default=1, ge=1, le=300)
 
     @field_validator("account_mode")
     @classmethod

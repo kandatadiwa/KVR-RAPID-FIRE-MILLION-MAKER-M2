@@ -11,7 +11,8 @@ def test_account_mode_is_normalized():
 
 
 def test_demo_risk_budgets_default_to_four_per_position_and_fifteen_combined():
-    settings = Settings()
+    settings = Settings(_env_file=None)
     assert settings.risk_per_trade == 4.0
+    assert settings.positions_per_setup == 2
     assert settings.max_total_open_risk == 15.0
     assert settings.max_positions_per_asset == 3
