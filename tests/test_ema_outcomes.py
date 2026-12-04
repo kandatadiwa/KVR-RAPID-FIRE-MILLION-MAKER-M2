@@ -67,6 +67,9 @@ def test_replay_uses_only_future_closed_bars_and_charges_explicit_costs():
     assert one_bar["ema"] == "EMA9"
     assert one_bar["reaction_state"] == "REJECTION_CONFIRMED"
     assert one_bar["observation_count"] == 1
+    assert one_bar["positive_net_follow_through_count"] == 1
+    assert one_bar["negative_net_follow_through_count"] == 0
+    assert one_bar["flat_after_costs_count"] == 0
     assert one_bar["mean_gross_directional_return_bps"] == 100.0
     assert one_bar["mean_net_directional_return_bps"] == 90.0
     row = next(item for item in report["observations"] if item["horizon_m1_bars"] == 1)
@@ -90,6 +93,9 @@ def test_replay_measures_downward_penetration_direction_separately():
     metric = report["metrics"][0]
     assert metric["ema"] == "EMA21"
     assert metric["reaction_direction"] == "DOWN"
+    assert metric["positive_net_follow_through_count"] == 0
+    assert metric["negative_net_follow_through_count"] == 1
+    assert metric["flat_after_costs_count"] == 0
     assert metric["mean_gross_directional_return_bps"] == -100.0
     assert metric["mean_net_directional_return_bps"] == -110.0
 
@@ -210,4 +216,24 @@ def test_replay_accepts_individual_tick_journal_rows_with_m1_context_and_price_m
     assert report["observations"][0]["quote_midpoint_reference"] == 100.0
     assert report["observations"][0]["future_window_start_time"] == (
         epoch("2026-12-04T12:01:00+00:00")
+    )
+
+
+def test_replay_reports_flat_after_costs_count_explicitly():
+    report = evaluate_ema_reaction_outcomes(
+        [sample_snapshot(quote=101.0)],
+        {"XAUUSD": future_bars()},
+        {"XAUUSD": 0.0},
+        horizons=(1,),
+    )
+    metric = report["metrics"][0]
+    assert metric["observation_count"] == 1
+    assert metric["positive_net_follow_through_count"] == 0
+    assert metric["negative_net_follow_through_count"] == 0
+    assert metric["flat_after_costs_count"] == 1
+    assert (
+        metric["positive_net_follow_through_count"]
+        + metric["negative_net_follow_through_count"]
+        + metric["flat_after_costs_count"]
+        == metric["observation_count"]
     )
