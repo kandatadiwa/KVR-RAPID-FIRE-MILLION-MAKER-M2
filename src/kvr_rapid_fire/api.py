@@ -565,6 +565,22 @@ def broker_journal_progress() -> dict[str, Any]:
         "review_required_position_count": sum(
             item["requires_review"] for item in positions
         ),
+        # Realized broker P/L includes booked exit P/L and costs on every
+        # KVR position, including partial exits; floating P/L is never included.
+        "realized_total_net_pnl": round(
+            sum(item["realized_net_pnl"] for item in positions), 8
+        ),
+        "realized_closed_net_pnl": round(
+            sum(
+                item["realized_net_pnl"] for item in positions
+                if item["status"] == "CLOSED"
+            ),
+            8,
+        ),
+        "realized_verified_net_pnl": round(
+            sum(item["realized_net_pnl"] for item in completed), 8
+        ),
+        # Retain the legacy field for existing consumers.
         "realized_net_pnl": round(
             sum(item["realized_net_pnl"] for item in completed), 8
         ),
