@@ -133,16 +133,26 @@ def attach_campaign_metadata(
         events = [orders_by_ticket[ticket] for ticket in order_tickets if ticket in orders_by_ticket]
         campaigns = {str(event["campaign_id"]) for event in events}
         item["campaign_order_tickets"] = order_tickets
-        item["campaign_id"] = next(iter(campaigns)) if len(campaigns) == 1 else None
+        fully_resolved = bool(order_tickets) and len(events) == len(order_tickets)
+        item["campaign_id"] = (
+            next(iter(campaigns)) if fully_resolved and len(campaigns) == 1 else None
+        )
+        signal_times = {
+            int(event["signal_bar_time"])
+            for event in events
+            if event.get("signal_bar_time") is not None
+        }
         item["signal_bar_time"] = (
-            int(events[0]["signal_bar_time"])
-            if len(campaigns) == 1 and events[0].get("signal_bar_time") is not None
+            next(iter(signal_times))
+            if fully_resolved and len(campaigns) == 1 and len(signal_times) == 1
             else None
         )
-        if len(campaigns) == 1:
-            item["campaign_link_status"] = "MATCHED"
-        elif len(campaigns) > 1:
+        if len(campaigns) > 1:
             item["campaign_link_status"] = "MULTIPLE_CAMPAIGNS_REVIEW"
+        elif fully_resolved and len(campaigns) == 1:
+            item["campaign_link_status"] = "MATCHED"
+        elif campaigns:
+            item["campaign_link_status"] = "PARTIAL_MATCH"
         else:
             item["campaign_link_status"] = "UNMATCHED"
         enriched.append(item)
