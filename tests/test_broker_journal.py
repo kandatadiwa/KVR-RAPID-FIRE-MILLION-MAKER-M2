@@ -271,7 +271,7 @@ def test_closed_position_summary_excludes_open_and_review_positions():
     assert summary["gross_profit"] == 12.0
     assert summary["gross_loss"] == 4.0
     assert summary["profit_factor"] == 3.0
-    assert summary["average_net_pnl"] == 8 / 3
+    assert summary["average_net_pnl"] == round(8 / 3, 8)
     assert summary["median_holding_seconds"] == 200
     assert {row["key"] for row in summary["by_symbol"]} == {"XAUUSD", "EURUSD"}
     assert {row["key"] for row in summary["by_direction"]} == {"BUY", "SELL"}
