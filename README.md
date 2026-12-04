@@ -219,7 +219,7 @@ The scanner evaluates every visible Market Watch instrument on each scan cycle. 
 
 Execution is disabled by default. To enable the DEMO-only order path locally, set ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, and EXECUTION_ARMED=true in .env, then restart the application.
 
-Initial fixed-dollar guardrails (in the MT5 account currency) are RISK_PER_TRADE=4.00 maximum stop risk per position, MAX_TOTAL_OPEN_RISK=15.00 maximum combined open stop risk across the account, and MAX_POSITIONS_PER_ASSET=3. These are stop-loss exposure ceilings, not early-close thresholds: normal adverse price movement does not itself close a position. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. It allows up to three open positions per symbol, checks the broker order_check result, and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
+Initial fixed-dollar guardrails (in the MT5 account currency) are RISK_PER_TRADE=4.00 maximum stop risk per position, MAX_TOTAL_OPEN_RISK=15.00 maximum combined open stop risk across the account, and MAX_POSITIONS_PER_ASSET=3. These are stop-loss exposure ceilings, not early-close thresholds: normal adverse price movement does not itself close a position. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. It allows up to three open positions per symbol, checks the broker order_check result, and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol. KVR also blocks an opposite-direction KVR-owned position on the same symbol; same-direction add-ons remain subject to slot and risk checks.
 
 This is experimental DEMO execution, not a validated profitable strategy. Basket harvesting closes KVR-magic positions when their aggregate floating profit reaches the configured +5.00 account-currency target; the independent manager reconciles broker positions and retries unresolved closes. ATR trailing can modify KVR-owned stops only when explicitly enabled. Manual and foreign-magic positions are excluded from these management actions. REAL, CONTEST, and unknown account modes are rejected. Verify broker symbol specifications, contract sizing, close behaviour, and DEMO execution before arming.
 
@@ -562,9 +562,17 @@ protective-stop management. CLOSE first pauses entries, then submits ticket-spec
 close requests for KVR magic-number positions only and verifies the result against a
 fresh broker position snapshot. Manual and foreign-magic positions are excluded.
 
-The Download Journal control exports the local persistent JSONL execution event journal
-as CSV. It includes control actions, submitted/blocked entries, and basket harvest
-trigger/retry/completion events. The +5.00 trigger is based on broker position profit plus
-swap; separately booked commission, fees and close slippage can change realized net P/L.
-Do not enable unattended DEMO execution until all automated checks and supervised broker
-close/reconciliation tests pass. Never arm this system on a REAL account.
+DOWNLOAD JOURNAL exports the local persistent JSONL execution event journal plus
+recent broker deals as CSV. It includes control actions, submitted/blocked entries, and
+basket harvest trigger/retry/completion events. DOWNLOAD RECONCILED TRADES calls
+`GET /api/journal/reconciled.csv?days=365`, filters to the KVR magic number, and groups
+broker deals by MT5 position identifier. It reports OPEN, PARTIALLY_CLOSED, CLOSED, or
+REVIEW_REQUIRED status, weighted entry/exit prices, volumes, deal tickets, realized
+profit, commission, swap, fees, and realized net P/L. Reversals and unclassified deal
+entries are flagged for review rather than silently misreported. This export depends on
+deal history still available from the connected broker terminal; it is not yet an
+immutable local archive of every broker event. The +5.00 trigger is based on broker
+position profit plus swap; separately booked commission, fees and close slippage can
+change realized net P/L. Do not enable unattended DEMO execution until all automated
+checks and supervised broker close/reconciliation tests pass. Never arm this system on
+a REAL account.
