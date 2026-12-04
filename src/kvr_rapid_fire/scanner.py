@@ -87,7 +87,13 @@ class MarketScanner:
     def _observe_ema_tick_batch(
         self, symbol: str, info: dict[str, Any], latest_tick: dict[str, Any],
         assessment: MarketAssessment,
-    ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+    ) -> tuple[
+        list[dict[str, Any]],
+        dict[str, Any],
+        list[dict[str, Any]],
+        list[dict[str, Any]],
+        list[dict[str, Any]],
+    ]:
         """Process ordered MT5 tick history, with a quote fallback when unavailable."""
         history_reader = getattr(self.adapter, "ticks_from", None)
         cursor = self._ema_tick_cursor_msc.get(symbol)
