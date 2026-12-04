@@ -9,7 +9,12 @@ from typing import Any
 
 from kvr_rapid_fire.ema_journal import EMAInteractionJournal
 from kvr_rapid_fire.ema_monitor import EMATouchMonitor
-from kvr_rapid_fire.intelligence import MarketAssessment, assess_symbol, rank_assessments
+from kvr_rapid_fire.intelligence import (
+    MarketAssessment,
+    assess_symbol,
+    rank_assessments,
+    validate_ohlc_history,
+)
 from kvr_rapid_fire.market_structure import (
     analyze_market_structure,
     combine_multi_timeframe_context,
@@ -63,7 +68,7 @@ class MarketScanner:
         history: list[dict[str, Any]],
     ) -> tuple[list[int], list[dict[str, Any]]]:
         """Precompute EMA/ATR values as they existed at each completed M1 candle."""
-        if len(history) < 15:
+        if len(history) < 15 or validate_ohlc_history(history) is not None:
             return [], []
         try:
             times = [int(item["time"]) for item in history]
