@@ -93,6 +93,9 @@ type BrokerJournalProgress = {
   open_position_count: number;
   partially_closed_position_count: number;
   review_required_position_count: number;
+  realized_total_net_pnl: number;
+  realized_closed_net_pnl: number;
+  realized_verified_net_pnl: number;
   realized_net_pnl: number;
   descriptive_performance: {
     position_count: number;
@@ -896,10 +899,11 @@ export default function App() {
       </div>
       {journalProgress ? <>
         <div className="research-metrics">
+          <Metric featured tone={journalProgress.realized_total_net_pnl >= 0 ? "positive" : "negative"} label="REALIZED TOTAL P/L" value={`${journalProgress.realized_total_net_pnl >= 0 ? "+" : ""}${fmt(journalProgress.realized_total_net_pnl, 2)} ${data.currency ?? ""}`} sub={`All KVR broker positions · includes booked partial exits and costs · excludes floating P/L`} />
+          <Metric label="Verified closed P/L" value={`${journalProgress.realized_verified_net_pnl >= 0 ? "+" : ""}${fmt(journalProgress.realized_verified_net_pnl, 2)} ${data.currency ?? ""}`} sub="Fully closed positions without reconciliation flags" />
           <Metric label="Completed positions" value={`${journalProgress.completed_position_count}/${journalProgress.target_completed_positions}`} sub={`${journalProgress.remaining_to_target} remaining to target`} />
           <Metric label="Archived broker deals" value={String(journalProgress.archived_deal_count)} sub={`${journalProgress.position_count} unique positions`} />
           <Metric label="Campaign-linked positions" value={String(journalProgress.campaign_linked_position_count)} sub={`${journalProgress.completed_campaign_linked_count} completed and matched`} />
-          <Metric label="Realized net P/L" value={`${fmt(journalProgress.realized_net_pnl, 2)} ${data.currency ?? ""}`} sub="Closed, reconciled positions only" />
         </div>
         <p className="muted">Descriptive DEMO sample: {journalProgress.descriptive_performance.position_count} closed positions · win rate {journalProgress.descriptive_performance.win_rate == null ? "—" : `${(journalProgress.descriptive_performance.win_rate * 100).toFixed(1)}%`} · profit factor {journalProgress.descriptive_performance.profit_factor == null ? "—" : fmt(journalProgress.descriptive_performance.profit_factor, 2)} · average net {journalProgress.descriptive_performance.average_net_pnl == null ? "—" : fmt(journalProgress.descriptive_performance.average_net_pnl, 2)} {data.currency ?? ""} · median hold {journalProgress.descriptive_performance.median_holding_seconds == null ? "—" : `${journalProgress.descriptive_performance.median_holding_seconds}s`}</p>
         <p className="muted">{journalProgress.descriptive_performance.interpretation}</p>
@@ -1218,6 +1222,7 @@ export default function App() {
     <footer>DEMO only. START requires explicit local arming. STOP pauses new entries; CLOSE closes KVR-owned positions only.</footer>
   </main>;
 }
-function Metric({label,value,sub}:{label:string;value:string;sub:string}) {
-  return <article className="metric"><p>{label}</p><strong>{value}</strong><small>{sub}</small></article>;
+function Metric({label,value,sub,featured=false,tone}:{label:string;value:string;sub:string;featured?:boolean;tone?:"positive"|"negative"}) {
+  const className = ["metric", featured ? "realized-total" : "", tone ?? ""].filter(Boolean).join(" ");
+  return <article className={className}><p>{label}</p><strong>{value}</strong><small>{sub}</small></article>;
 }
