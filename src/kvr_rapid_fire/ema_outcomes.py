@@ -6,7 +6,6 @@ from math import isfinite
 from statistics import fmean, median
 from typing import Any
 
-from .intelligence import validate_ohlc_history
 
 
 _CONFIRMED_REACTIONS = {
@@ -38,6 +37,8 @@ def evaluate_ema_reaction_outcomes(
     signature. Forward windows are disjoint for each symbol/EMA/horizon. The
     quote midpoint is an analytical reference, never represented as a broker fill.
     """
+    from .intelligence import validate_ohlc_history
+
     diagnostics = {
         "journal_snapshot_count": len(snapshots),
         "confirmed_reaction_count": 0,
