@@ -181,7 +181,7 @@ def test_scanner_processes_ordered_tick_history_and_deduplicates_overlap():
     assert baseline["ranked"][0]["ema_tick_feed"]["ticks_processed"] == 1
 
     adapter.tick_rows = [
-        _tick_row(base_time, 108.0, 108.01),  # repeated baseline boundary
+        {**adapter.tick_snapshot, "volume_real": 0.0, "flags": 0},  # repeated baseline boundary
         _tick_row(base_time + 50, 107.98, 107.99),
         _tick_row(base_time + 100, 108.02, 108.03),
     ]
