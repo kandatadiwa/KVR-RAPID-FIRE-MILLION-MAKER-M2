@@ -21,7 +21,7 @@ if errorlevel 1 (
 )
 if not exist ".venv\Scripts\python.exe" (
   echo [1/4] Creating isolated Python 3.13 environment...
-  py -3.13 -m venv .venv
+  py -3.13 -m venv --system-site-packages .venv
   if errorlevel 1 goto failed
 ) else (
   echo [1/4] Reusing existing M2 Python environment.
