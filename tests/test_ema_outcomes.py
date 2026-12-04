@@ -95,12 +95,20 @@ def test_replay_measures_downward_penetration_direction_separately():
 
 
 def test_unconfirmed_touches_are_not_misreported_as_directional_reactions():
-    interaction = {
-        "ema": "EMA9", "event": "TOUCH",
-        "reaction_state": "PENDING", "reaction_direction": "NONE",
-    }
+    interactions = [
+        {
+            "ema": "EMA9", "event": "TOUCH",
+            "reaction_state": "PENDING", "reaction_phase": "WATCHING",
+            "reaction_direction": "NONE",
+        },
+        {
+            "ema": "EMA21", "event": "CLEAR",
+            "reaction_state": "NONE", "reaction_phase": "IDLE",
+            "reaction_direction": "NONE",
+        },
+    ]
     report = evaluate_ema_reaction_outcomes(
-        [sample_snapshot(interactions=[interaction])],
+        [sample_snapshot(interactions=interactions)],
         {"XAUUSD": future_bars()},
         {"XAUUSD": 0.0},
         horizons=(1,),
