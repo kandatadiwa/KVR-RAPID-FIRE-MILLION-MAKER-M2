@@ -555,7 +555,10 @@ def replay_scenario_outcomes(
         raise HTTPException(status_code=503, detail="DEMO MT5 scanner is not initialized.")
     account = current_adapter.account_snapshot()
     if account.get("trade_mode") != "DEMO":
-        raise HTTPException(status_code=403, detail="Scenario replay requires a verified DEMO account.")
+        raise HTTPException(
+            status_code=403,
+            detail="Scenario replay requires a verified DEMO account.",
+        )
     snapshots = scanner_instance.scenario_journal.read_records()
     if not snapshots:
         return evaluate_scenario_outcomes([], {}, round_trip_cost_bps)
