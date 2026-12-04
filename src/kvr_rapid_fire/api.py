@@ -127,6 +127,7 @@ def _scan_once_locked() -> dict[str, Any]:
         ema_journal_errors=report.get("ema_journal_errors", []),
         timeframe_context_errors=report.get("timeframe_context_errors", []),
         scenario_journal_errors=report.get("scenario_journal_errors", []),
+        ema_tick_history_errors=report.get("ema_tick_history_errors", []),
         execution_mode=report["execution_mode"],
         execution_report=report["execution"],
         ranked=report["ranked"],
