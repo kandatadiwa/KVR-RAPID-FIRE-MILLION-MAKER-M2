@@ -97,3 +97,53 @@ def reconcile_broker_deals(deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
         reconciled,
         key=lambda item: (item["entry_time"] or 0, item["position_id"]),
     )
+
+
+
+def attach_campaign_metadata(
+    positions: list[dict[str, Any]],
+    deals: list[dict[str, Any]],
+    execution_events: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Link reconciled broker positions to submitted-order campaign metadata.
+
+    MT5 deal.order is matched to ORDER_SUBMITTED.ticket. A position is only
+    marked MATCHED when every associated KVR order resolves to one campaign.
+    """
+    orders_by_ticket: dict[int, dict[str, Any]] = {}
+    for event in execution_events:
+        if event.get("event") != "ORDER_SUBMITTED":
+            continue
+        ticket = int(event.get("ticket") or 0)
+        campaign_id = str(event.get("campaign_id") or "")
+        if ticket > 0 and campaign_id:
+            orders_by_ticket[ticket] = event
+
+    orders_by_position: dict[int, set[int]] = defaultdict(set)
+    for deal in deals:
+        position_id = int(deal.get("position_id") or 0)
+        order_ticket = int(deal.get("order") or 0)
+        if position_id > 0 and order_ticket > 0:
+            orders_by_position[position_id].add(order_ticket)
+
+    enriched: list[dict[str, Any]] = []
+    for position in positions:
+        item = dict(position)
+        order_tickets = sorted(orders_by_position.get(int(item["position_id"]), set()))
+        events = [orders_by_ticket[ticket] for ticket in order_tickets if ticket in orders_by_ticket]
+        campaigns = {str(event["campaign_id"]) for event in events}
+        item["campaign_order_tickets"] = order_tickets
+        item["campaign_id"] = next(iter(campaigns)) if len(campaigns) == 1 else None
+        item["signal_bar_time"] = (
+            int(events[0]["signal_bar_time"])
+            if len(campaigns) == 1 and events[0].get("signal_bar_time") is not None
+            else None
+        )
+        if len(campaigns) == 1:
+            item["campaign_link_status"] = "MATCHED"
+        elif len(campaigns) > 1:
+            item["campaign_link_status"] = "MULTIPLE_CAMPAIGNS_REVIEW"
+        else:
+            item["campaign_link_status"] = "UNMATCHED"
+        enriched.append(item)
+    return enriched
