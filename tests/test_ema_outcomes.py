@@ -12,14 +12,14 @@ def epoch(value):
 def sample_snapshot(
     *,
     observed_at="2026-12-04T12:00:30+00:00",
-    source_bar=epoch("2026-12-04T12:00:00+00:00"),
+    source_bar=None,
     quote=100.0,
     interactions=None,
 ):
     return {
         "symbol": "XAUUSD",
         "observed_at": observed_at,
-        "m1_bar_time": source_bar,
+        "m1_bar_time": source_bar if source_bar is not None else epoch("2026-12-04T12:00:00+00:00"),
         "quote_mid": quote,
         "ema_interactions": interactions if interactions is not None else [
             {
