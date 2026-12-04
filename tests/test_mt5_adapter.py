@@ -182,7 +182,8 @@ def test_deal_history_normalizes_costs_and_position_identity():
     assert deals == [{
         "ticket": 501, "order": 502, "position_id": 503,
         "time": 1_700_000_000, "time_msc": 1_700_000_000_123,
-        "type": 1, "entry": 1, "magic": 26112901, "symbol": "XAUUSD",
+        "type": 1, "type_name": "SELL", "entry": 1, "entry_name": "OUT",
+        "magic": 26112901, "symbol": "XAUUSD",
         "volume": 0.01, "price": 2000.0, "profit": 8.0,
         "commission": -0.2, "swap": -0.1, "fee": -0.05,
         "comment": "KVR-M2-DEMO",
