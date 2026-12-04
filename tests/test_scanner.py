@@ -234,6 +234,7 @@ def _tick_row(time_msc, bid, ask):
 def test_scanner_processes_ordered_tick_history_and_deduplicates_overlap():
     adapter = FakeAdapter()
     scanner = MarketScanner(adapter)
+    scanner.ema_journal = EMAInteractionJournal(tmp_path / "tick-boundary-ema.jsonl")
 
     baseline = scanner.scan()
     base_time = adapter.tick_snapshot["time_msc"]
@@ -382,7 +383,9 @@ def test_m1_indicator_context_rejects_ticks_before_history_or_after_a_gap():
     assert after_gap is None
 
 
-def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time():
+def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time(tmp_path):
+    from kvr_rapid_fire.ema_journal import EMAInteractionJournal
+
     adapter = FakeAdapter()
     last_open = adapter.bars[-1]["time"]
     tick_before_close = (last_open + 59) * 1000 + 900
