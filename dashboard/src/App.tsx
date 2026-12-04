@@ -81,6 +81,37 @@ type ScenarioOutcomeMetric = {
   mean_adverse_excursion_bps: number;
   round_trip_cost_assumption_bps: number;
 };
+type ScenarioOutcomeObservation = {
+  observed_at: string;
+  symbol: string;
+  m1_source_bar_time: number;
+  m5_source_bar_time: number;
+  m15_source_bar_time: number;
+  m1_close_at_observation: number;
+  scenario: string;
+  scenario_status: string;
+  direction: string;
+  support_points: number;
+  opposition_points: number;
+  net_evidence_points: number;
+  supporting_evidence: {points:number;evidence:string}[];
+  opposing_evidence: {points:number;evidence:string}[];
+  next_confirmation: string;
+  invalidation: string;
+  horizon_m1_bars: number;
+  quote_midpoint_reference: number;
+  future_window_start_time: number;
+  future_window_end_time: number;
+  future_window_bar_count: number;
+  exit_close_price: number;
+  gross_directional_return_bps: number;
+  round_trip_cost_assumption_bps: number;
+  net_directional_return_bps: number;
+  favourable_excursion_bps: number;
+  adverse_excursion_bps: number;
+  outcome_label: string;
+  sampling_rule: string;
+};
 type ScenarioOutcomeReport = {
   status: string;
   measurement: string;
@@ -88,6 +119,7 @@ type ScenarioOutcomeReport = {
   sampling_rule: string;
   horizons_m1_bars: number[];
   metrics: ScenarioOutcomeMetric[];
+  observations: ScenarioOutcomeObservation[];
   diagnostics: {
     journal_snapshot_count: number;
     unique_source_bar_count: number;
@@ -807,6 +839,42 @@ export default function App() {
     }
   };
 
+  const downloadScenarioOutcomeObservations = () => {
+    const observations = scenarioOutcomeReport?.observations ?? [];
+    if (!observations.length) {
+      setScenarioOutcomeMessage("There are no completed directional outcome rows to export.");
+      return;
+    }
+    const columns = [
+      "observed_at", "symbol", "m1_source_bar_time", "m5_source_bar_time",
+      "m15_source_bar_time", "m1_close_at_observation", "scenario",
+      "scenario_status", "direction", "support_points", "opposition_points",
+      "net_evidence_points", "supporting_evidence", "opposing_evidence",
+      "next_confirmation", "invalidation", "horizon_m1_bars",
+      "quote_midpoint_reference", "future_window_start_time",
+      "future_window_end_time", "future_window_bar_count", "exit_close_price",
+      "gross_directional_return_bps", "round_trip_cost_assumption_bps",
+      "net_directional_return_bps", "favourable_excursion_bps",
+      "adverse_excursion_bps", "outcome_label", "sampling_rule",
+    ] as const;
+    const lines = [
+      columns.join(","),
+      ...observations.map(row => columns.map(key =>
+        JSON.stringify(row[key] ?? "")
+      ).join(",")),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "KVR_RAPID_FIRE_scenario_outcomes_" +
+      new Date().toISOString().replace(/[:.]/g, "-") + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setScenarioOutcomeMessage("Exported " + observations.length + " row-level scenario outcomes.");
+  };
   const runScenarioOutcomeReplay = async () => {
     const roundTripCosts: Record<string, number> = {};
     for (const row of data.ranked) {
@@ -1123,6 +1191,9 @@ export default function App() {
         </button>
         {scenarioOutcomeMessage && <div className="notice">{scenarioOutcomeMessage}</div>}
         {scenarioOutcomeReport && <>
+          <button className="secondary" onClick={downloadScenarioOutcomeObservations} disabled={!scenarioOutcomeReport.observations.length}>
+            DOWNLOAD ROW-LEVEL OUTCOME CSV ({scenarioOutcomeReport.observations.length})
+          </button>
           <p className="research-disclaimer">{scenarioOutcomeReport.interpretation}</p>
           <p className="muted">
             {scenarioOutcomeReport.measurement} · horizons: {scenarioOutcomeReport.horizons_m1_bars.join(", ")} M1 bars ·
