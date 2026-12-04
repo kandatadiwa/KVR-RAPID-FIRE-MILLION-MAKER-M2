@@ -178,6 +178,9 @@ async def broker_archive_loop() -> None:
                 if captured:
                     logger.info("Archived %s new KVR broker deals", captured)
         except Exception as exc:
+            # A failed sync invalidates the rolling-window assumption. The next
+            # successful cycle must backfill the full recovery window again.
+            bootstrapped = False
             logger.exception("Broker deal archive sync failed")
             update_state(broker_archive_last_error=str(exc))
         await asyncio.sleep(15)
