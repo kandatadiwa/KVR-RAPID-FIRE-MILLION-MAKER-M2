@@ -888,12 +888,16 @@ def _scenario_test_journal(tmp_path):
     from kvr_rapid_fire.scenario_journal import ScenarioHypothesisJournal
 
     journal = ScenarioHypothesisJournal(tmp_path / "scenario_hypotheses.jsonl")
+    from datetime import UTC, datetime
+
+    observed_at = "2026-12-04T12:00:30+00:00"
+    observed_epoch = int(datetime.fromisoformat(observed_at).astimezone(UTC).timestamp())
     journal.append_snapshot(
         symbol="XAUUSD",
-        observed_at="2026-12-04T12:00:30+00:00",
-        m1_bar_time=1_796_400_000,
-        m5_bar_time=1_796_399_700,
-        m15_bar_time=1_796_399_100,
+        observed_at=observed_at,
+        m1_bar_time=observed_epoch - 60,
+        m5_bar_time=observed_epoch - 300,
+        m15_bar_time=observed_epoch - 900,
         m1_close=100.0,
         quote_mid=100.0,
         multi_timeframe_context={
