@@ -155,6 +155,49 @@ def test_scanner_persists_scenario_snapshots_only_when_context_is_ready(tmp_path
     assert len(records) == 1
     assert records[0]["scenario_analysis"]["status"] == "OBSERVATION_ONLY"
     assert records[0]["m1_bar_time"] > 0
+    assert records[0]["observed_at"] == datetime.fromtimestamp(
+        scanner.adapter.tick_snapshot["time_msc"] / 1000.0, tz=UTC,
+    ).isoformat()
+    assert records[0]["quote_mid"] == pytest.approx(108.005)
+
+
+def test_scanner_does_not_journal_scenario_without_a_valid_broker_quote(tmp_path):
+    adapter = FakeAdapter()
+    adapter.tick = lambda symbol: None
+    scanner = MarketScanner(adapter)
+    from kvr_rapid_fire.scenario_journal import ScenarioHypothesisJournal
+
+    scanner.scenario_journal = ScenarioHypothesisJournal(
+        tmp_path / "scenario_hypotheses.jsonl"
+    )
+    report = scanner.scan()
+
+    assert report["scenario_journal_errors"] == []
+    assert scanner.scenario_journal.read_records() == []
+
+
+@pytest.mark.parametrize(
+    "invalid_tick",
+    [
+        {"time_msc": 0, "bid": 108.0, "ask": 108.01},
+        {"time_msc": 1_700_000_000_000, "bid": 0.0, "ask": 108.01},
+        {"time_msc": 1_700_000_000_000, "bid": 108.0, "ask": 108.0},
+        {"time_msc": 1_700_000_000_000, "bid": float("nan"), "ask": 108.01},
+    ],
+)
+def test_scanner_skips_scenario_journal_for_invalid_broker_quote(tmp_path, invalid_tick):
+    adapter = FakeAdapter()
+    adapter.tick = lambda symbol: invalid_tick
+    scanner = MarketScanner(adapter)
+    from kvr_rapid_fire.scenario_journal import ScenarioHypothesisJournal
+
+    scanner.scenario_journal = ScenarioHypothesisJournal(
+        tmp_path / "scenario_hypotheses.jsonl"
+    )
+    report = scanner.scan()
+
+    assert report["scenario_journal_errors"] == []
+    assert scanner.scenario_journal.read_records() == []
 
 
 def _tick_row(time_msc, bid, ask):
