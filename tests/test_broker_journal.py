@@ -210,3 +210,23 @@ def test_campaign_context_conflicts_are_not_silently_collapsed():
     assert result[0]["campaign_link_status"] == "MATCHED"
     assert result[0]["signal_context_status"] == "CONFLICT"
     assert result[0]["signal_reference_price"] is None
+
+
+def test_campaign_signal_context_is_partial_when_order_metadata_is_missing():
+    from kvr_rapid_fire.broker_journal import attach_campaign_metadata
+
+    result = attach_campaign_metadata(
+        [{"position_id": 9021, "status": "CLOSED"}],
+        [{"order": 401, "position_id": 9021}],
+        [{
+            "event": "ORDER_SUBMITTED",
+            "ticket": 401,
+            "campaign_id": "CAMPAIGN-PARTIAL",
+            "signal_bar_time": 500,
+            "signal_reference_price": 2000.0,
+        }],
+    )
+
+    assert result[0]["campaign_link_status"] == "MATCHED"
+    assert result[0]["signal_context_status"] == "PARTIAL"
+    assert result[0]["requested_volume_total"] is None
