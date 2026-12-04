@@ -80,6 +80,14 @@ type BrokerJournalProgress = {
   partially_closed_position_count: number;
   review_required_position_count: number;
   realized_net_pnl: number;
+  descriptive_performance: {
+    position_count: number;
+    win_rate: number | null;
+    profit_factor: number | null;
+    average_net_pnl: number | null;
+    median_holding_seconds: number | null;
+    interpretation: string;
+  };
   last_sync: string | null;
   last_sync_error: string | null;
 };
@@ -860,6 +868,8 @@ export default function App() {
           <Metric label="Campaign-linked positions" value={String(journalProgress.campaign_linked_position_count)} sub={`${journalProgress.completed_campaign_linked_count} completed and matched`} />
           <Metric label="Realized net P/L" value={`${fmt(journalProgress.realized_net_pnl, 2)} ${data.currency ?? ""}`} sub="Closed, reconciled positions only" />
         </div>
+        <p className="muted">Descriptive DEMO sample: {journalProgress.descriptive_performance.position_count} closed positions · win rate {journalProgress.descriptive_performance.win_rate == null ? "—" : `${(journalProgress.descriptive_performance.win_rate * 100).toFixed(1)}%`} · profit factor {journalProgress.descriptive_performance.profit_factor == null ? "—" : fmt(journalProgress.descriptive_performance.profit_factor, 2)} · average net {journalProgress.descriptive_performance.average_net_pnl == null ? "—" : fmt(journalProgress.descriptive_performance.average_net_pnl, 2)} {data.currency ?? ""} · median hold {journalProgress.descriptive_performance.median_holding_seconds == null ? "—" : `${journalProgress.descriptive_performance.median_holding_seconds}s`}</p>
+        <p className="muted">{journalProgress.descriptive_performance.interpretation}</p>
         <p className="muted">Signal context: {journalProgress.signal_context_complete_count} complete · {journalProgress.signal_context_partial_count} partial · {journalProgress.signal_context_conflict_count} conflicting</p>
         <p className="muted">Open: {journalProgress.open_position_count} · Partial: {journalProgress.partially_closed_position_count} · Review required: {journalProgress.review_required_position_count} · Partial campaign links: {journalProgress.campaign_partial_match_position_count} · Unmatched: {journalProgress.campaign_unmatched_position_count} · Multiple campaigns: {journalProgress.campaign_multiple_match_review_count}</p>
         <p className="muted">Last archive sync: {journalProgress.last_sync ? new Date(journalProgress.last_sync).toLocaleString() : "Waiting for first broker-history sync"}{journalProgress.last_sync_error ? ` · Sync warning: ${journalProgress.last_sync_error}` : ""}</p>
