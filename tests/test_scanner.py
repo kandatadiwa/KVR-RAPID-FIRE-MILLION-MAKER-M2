@@ -57,6 +57,10 @@ def test_scanner_includes_per_symbol_history_quality():
     assert report["history_quality"]["TEST"]["bar_count"] == 100
     assert report["history_quality"]["TEST"]["gap_count"] == 0
     assert report["ranked"][0]["symbol"] == "TEST"
+    interactions = report["ranked"][0]["ema_interactions"]
+    assert [item["ema"] for item in interactions] == ["EMA9", "EMA21", "EMA50"]
+    assert all(item["event"] in {"TOUCH", "APPROACH", "CLEAR", "CROSS_UP", "CROSS_DOWN"}
+               for item in interactions)
 
 
 def test_scanner_reports_history_gaps_without_aborting_scan():
