@@ -344,7 +344,7 @@ The durable DEMO broker journal is now implemented in M2:
   are explicitly classified.
 - `GET /api/journal/progress` reports unique broker position counts toward the
   500 closed-position target, campaign-link and signal-context quality, and
-  descriptive closed-position performance by symbol, direction and signal
+  realized total net P/L across all KVR positions (including booked partial-exit P/L and costs, excluding floating P/L), verified fully-closed net P/L, and descriptive closed-position performance by symbol, direction and signal
   regime. The dashboard refreshes this evidence panel every 15 seconds.
 
 The 500-trade target counts unique, fully closed MT5 position identifiers.
