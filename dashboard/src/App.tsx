@@ -1116,7 +1116,7 @@ export default function App() {
         <button onClick={() => void runPredictiveWalkForwardAll()} disabled={!connected || !data.ranked.length || walkForwardLoading}>
           {walkForwardLoading ? "Running predictive walk-forward…" : "Run predictive walk-forward across Market Watch"}
         </button>
-        <button onClick={() => void runScenarioOutcomeReplay()} disabled={!connected || !scenarioOutcomeLoading && !data.ranked.length || scenarioOutcomeLoading}>
+        <button onClick={() => void runScenarioOutcomeReplay()} disabled={!connected || scenarioOutcomeLoading}>
           {scenarioOutcomeLoading ? "Replaying scenario outcomes…" : "Replay recorded scenario hypotheses"}
         </button>
         {scenarioOutcomeMessage && <div className="notice">{scenarioOutcomeMessage}</div>}
