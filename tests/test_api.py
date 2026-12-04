@@ -971,6 +971,9 @@ def test_scenario_outcome_replay_endpoint_is_demo_only_and_uses_future_closed_ba
     assert len(body["metrics"]) == 3
     assert body["metrics"][0]["mean_net_directional_return_bps"] == 190.0
     assert body["metrics"][0]["round_trip_cost_assumption_bps"] == 10.0
+    assert len(body["observations"]) == 3
+    assert body["diagnostics"]["outcome_observation_row_count"] == 3
+    assert body["observations"][0]["outcome_label"] == "POSITIVE_NET_FOLLOW_THROUGH"
 
 
 def test_scenario_outcome_replay_rejects_real_account(monkeypatch, tmp_path):
