@@ -830,6 +830,10 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(
     assert report["completed_campaign_linked_count"] == 1
     assert report["signal_context_complete_count"] == 1
     assert report["realized_net_pnl"] == 9.8
+    assert report["descriptive_performance"]["position_count"] == 1
+    assert report["descriptive_performance"]["win_rate"] == 1.0
+    assert report["descriptive_performance"]["average_net_pnl"] == 9.8
+    assert report["descriptive_performance"]["by_signal_regime"][0]["key"] == "TREND"
 
     import asyncio
 
