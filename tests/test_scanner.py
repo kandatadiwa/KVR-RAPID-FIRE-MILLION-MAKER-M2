@@ -379,22 +379,25 @@ def test_m1_indicator_context_rejects_ticks_before_history_or_after_a_gap():
 
 def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time():
     adapter = FakeAdapter()
+    last_open = adapter.bars[-1]["time"]
+    tick_before_close = (last_open + 59) * 1000 + 900
+    tick_after_close = (last_open + 60) * 1000 + 100
+    adapter.tick_snapshot = _tick_row(tick_before_close, 108.0, 108.01)
     scanner = MarketScanner(adapter)
+
     baseline = scanner.scan()
-    base_time = adapter.tick_snapshot["time_msc"]
     baseline_context = MarketScanner._m1_context_for_tick(
         adapter.tick_snapshot,
         *MarketScanner._build_m1_indicator_contexts(adapter.bars),
     )
     assert baseline_context is not None
+    assert baseline_context["m1_bar_time"] == adapter.bars[-2]["time"]
+    assert baseline["ranked"][0]["ema_tick_feed"]["ticks_skipped_no_m1_context"] == 0
 
-    # Shift the tick sequence across an M1 boundary; the later tick must use
-    # the newly completed bar, while the earlier tick retains the prior EMA/ATR.
-    last_open = adapter.bars[-1]["time"]
-    tick_before_close = (last_open + 59) * 1000 + 900
-    tick_after_close = (last_open + 60) * 1000 + 100
+    # The second batch crosses the M1 close boundary. The first tick uses the
+    # preceding closed bar; the second uses the newly completed final bar.
     adapter.tick_rows = [
-        _tick_row(tick_before_close, 108.00, 108.01),
+        dict(adapter.tick_snapshot),
         _tick_row(tick_after_close, 108.02, 108.03),
     ]
     adapter.tick_snapshot = _tick_row(tick_after_close, 108.02, 108.03)
@@ -402,7 +405,6 @@ def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time():
     report = scanner.scan()
     records = scanner.ema_journal.read_records()
     assert report["ranked"][0]["ema_tick_feed"]["ticks_skipped_no_m1_context"] == 0
-    assert records
     before_record = next(
         record for record in records
         if record["tick_time_msc"] == tick_before_close
@@ -413,7 +415,5 @@ def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time():
     )
     assert before_record["m1_bar_time"] == adapter.bars[-2]["time"]
     assert after_record["m1_bar_time"] == adapter.bars[-1]["time"]
-    assert before_record["atr"] == pytest.approx(
-        atr(adapter.bars[:-1])
-    )
+    assert before_record["atr"] == pytest.approx(atr(adapter.bars[:-1]))
     assert after_record["atr"] == pytest.approx(atr(adapter.bars))
