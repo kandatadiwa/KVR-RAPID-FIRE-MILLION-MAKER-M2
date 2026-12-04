@@ -784,7 +784,27 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(t
             "swap": 0.0, "fee": 0.0,
         },
     ])
+    import json
+    from types import SimpleNamespace
+
+    execution_journal = tmp_path / "execution_journal.jsonl"
+    execution_journal.write_text(
+        "\\n".join([
+            json.dumps({
+                "event": "ORDER_SUBMITTED", "ticket": 101,
+                "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
+            }),
+            json.dumps({
+                "event": "ORDER_SUBMITTED", "ticket": 102,
+                "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
+            }),
+        ]) + "\\n",
+        encoding="utf-8",
+    )
     monkeypatch.setattr(api, "broker_archive", archive)
+    monkeypatch.setattr(
+        api, "execution_engine", SimpleNamespace(journal_path=execution_journal)
+    )
 
     report = api.broker_journal_progress()
 
@@ -794,4 +814,6 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(t
     assert report["completed_position_count"] == 1
     assert report["remaining_to_target"] == 499
     assert report["open_position_count"] == 1
+    assert report["campaign_linked_position_count"] == 1
+    assert report["completed_campaign_linked_count"] == 1
     assert report["realized_net_pnl"] == 9.8
