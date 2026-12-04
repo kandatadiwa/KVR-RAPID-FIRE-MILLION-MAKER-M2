@@ -14,6 +14,7 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from kvr_rapid_fire.config import get_settings
+from kvr_rapid_fire.broker_journal import reconcile_broker_deals
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
@@ -314,6 +315,55 @@ async def close_kvr_positions() -> dict[str, Any]:
     except Exception as exc:
         update_state(last_error=str(exc))
         raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+@app.get("/api/journal/reconciled.csv")
+async def download_reconciled_trade_journal(
+    days: int = Query(default=365, ge=1, le=3650),
+) -> StreamingResponse:
+    """Export KVR DEMO broker deals reconciled by position identifier."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None or execution_engine is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO execution engine is not connected.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="Broker journal export is DEMO-only.")
+    try:
+        deals = await asyncio.to_thread(adapter.deal_history, days)
+        kvr_deals = [
+            deal for deal in deals
+            if int(deal.get("magic") or 0) == execution_engine.magic
+        ]
+        positions = reconcile_broker_deals(kvr_deals)
+    except Exception as exc:
+        logger.exception("Reconciled broker journal export failed")
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    output = io.StringIO()
+    writer = csv.writer(output)
+    columns = [
+        "position_id", "symbol", "direction", "status", "entry_time", "close_time",
+        "entry_volume", "closed_volume", "open_volume", "average_entry_price",
+        "average_exit_price", "deal_count", "deal_tickets", "realized_profit",
+        "commission", "swap", "fee", "realized_net_pnl", "requires_review",
+    ]
+    writer.writerow(columns)
+    for position in positions:
+        writer.writerow([
+            position.get(column) if column != "deal_tickets"
+            else json.dumps(position.get(column, []))
+            for column in columns
+        ])
+    output.seek(0)
+    filename = (
+        "KVR_RAPID_FIRE_reconciled_positions_"
+        f"{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
+    )
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.get("/api/journal.csv")
