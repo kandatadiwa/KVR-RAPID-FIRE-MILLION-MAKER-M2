@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import time
 from uuid import uuid4
@@ -80,6 +81,19 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert report["submitted"] == 4
     assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
     assert len(adapter.sent) == 4
+
+    with open(engine.journal_path, encoding="utf-8") as handle:
+        events = [json.loads(line) for line in handle]
+    submitted = [event for event in events if event["event"] == "ORDER_SUBMITTED"]
+    assert len(submitted) == 4
+    assert {event["campaign_id"] for event in submitted} == {
+        "KVR-EURUSD-BUY-100",
+        "KVR-XAUUSD-SELL-100",
+    }
+    assert all(event["signal_bar_time"] == 100 for event in submitted)
+    assert all(event["requested_volume"] == event["volume"] for event in submitted)
+    assert all(event["signal_reference_price"] > 0 for event in submitted)
+    assert all(event["signal_stop_loss"] > 0 for event in submitted)
 
 
 def test_engine_blocks_real_account():
