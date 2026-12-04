@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from statistics import median
 from typing import Any
 
 
@@ -216,3 +217,71 @@ def attach_campaign_metadata(
             item["campaign_link_status"] = "UNMATCHED"
         enriched.append(item)
     return enriched
+
+
+
+def summarize_closed_positions(
+    positions: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Return descriptive broker P/L statistics for unambiguous closed positions."""
+    completed = [
+        item for item in positions
+        if item.get("status") == "CLOSED" and not item.get("requires_review", False)
+    ]
+
+    def aggregate(rows: list[dict[str, Any]]) -> dict[str, Any]:
+        pnl_values = [
+            float(item.get("realized_net_pnl") or 0.0)
+            for item in rows
+        ]
+        wins = sum(value > 0 for value in pnl_values)
+        losses = sum(value < 0 for value in pnl_values)
+        gross_profit = sum(value for value in pnl_values if value > 0)
+        gross_loss = abs(sum(value for value in pnl_values if value < 0))
+        holding_seconds = [
+            int(item["close_time"]) - int(item["entry_time"])
+            for item in rows
+            if item.get("entry_time") is not None
+            and item.get("close_time") is not None
+            and int(item["close_time"]) >= int(item["entry_time"])
+        ]
+        count = len(pnl_values)
+        return {
+            "position_count": count,
+            "win_count": wins,
+            "loss_count": losses,
+            "breakeven_count": count - wins - losses,
+            "win_rate": wins / count if count else None,
+            "gross_profit": round(gross_profit, 8),
+            "gross_loss": round(gross_loss, 8),
+            "profit_factor": (
+                round(gross_profit / gross_loss, 8) if gross_loss > 0 else None
+            ),
+            "average_net_pnl": (
+                round(sum(pnl_values) / count, 8) if count else None
+            ),
+            "median_net_pnl": round(float(median(pnl_values)), 8) if count else None,
+            "median_holding_seconds": (
+                int(median(holding_seconds)) if holding_seconds else None
+            ),
+        }
+
+    def breakdown(field: str) -> list[dict[str, Any]]:
+        grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for item in completed:
+            grouped[str(item.get(field) or "UNKNOWN")].append(item)
+        return [
+            {"key": key, **aggregate(rows)}
+            for key, rows in sorted(grouped.items())
+        ]
+
+    return {
+        **aggregate(completed),
+        "by_symbol": breakdown("symbol"),
+        "by_direction": breakdown("direction"),
+        "by_signal_regime": breakdown("signal_regime"),
+        "interpretation": (
+            "Descriptive DEMO results only; early sample metrics do not validate "
+            "a trading edge or authorize strategy changes."
+        ),
+    }
