@@ -51,6 +51,7 @@ def append(journal, **overrides):
         m5_bar_time=item["m5_bar_time"],
         m15_bar_time=item["m15_bar_time"],
         m1_close=item["m1_close"],
+        quote_mid=100.0,
         multi_timeframe_context=item["multi_timeframe_context"],
         scenario_analysis=item["scenario_analysis"],
         ema_interactions=item["ema_interactions"],
@@ -65,6 +66,7 @@ def test_journal_persists_source_bar_times_and_scenario_evidence(tmp_path):
     record = records[0]
     assert record["symbol"] == "XAUUSD"
     assert record["m1_bar_time"] == 1_700_000_000
+    assert record["quote_mid"] == 100.0
     assert record["multi_timeframe_context"]["alignment"] == "FULLY_ALIGNED"
     assert record["scenario_analysis"]["calibration_status"] == "NOT_CALIBRATED"
     assert record["signature"]
