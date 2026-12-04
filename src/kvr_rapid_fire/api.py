@@ -66,6 +66,7 @@ state: dict[str, Any] = {
     "eligible_count": 0,
     "ema_journal_errors": [],
     "timeframe_context_errors": [],
+    "scenario_journal_errors": [],
     "ranked": [],
     "errors": [],
     "last_scan": None,
@@ -123,6 +124,7 @@ def _scan_once_locked() -> dict[str, Any]:
         eligible_count=report["eligible_count"],
         ema_journal_errors=report.get("ema_journal_errors", []),
         timeframe_context_errors=report.get("timeframe_context_errors", []),
+        scenario_journal_errors=report.get("scenario_journal_errors", []),
         execution_mode=report["execution_mode"],
         execution_report=report["execution"],
         ranked=report["ranked"],
@@ -535,6 +537,67 @@ def download_ema_interaction_journal() -> StreamingResponse:
     output.seek(0)
     timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
     filename = f"KVR_RAPID_FIRE_ema_interactions_{timestamp}.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=" + filename},
+    )
+
+@app.get("/api/journal/scenarios.csv")
+def download_scenario_hypothesis_journal() -> StreamingResponse:
+    """Export deduplicated scenario snapshots, support/opposition evidence and invalidations."""
+    scanner_instance = scanner
+    if scanner_instance is None:
+        raise HTTPException(status_code=503, detail="MT5 scanner is not initialized.")
+    output = io.StringIO()
+    columns = [
+        "observed_at", "symbol", "m1_bar_time", "m5_bar_time", "m15_bar_time",
+        "m1_close", "mtf_alignment", "directional_bias", "m15_ema_bias",
+        "m5_structure_bias", "m1_ema_bias", "m5_structure_event",
+        "m5_liquidity_sweep", "favored_scenario", "calibration_status",
+        "ranking_method", "scenario", "direction", "status", "support_points",
+        "opposition_points", "net_evidence_points", "supporting_evidence",
+        "opposing_evidence", "next_confirmation", "invalidation", "ema_interactions",
+    ]
+    writer = csv.DictWriter(output, fieldnames=columns)
+    writer.writeheader()
+    for record in scanner_instance.scenario_journal.read_records():
+        context = record.get("multi_timeframe_context") or {}
+        analysis = record.get("scenario_analysis") or {}
+        interactions = record.get("ema_interactions") or []
+        for scenario in analysis.get("scenarios", []):
+            writer.writerow({
+                "observed_at": record.get("observed_at"),
+                "symbol": record.get("symbol"),
+                "m1_bar_time": record.get("m1_bar_time"),
+                "m5_bar_time": record.get("m5_bar_time"),
+                "m15_bar_time": record.get("m15_bar_time"),
+                "m1_close": record.get("m1_close"),
+                "mtf_alignment": context.get("alignment"),
+                "directional_bias": context.get("directional_bias"),
+                "m15_ema_bias": context.get("m15_ema_bias"),
+                "m5_structure_bias": context.get("m5_structure_bias"),
+                "m1_ema_bias": context.get("m1_ema_bias"),
+                "m5_structure_event": context.get("m5_structure_event"),
+                "m5_liquidity_sweep": context.get("m5_liquidity_sweep"),
+                "favored_scenario": analysis.get("favored_scenario"),
+                "calibration_status": analysis.get("calibration_status"),
+                "ranking_method": analysis.get("ranking_method"),
+                "scenario": scenario.get("scenario"),
+                "direction": scenario.get("direction"),
+                "status": scenario.get("status"),
+                "support_points": scenario.get("support_points"),
+                "opposition_points": scenario.get("opposition_points"),
+                "net_evidence_points": scenario.get("net_evidence_points"),
+                "supporting_evidence": json.dumps(scenario.get("supporting_evidence", [])),
+                "opposing_evidence": json.dumps(scenario.get("opposing_evidence", [])),
+                "next_confirmation": scenario.get("next_confirmation"),
+                "invalidation": scenario.get("invalidation"),
+                "ema_interactions": json.dumps(interactions),
+            })
+    output.seek(0)
+    timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    filename = f"KVR_RAPID_FIRE_scenario_hypotheses_{timestamp}.csv"
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
