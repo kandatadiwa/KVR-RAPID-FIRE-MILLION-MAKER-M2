@@ -208,18 +208,18 @@ def test_position_reconciliation_exception_keeps_harvest_latched():
 
 
 
-def test_independent_monitor_harvests_at_five_without_scan_process():
+def test_independent_monitor_harvests_at_five_without_scan_process(tmp_path):
     adapter = FakeAdapter([pos(1, profit=5.2), pos(2, magic=777, profit=50.0)])
-    engine = DemoExecutionEngine(adapter)
+    engine = DemoExecutionEngine(adapter, journal_path=str(tmp_path / "monitor.jsonl"))
     report = engine.manage_positions([])
     assert report["basket_harvest"]["complete"] is True
     assert report["basket_harvest"]["reason"] == "INDEPENDENT_GLOBAL_FLOAT_TARGET_REACHED"
     assert [item["ticket"] for item in adapter.open_positions] == [2]
 
 
-def test_independent_monitor_retries_pending_harvest_and_never_submits_entries():
+def test_independent_monitor_retries_pending_harvest_and_never_submits_entries(tmp_path):
     adapter = FakeAdapter([pos(1, profit=5.2)], fail_close=True)
-    engine = DemoExecutionEngine(adapter)
+    engine = DemoExecutionEngine(adapter, journal_path=str(tmp_path / "retry.jsonl"))
     report = engine.manage_positions([])
     assert report["basket_harvest"]["complete"] is False
     assert report["entries_blocked"] is True
