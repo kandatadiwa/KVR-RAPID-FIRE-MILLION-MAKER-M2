@@ -156,3 +156,72 @@ def test_journal_uses_each_tick_aligned_atr_in_a_mixed_m1_batch(tmp_path):
     records = journal.read_records()
     assert count == 2
     assert [record["atr"] for record in records] == [1.25, 1.75]
+
+
+def _dedupe_observation(*, tick_time_msc, price_mid=100.0, ema="EMA9", source="MT5_TICK_HISTORY"):
+    interaction = {
+        "ema": ema, "event": "TOUCH", "reaction_state": "PENDING",
+        "reaction_phase": "WATCHING", "reaction_direction": "NONE",
+        "origin_side": "ABOVE", "touch_count": 1, "confirmation_count": 0,
+        "price_mid": price_mid, "level": 100.0, "distance": price_mid - 100.0,
+        "distance_atr": 0.0, "absorption_assessment": "UNAVAILABLE_QUOTE_ONLY",
+    }
+    return {
+        "observed_at": "2026-12-04T12:00:00.100+00:00",
+        "tick_time_msc": tick_time_msc,
+        "m1_bar_time": 1_700_000_000,
+        "atr": 1.25,
+        "interactions": [interaction],
+        "source": source,
+    }
+
+
+def test_journal_deduplicates_same_tick_across_batches_and_process_restart(tmp_path):
+    path = tmp_path / "ema.jsonl"
+    journal = EMAInteractionJournal(path)
+    first = _dedupe_observation(tick_time_msc=1_700_000_000_100)
+    assert journal.append_many(
+        symbol="XAUUSD", atr_value=9.0, observations=[first, first],
+    ) == 1
+
+    # The same broker tick may reappear as a latest-quote catch-up after a
+    # service restart. Source labels differ, but the price/reference sample is
+    # identical and must remain one journal observation.
+    restarted = EMAInteractionJournal(path)
+    replay = _dedupe_observation(
+        tick_time_msc=1_700_000_000_100,
+        source="MT5_LATEST_QUOTE_CATCHUP",
+    )
+    assert restarted.append_many(
+        symbol="XAUUSD", atr_value=9.0, observations=[replay],
+    ) == 0
+    assert len(restarted.read_records()) == 1
+
+
+def test_journal_keeps_distinct_quotes_and_ema_rows_at_the_same_millisecond(tmp_path):
+    journal = EMAInteractionJournal(tmp_path / "ema.jsonl")
+    timestamp = 1_700_000_000_100
+    records = [
+        _dedupe_observation(tick_time_msc=timestamp, price_mid=100.0, ema="EMA9"),
+        _dedupe_observation(tick_time_msc=timestamp, price_mid=100.02, ema="EMA9"),
+        _dedupe_observation(tick_time_msc=timestamp, price_mid=100.0, ema="EMA21"),
+    ]
+    assert journal.append_many(
+        symbol="XAUUSD", atr_value=1.0, observations=records,
+    ) == 3
+    assert len(journal.read_records()) == 3
+
+
+def test_journal_rejects_older_ticks_after_the_latest_persisted_sample(tmp_path):
+    journal = EMAInteractionJournal(tmp_path / "ema.jsonl")
+    latest = _dedupe_observation(tick_time_msc=1_700_000_000_200)
+    older = _dedupe_observation(
+        tick_time_msc=1_700_000_000_100,
+        price_mid=99.95,
+    )
+    assert journal.append_many(
+        symbol="XAUUSD", atr_value=1.0, observations=[latest, older],
+    ) == 1
+    records = journal.read_records()
+    assert len(records) == 1
+    assert records[0]["tick_time_msc"] == 1_700_000_000_200
