@@ -1097,7 +1097,7 @@ export default function App() {
       <p className="muted">Feature export creates time-aligned predictors from current and earlier completed candles, plus a future close-to-close target. Target columns are labels only, never live inputs.</p>
       <div className="multi-research">
         <h3>Full Market Watch empirical validation</h3>
-        <p className="muted">Set costs independently for each instrument. Instruments without all three assumptions are skipped; no Gold assumptions are copied to other markets.</p>
+        <p className="muted">Set costs independently for each instrument. Instruments without all three assumptions are skipped; no Gold assumptions are copied to other markets. Scenario replay uses spread RT + commission RT + 2 × slippage per side as its round-trip cost assumption.</p>
         <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Spread RT (bps)</th><th>Commission RT (bps)</th><th>Slippage / side (bps)</th></tr></thead>
           <tbody>{data.ranked.map(row => {
             const values = multiCosts[row.symbol] ?? { spread: "", commission: "", slippage: "" };
