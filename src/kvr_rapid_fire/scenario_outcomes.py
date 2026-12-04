@@ -55,6 +55,7 @@ def evaluate_scenario_outcomes(
             "horizons_m1_bars": list(horizons),
             "calibration_status": "DESCRIPTIVE_OUTCOME_AUDIT_NOT_PROBABILITY_CALIBRATION",
             "metrics": [],
+            "observations": [],
             "diagnostics": {
                 "journal_snapshot_count": 0,
                 "unique_source_bar_count": 0,
@@ -66,6 +67,7 @@ def evaluate_scenario_outcomes(
                 "skipped_non_directional_count": 0,
                 "overlapping_snapshot_horizon_skip_count": 0,
                 "invalid_snapshot_count": 0,
+                "outcome_observation_row_count": 0,
                 "invalid_history_symbols": [],
             },
             "interpretation": (
@@ -139,6 +141,7 @@ def evaluate_scenario_outcomes(
             latest_by_source[key] = (observed_time, snapshot)
 
     grouped: dict[tuple[str, str, str, int], _OutcomeAggregate] = {}
+    observation_rows: list[dict[str, Any]] = []
     evaluated_count = 0
     incomplete_count = 0
     missing_cost_count = 0
@@ -229,6 +232,44 @@ def evaluate_scenario_outcomes(
                     mfe_bps = max(0.0, (entry - minimum_low) / entry * 10000.0)
                     mae_bps = max(0.0, (maximum_high - entry) / entry * 10000.0)
                 net_bps = gross_bps - cost
+                outcome_label = (
+                    "POSITIVE_NET_FOLLOW_THROUGH" if net_bps > 0
+                    else "NEGATIVE_NET_FOLLOW_THROUGH" if net_bps < 0
+                    else "FLAT_AFTER_COSTS"
+                )
+                observation_rows.append({
+                    "observed_at": snapshot.get("observed_at"),
+                    "symbol": symbol,
+                    "m1_source_bar_time": snapshot.get("m1_bar_time"),
+                    "m5_source_bar_time": snapshot.get("m5_bar_time"),
+                    "m15_source_bar_time": snapshot.get("m15_bar_time"),
+                    "m1_close_at_observation": snapshot.get("m1_close"),
+                    "scenario": scenario_name,
+                    "scenario_status": scenario_status,
+                    "direction": direction,
+                    "support_points": scenario.get("support_points"),
+                    "opposition_points": scenario.get("opposition_points"),
+                    "net_evidence_points": scenario.get("net_evidence_points"),
+                    "supporting_evidence": scenario.get("supporting_evidence", []),
+                    "opposing_evidence": scenario.get("opposing_evidence", []),
+                    "next_confirmation": scenario.get("next_confirmation"),
+                    "invalidation": scenario.get("invalidation"),
+                    "horizon_m1_bars": horizon,
+                    "quote_midpoint_reference": entry,
+                    "future_window_start_time": int(window[0]["time"]),
+                    "future_window_end_time": int(window[-1]["time"]),
+                    "future_window_bar_count": len(window),
+                    "exit_close_price": exit_price,
+                    "gross_directional_return_bps": gross_bps,
+                    "round_trip_cost_assumption_bps": cost,
+                    "net_directional_return_bps": net_bps,
+                    "favourable_excursion_bps": mfe_bps,
+                    "adverse_excursion_bps": mae_bps,
+                    "outcome_label": outcome_label,
+                    "sampling_rule": (
+                        "NON_OVERLAPPING_FUTURE_M1_WINDOWS_PER_SYMBOL_AND_HORIZON"
+                    ),
+                })
                 group_key = (symbol, scenario_name, scenario_status, horizon)
                 aggregate = grouped.setdefault(group_key, {
                     "net": [],
@@ -290,6 +331,7 @@ def evaluate_scenario_outcomes(
         "horizons_m1_bars": list(horizons),
         "calibration_status": "DESCRIPTIVE_OUTCOME_AUDIT_NOT_PROBABILITY_CALIBRATION",
         "metrics": metrics,
+        "observations": observation_rows,
         "diagnostics": {
             "journal_snapshot_count": len(snapshots),
             "unique_source_bar_count": len(latest_by_source),
@@ -301,6 +343,7 @@ def evaluate_scenario_outcomes(
             "skipped_non_directional_count": skipped_non_directional_count,
             "overlapping_snapshot_horizon_skip_count": overlap_skipped_count,
             "invalid_snapshot_count": invalid_snapshots,
+            "outcome_observation_row_count": len(observation_rows),
             "invalid_history_symbols": invalid_history_symbols,
         },
         "interpretation": (
