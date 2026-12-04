@@ -14,7 +14,10 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from kvr_rapid_fire.broker_archive import BrokerDealArchive
-from kvr_rapid_fire.broker_journal import (\n    attach_campaign_metadata,\n    reconcile_broker_deals,\n)
+from kvr_rapid_fire.broker_journal import (
+    attach_campaign_metadata,
+    reconcile_broker_deals,
+)
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
