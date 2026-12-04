@@ -153,33 +153,54 @@ class EMATouchMonitor:
             distance = mid - level
             absolute_distance = abs(distance)
             previous_level = previous.ema_values.get(period) if previous else None
+            key = f"{symbol}:{period}"
+            level_changed = (
+                previous_level is not None
+                and abs(level - previous_level) > max(tick_size * 0.5, 1e-12)
+            )
             crossed_up = (
-                previous is not None and previous_level is not None
+                not level_changed
+                and previous is not None and previous_level is not None
                 and previous.mid <= previous_level and mid > level
             )
             crossed_down = (
-                previous is not None and previous_level is not None
+                not level_changed
+                and previous is not None and previous_level is not None
                 and previous.mid >= previous_level and mid < level
             )
             spread_touches = bid <= level + tolerance and ask >= level - tolerance
-            if crossed_up:
-                event = "CROSS_UP"
-            elif crossed_down:
-                event = "CROSS_DOWN"
-            elif absolute_distance <= tolerance or spread_touches:
-                event = "TOUCH"
-            elif absolute_distance <= proximity:
-                event = "APPROACH"
+            if level_changed:
+                event = "EMA_LEVEL_UPDATE"
+                # A moving reference level is not a price touch or crossing.
+                # Clear the old episode so a new, stable level starts afresh.
+                self._reactions[key] = _ReactionState()
+                reaction = {
+                    "reaction_state": "NONE",
+                    "reaction_phase": "IDLE",
+                    "reaction_direction": "NONE",
+                    "touch_count": 0,
+                    "origin_side": "UNKNOWN",
+                    "confirmation_count": 0,
+                    "absorption_assessment": "UNAVAILABLE_QUOTE_ONLY",
+                }
             else:
-                event = "CLEAR"
-            previous_side = None
-            if previous is not None and previous_level is not None:
-                previous_distance = previous.mid - previous_level
-                previous_side = "ABOVE" if previous_distance >= 0 else "BELOW"
-            key = f"{symbol}:{period}"
-            reaction = self._update_reaction(
-                key, event, distance, atr_value, tolerance, previous_side,
-            )
+                if crossed_up:
+                    event = "CROSS_UP"
+                elif crossed_down:
+                    event = "CROSS_DOWN"
+                elif absolute_distance <= tolerance or spread_touches:
+                    event = "TOUCH"
+                elif absolute_distance <= proximity:
+                    event = "APPROACH"
+                else:
+                    event = "CLEAR"
+                previous_side = None
+                if previous is not None and previous_level is not None:
+                    previous_distance = previous.mid - previous_level
+                    previous_side = "ABOVE" if previous_distance >= 0 else "BELOW"
+                reaction = self._update_reaction(
+                    key, event, distance, atr_value, tolerance, previous_side,
+                )
             observations.append({
                 "ema": period.upper(),
                 "level": level,
