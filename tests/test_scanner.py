@@ -302,6 +302,7 @@ def test_scanner_falls_back_to_latest_quote_and_reports_tick_history_error():
 def test_scanner_attaches_quote_dynamics_from_broker_tick_sequence():
     adapter = FakeAdapter()
     scanner = MarketScanner(adapter)
+    scanner.ema_journal = EMAInteractionJournal(tmp_path / "tick-boundary-ema.jsonl")
 
     baseline = scanner.scan()
     first_dynamics = baseline["ranked"][0]["tick_dynamics"]
