@@ -72,6 +72,9 @@ type BrokerJournalProgress = {
   campaign_partial_match_position_count: number;
   campaign_unmatched_position_count: number;
   campaign_multiple_match_review_count: number;
+  signal_context_complete_count: number;
+  signal_context_partial_count: number;
+  signal_context_conflict_count: number;
   completed_campaign_linked_count: number;
   open_position_count: number;
   partially_closed_position_count: number;
@@ -857,6 +860,7 @@ export default function App() {
           <Metric label="Campaign-linked positions" value={String(journalProgress.campaign_linked_position_count)} sub={`${journalProgress.completed_campaign_linked_count} completed and matched`} />
           <Metric label="Realized net P/L" value={`${fmt(journalProgress.realized_net_pnl, 2)} ${data.currency ?? ""}`} sub="Closed, reconciled positions only" />
         </div>
+        <p className="muted">Signal context: {journalProgress.signal_context_complete_count} complete · {journalProgress.signal_context_partial_count} partial · {journalProgress.signal_context_conflict_count} conflicting</p>
         <p className="muted">Open: {journalProgress.open_position_count} · Partial: {journalProgress.partially_closed_position_count} · Review required: {journalProgress.review_required_position_count} · Partial campaign links: {journalProgress.campaign_partial_match_position_count} · Unmatched: {journalProgress.campaign_unmatched_position_count} · Multiple campaigns: {journalProgress.campaign_multiple_match_review_count}</p>
         <p className="muted">Last archive sync: {journalProgress.last_sync ? new Date(journalProgress.last_sync).toLocaleString() : "Waiting for first broker-history sync"}{journalProgress.last_sync_error ? ` · Sync warning: ${journalProgress.last_sync_error}` : ""}</p>
       </> : <p className="muted">Waiting for the local DEMO broker archive to initialize. No trade count is assumed before MT5 history is captured.</p>}
