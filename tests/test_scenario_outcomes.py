@@ -158,3 +158,51 @@ def test_replay_reports_missing_future_timestamps_without_lookahead():
     )
     assert report["diagnostics"]["incomplete_hypothesis_count"] == 2
     assert report["metrics"] == []
+
+
+def test_replay_excludes_overlapping_forward_windows_per_symbol_and_horizon():
+    start = epoch("2026-12-04T12:00:00+00:00")
+    closes = [100.0 + index for index in range(12)]
+    bars = []
+    for index, close in enumerate(closes):
+        previous = closes[index - 1] if index else close
+        bars.append({
+            "time": start + index * 60,
+            "open": previous,
+            "high": max(previous, close) + 0.1,
+            "low": min(previous, close) - 0.1,
+            "close": close,
+        })
+
+    snapshots = []
+    for minute_offset in (0, 60, 120, 180):
+        observed_time = datetime.fromtimestamp(
+            start + minute_offset + 30, tz=UTC,
+        ).isoformat()
+        item = snapshot(observed_at=observed_time, quote_mid=100.0)
+        item["m1_bar_time"] = start + minute_offset
+        snapshots.append(item)
+
+    report = evaluate_scenario_outcomes(
+        snapshots,
+        {"XAUUSD": bars},
+        {"XAUUSD": 0.0},
+        horizons=(3,),
+    )
+
+    assert report["sampling_rule"] == (
+        "NON_OVERLAPPING_FUTURE_M1_WINDOWS_PER_SYMBOL_AND_HORIZON"
+    )
+    assert report["diagnostics"]["unique_source_bar_count"] == 4
+    assert report["diagnostics"]["overlapping_snapshot_horizon_skip_count"] == 2
+    bullish = next(
+        item for item in report["metrics"]
+        if item["scenario"] == "BULLISH_CONTINUATION"
+    )
+    bearish = next(
+        item for item in report["metrics"]
+        if item["scenario"] == "BEARISH_CONTINUATION"
+    )
+    assert bullish["observation_count"] == 2
+    assert bearish["observation_count"] == 2
+    assert report["diagnostics"]["evaluated_hypothesis_count"] == 4
