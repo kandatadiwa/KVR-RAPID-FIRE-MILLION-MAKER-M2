@@ -19,7 +19,7 @@ class DemoExecutionEngine:
         max_spread_atr_fraction: float = 0.15, magic: int = 26112901,
         trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
         trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
-        basket_profit_target_usd: float = 8.0, journal_path: str = "data/execution_journal.jsonl",
+        basket_profit_target_usd: float = 5.0, journal_path: str = "data/execution_journal.jsonl",
     ) -> None:
         if (
             risk_per_trade <= 0
@@ -91,6 +91,10 @@ class DemoExecutionEngine:
             self._journal_error = "JOURNAL_WRITE_FAILED"
 
     def close_all_owned(self, candidates: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+        with self._execution_lock:
+            return self._close_all_owned_locked(candidates)
+
+    def _close_all_owned_locked(self, candidates: list[dict[str, Any]] | None = None) -> dict[str, Any]:
         if self.adapter.account_snapshot().get("trade_mode") != "DEMO":
             raise RuntimeError("Manual basket close blocked: MT5 account is not DEMO.")
         positions = self.adapter.positions()
