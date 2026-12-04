@@ -15,6 +15,7 @@ from kvr_rapid_fire.market_structure import (
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import audit_ohlc_history
 from kvr_rapid_fire.scenario_engine import build_scenario_hypotheses
+from kvr_rapid_fire.scenario_journal import ScenarioHypothesisJournal
 
 
 class MarketScanner:
@@ -33,6 +34,7 @@ class MarketScanner:
         self.ema_touch_monitor = EMATouchMonitor()
         self.ema_journal = EMAInteractionJournal()
         self._context_rates_cache: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
+        self.scenario_journal = ScenarioHypothesisJournal()
 
     def _context_rates(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
         ttl = 5.0 if timeframe == "M5" else 15.0
@@ -55,6 +57,7 @@ class MarketScanner:
         history_quality: dict[str, dict[str, Any]] = {}
         ema_journal_errors: list[dict[str, str]] = []
         context_errors: list[dict[str, str]] = []
+        scenario_journal_errors: list[dict[str, str]] = []
         observed_at = datetime.now(UTC).isoformat()
         for symbol in symbols:
             try:
@@ -105,6 +108,24 @@ class MarketScanner:
                         multi_timeframe_context=mtf_context,
                         scenario_analysis=scenario_analysis,
                     )
+                    try:
+                        if m5_bars and m15_bars:
+                            self.scenario_journal.append_snapshot(
+                                symbol=symbol,
+                                observed_at=observed_at,
+                                m1_bar_time=assessment.signal_bar_time,
+                                m5_bar_time=int(m5_bars[-1].get("time") or 0),
+                                m15_bar_time=int(m15_bars[-1].get("time") or 0),
+                                m1_close=assessment.close,
+                                multi_timeframe_context=mtf_context,
+                                scenario_analysis=scenario_analysis,
+                                ema_interactions=assessment.ema_interactions,
+                            )
+                    except OSError as journal_exc:
+                        scenario_journal_errors.append({
+                            "symbol": symbol,
+                            "error": f"SCENARIO_JOURNAL_WRITE_FAILED: {journal_exc}",
+                        })
                 except Exception as context_exc:
                     context_errors.append({
                         "symbol": symbol,
@@ -126,5 +147,6 @@ class MarketScanner:
             "history_quality": history_quality,
             "ema_journal_errors": ema_journal_errors,
             "timeframe_context_errors": context_errors,
+            "scenario_journal_errors": scenario_journal_errors,
             "ranked": [item.to_dict() for item in ranked],
         }
