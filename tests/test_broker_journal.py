@@ -85,3 +85,56 @@ def test_reconcile_ignores_deals_without_position_identifier():
     rows = [deal(1, "IN", position_id=0)]
 
     assert reconcile_broker_deals(rows) == []
+
+
+
+def test_campaign_link_uses_broker_order_ticket_and_preserves_unmatched_positions():
+    from kvr_rapid_fire.broker_journal import attach_campaign_metadata
+
+    deals = [
+        {"ticket": 1, "order": 101, "position_id": 9001},
+        {"ticket": 2, "order": 102, "position_id": 9001},
+        {"ticket": 3, "order": 999, "position_id": 9002},
+    ]
+    positions = [
+        {"position_id": 9001, "status": "CLOSED"},
+        {"position_id": 9002, "status": "CLOSED"},
+    ]
+    events = [
+        {
+            "event": "ORDER_SUBMITTED", "ticket": 101,
+            "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
+        },
+        {
+            "event": "ORDER_SUBMITTED", "ticket": 102,
+            "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
+        },
+    ]
+
+    result = attach_campaign_metadata(positions, deals, events)
+
+    assert result[0]["campaign_link_status"] == "MATCHED"
+    assert result[0]["campaign_id"] == "KVR-XAUUSD-BUY-100"
+    assert result[0]["signal_bar_time"] == 100
+    assert result[0]["campaign_order_tickets"] == [101, 102]
+    assert result[1]["campaign_link_status"] == "UNMATCHED"
+    assert result[1]["campaign_id"] is None
+
+
+def test_campaign_link_marks_multiple_campaigns_for_review():
+    from kvr_rapid_fire.broker_journal import attach_campaign_metadata
+
+    position = [{"position_id": 9001, "status": "CLOSED"}]
+    deals = [
+        {"order": 101, "position_id": 9001},
+        {"order": 102, "position_id": 9001},
+    ]
+    events = [
+        {"event": "ORDER_SUBMITTED", "ticket": 101, "campaign_id": "CAMPAIGN-A"},
+        {"event": "ORDER_SUBMITTED", "ticket": 102, "campaign_id": "CAMPAIGN-B"},
+    ]
+
+    result = attach_campaign_metadata(position, deals, events)
+
+    assert result[0]["campaign_link_status"] == "MULTIPLE_CAMPAIGNS_REVIEW"
+    assert result[0]["campaign_id"] is None
