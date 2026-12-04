@@ -64,6 +64,44 @@ type MultiAssetReport = {
   universe_count: number; completed_count: number; skipped_count: number;
   failed_count: number; results: MultiAssetItem[]; interpretation: string;
 };
+type ScenarioOutcomeMetric = {
+  symbol: string;
+  scenario: string;
+  scenario_status: string;
+  horizon_m1_bars: number;
+  observation_count: number;
+  positive_net_follow_through_count: number;
+  negative_net_follow_through_count: number;
+  flat_after_costs_count: number;
+  positive_net_follow_through_rate: number;
+  mean_gross_directional_return_bps: number;
+  mean_net_directional_return_bps: number;
+  median_net_directional_return_bps: number;
+  mean_favourable_excursion_bps: number;
+  mean_adverse_excursion_bps: number;
+  round_trip_cost_assumption_bps: number;
+};
+type ScenarioOutcomeReport = {
+  status: string;
+  measurement: string;
+  calibration_status: string;
+  horizons_m1_bars: number[];
+  metrics: ScenarioOutcomeMetric[];
+  diagnostics: {
+    journal_snapshot_count: number;
+    unique_source_bar_count: number;
+    evaluated_hypothesis_count: number;
+    incomplete_hypothesis_count: number;
+    missing_cost_count: number;
+    missing_quote_count: number;
+    no_future_history_count: number;
+    skipped_non_directional_count: number;
+    invalid_snapshot_count: number;
+    invalid_history_symbols: {symbol:string;error:string}[];
+  };
+  history_errors?: {symbol:string;error:string}[];
+  interpretation: string;
+};
 type CostInputs = { spread: string; commission: string; slippage: string };
 type PerformanceGroup = {
   key: string;
@@ -310,6 +348,9 @@ export default function App() {
   const [multiLoading, setMultiLoading] = useState(false);
   const [multiMessage, setMultiMessage] = useState("");
   const [multiReport, setMultiReport] = useState<MultiAssetReport | null>(null);
+  const [scenarioOutcomeLoading, setScenarioOutcomeLoading] = useState(false);
+  const [scenarioOutcomeMessage, setScenarioOutcomeMessage] = useState("");
+  const [scenarioOutcomeReport, setScenarioOutcomeReport] = useState<ScenarioOutcomeReport | null>(null);
   const [featureHorizon, setFeatureHorizon] = useState("5");
   const [featureLoading, setFeatureLoading] = useState(false);
   const [featureMessage, setFeatureMessage] = useState("");
@@ -764,6 +805,56 @@ export default function App() {
     }
   };
 
+  const runScenarioOutcomeReplay = async () => {
+    const roundTripCosts: Record<string, number> = {};
+    for (const row of data.ranked) {
+      const values = multiCosts[row.symbol];
+      if (!values || values.spread.trim() === "" || values.commission.trim() === ""
+          || values.slippage.trim() === "") continue;
+      const spread = Number(values.spread);
+      const commission = Number(values.commission);
+      const slippage = Number(values.slippage);
+      if (![spread, commission, slippage].every(
+        value => Number.isFinite(value) && value >= 0
+      )) {
+        setScenarioOutcomeMessage(`Invalid non-negative cost assumptions for ${row.symbol}.`);
+        return;
+      }
+      roundTripCosts[row.symbol] = spread + commission + 2 * slippage;
+    }
+    if (!Object.keys(roundTripCosts).length) {
+      setScenarioOutcomeMessage(
+        "Enter explicit spread, commission and per-side slippage for at least one recorded instrument."
+      );
+      return;
+    }
+    setScenarioOutcomeLoading(true);
+    setScenarioOutcomeMessage("Replaying recorded hypotheses against strictly future closed M1 bars…");
+    setScenarioOutcomeReport(null);
+    try {
+      const response = await fetch("/api/research/scenario-outcomes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(roundTripCosts),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        throw new Error(body.detail ?? `Scenario replay failed (${response.status})`);
+      }
+      const result = body as ScenarioOutcomeReport;
+      setScenarioOutcomeReport(result);
+      setScenarioOutcomeMessage(
+        `Replay ${result.status}: ${result.diagnostics.evaluated_hypothesis_count} directional outcomes, ${result.diagnostics.incomplete_hypothesis_count} incomplete, ${result.diagnostics.missing_cost_count} missing cost assumptions.`
+      );
+    } catch (error) {
+      setScenarioOutcomeMessage(
+        error instanceof Error ? error.message : "Scenario outcome replay failed"
+      );
+    } finally {
+      setScenarioOutcomeLoading(false);
+    }
+  };
+
   const updateMultiCost = (symbol: string, field: keyof CostInputs, value: string) => {
     setMultiCosts(current => {
       const previous = current[symbol] ?? { spread: "", commission: "", slippage: "" };
@@ -1025,6 +1116,40 @@ export default function App() {
         <button onClick={() => void runPredictiveWalkForwardAll()} disabled={!connected || !data.ranked.length || walkForwardLoading}>
           {walkForwardLoading ? "Running predictive walk-forward…" : "Run predictive walk-forward across Market Watch"}
         </button>
+        <button onClick={() => void runScenarioOutcomeReplay()} disabled={!connected || !scenarioOutcomeLoading && !data.ranked.length || scenarioOutcomeLoading}>
+          {scenarioOutcomeLoading ? "Replaying scenario outcomes…" : "Replay recorded scenario hypotheses"}
+        </button>
+        {scenarioOutcomeMessage && <div className="notice">{scenarioOutcomeMessage}</div>}
+        {scenarioOutcomeReport && <>
+          <p className="research-disclaimer">{scenarioOutcomeReport.interpretation}</p>
+          <p className="muted">
+            {scenarioOutcomeReport.measurement} · horizons: {scenarioOutcomeReport.horizons_m1_bars.join(", ")} M1 bars ·
+            unique source bars: {scenarioOutcomeReport.diagnostics.unique_source_bar_count} ·
+            calibration: {scenarioOutcomeReport.calibration_status}
+          </p>
+          <div className="table-wrap"><table>
+            <thead><tr>
+              <th>Instrument</th><th>Scenario</th><th>Class</th><th>Horizon</th>
+              <th>Samples</th><th>Positive net</th><th>Mean net (bps)</th>
+              <th>Median net (bps)</th><th>MFE (bps)</th><th>MAE (bps)</th><th>Costs (bps)</th>
+            </tr></thead>
+            <tbody>{scenarioOutcomeReport.metrics.map((item,index) => <tr key={`${item.symbol}-${item.scenario}-${item.horizon_m1_bars}-${index}`}>
+              <td className="symbol">{item.symbol}</td><td>{item.scenario}</td><td>{item.scenario_status}</td>
+              <td>{item.horizon_m1_bars}</td><td>{item.observation_count}</td>
+              <td>{formatPercent(item.positive_net_follow_through_rate)}</td>
+              <td>{fmt(item.mean_net_directional_return_bps,1)}</td>
+              <td>{fmt(item.median_net_directional_return_bps,1)}</td>
+              <td>{fmt(item.mean_favourable_excursion_bps,1)}</td>
+              <td>{fmt(item.mean_adverse_excursion_bps,1)}</td>
+              <td>{fmt(item.round_trip_cost_assumption_bps,1)}</td>
+            </tr>)}
+              {!scenarioOutcomeReport.metrics.length && <tr><td colSpan={11} className="empty">No complete directional outcome samples are available yet.</td></tr>}
+            </tbody>
+          </table></div>
+          {(scenarioOutcomeReport.history_errors?.length || scenarioOutcomeReport.diagnostics.invalid_history_symbols.length) ? <div className="notice">
+            History warnings: {[...(scenarioOutcomeReport.history_errors ?? []), ...scenarioOutcomeReport.diagnostics.invalid_history_symbols].map(item => `${item.symbol}: ${item.error}`).join(" · ")}
+          </div> : null}
+        </>}
         {walkForwardMessage && <div className="notice">{walkForwardMessage}</div>}
         {walkForwardReport && <>
           <div className="research-metrics">
