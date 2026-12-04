@@ -819,3 +819,18 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(
     assert report["campaign_linked_position_count"] == 1
     assert report["completed_campaign_linked_count"] == 1
     assert report["realized_net_pnl"] == 9.8
+
+    import asyncio
+
+    async def collect(response):
+        chunks = [
+            chunk.encode("utf-8") if isinstance(chunk, str) else chunk
+            async for chunk in response.body_iterator
+        ]
+        return b"".join(chunks).decode("utf-8")
+
+    raw_csv = asyncio.run(collect(api.download_archived_broker_journal()))
+    campaign_csv = asyncio.run(collect(api.download_campaign_reconciliation()))
+    assert "position_id" in raw_csv
+    assert "campaign_link_status" in campaign_csv
+    assert "KVR-XAUUSD-BUY-100" in campaign_csv
