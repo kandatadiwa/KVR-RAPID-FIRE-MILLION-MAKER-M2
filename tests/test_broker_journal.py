@@ -230,3 +230,62 @@ def test_campaign_signal_context_is_partial_when_order_metadata_is_missing():
     assert result[0]["campaign_link_status"] == "MATCHED"
     assert result[0]["signal_context_status"] == "PARTIAL"
     assert result[0]["requested_volume_total"] is None
+
+
+def test_closed_position_summary_excludes_open_and_review_positions():
+    from kvr_rapid_fire.broker_journal import summarize_closed_positions
+
+    positions = [
+        {
+            "position_id": 1, "status": "CLOSED", "requires_review": False,
+            "realized_net_pnl": 12.0, "entry_time": 100, "close_time": 200,
+            "symbol": "XAUUSD", "direction": "BUY", "signal_regime": "TREND",
+        },
+        {
+            "position_id": 2, "status": "CLOSED", "requires_review": False,
+            "realized_net_pnl": -4.0, "entry_time": 300, "close_time": 500,
+            "symbol": "XAUUSD", "direction": "SELL", "signal_regime": "RANGE",
+        },
+        {
+            "position_id": 3, "status": "CLOSED", "requires_review": False,
+            "realized_net_pnl": 0.0, "entry_time": 600, "close_time": 900,
+            "symbol": "EURUSD", "direction": "BUY", "signal_regime": "RANGE",
+        },
+        {
+            "position_id": 4, "status": "OPEN", "requires_review": False,
+            "realized_net_pnl": 50.0, "symbol": "XAUUSD",
+        },
+        {
+            "position_id": 5, "status": "CLOSED", "requires_review": True,
+            "realized_net_pnl": 100.0, "symbol": "XAUUSD",
+        },
+    ]
+
+    summary = summarize_closed_positions(positions)
+
+    assert summary["position_count"] == 3
+    assert summary["win_count"] == 1
+    assert summary["loss_count"] == 1
+    assert summary["breakeven_count"] == 1
+    assert summary["win_rate"] == 1 / 3
+    assert summary["gross_profit"] == 12.0
+    assert summary["gross_loss"] == 4.0
+    assert summary["profit_factor"] == 3.0
+    assert summary["average_net_pnl"] == 8 / 3
+    assert summary["median_holding_seconds"] == 200
+    assert {row["key"] for row in summary["by_symbol"]} == {"XAUUSD", "EURUSD"}
+    assert {row["key"] for row in summary["by_direction"]} == {"BUY", "SELL"}
+    assert "do not validate" in summary["interpretation"]
+
+
+def test_closed_position_summary_handles_empty_sample_without_fake_zero_metrics():
+    from kvr_rapid_fire.broker_journal import summarize_closed_positions
+
+    summary = summarize_closed_positions([])
+
+    assert summary["position_count"] == 0
+    assert summary["win_rate"] is None
+    assert summary["profit_factor"] is None
+    assert summary["average_net_pnl"] is None
+    assert summary["median_net_pnl"] is None
+    assert summary["by_symbol"] == []
