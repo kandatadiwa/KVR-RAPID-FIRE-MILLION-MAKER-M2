@@ -14,7 +14,18 @@ class FakeMT5:
     POSITION_TYPE_BUY = 0
     POSITION_TYPE_SELL = 1
     TRADE_ACTION_SLTP = 6
+    TRADE_ACTION_DEAL = 1
     TRADE_RETCODE_DONE = 10009
+    TRADE_RETCODE_DONE_PARTIAL = 10010
+    TRADE_RETCODE_PLACED = 10008
+    ORDER_TYPE_BUY = 0
+    ORDER_TYPE_SELL = 1
+    ORDER_TIME_GTC = 0
+    ORDER_FILLING_IOC = 1
+    ORDER_FILLING_FOK = 0
+    ORDER_FILLING_RETURN = 2
+    SYMBOL_FILLING_IOC = 2
+    SYMBOL_FILLING_FOK = 1
 
     def __init__(self, positions=None, symbol_info=_DEFAULT_SYMBOL_INFO):
         self.rows = list(positions) if positions is not None else []
@@ -49,7 +60,13 @@ class FakeMT5:
 
     def order_send(self, request):
         self.sent.append(request)
-        return SimpleNamespace(retcode=self.TRADE_RETCODE_DONE, comment="done")
+        return SimpleNamespace(
+            retcode=self.TRADE_RETCODE_DONE, comment="done",
+            order=123, deal=456, volume=request.get("volume", 0.0), price=request.get("price", 0.0),
+        )
+
+    def order_calc_profit(self, order_type, symbol, volume, entry, exit_price):
+        return -1.0
 
     def last_error(self):
         return (0, "ok")
@@ -170,3 +187,27 @@ def test_deal_history_normalizes_costs_and_position_identity():
         "commission": -0.2, "swap": -0.1, "fee": -0.05,
         "comment": "KVR-M2-DEMO",
     }]
+
+
+
+def test_market_order_partial_fill_is_reported_as_accepted_not_retried():
+    adapter = make_adapter()
+    adapter._mt5.order_send = lambda request: SimpleNamespace(
+        retcode=FakeMT5.TRADE_RETCODE_DONE_PARTIAL,
+        comment="partially filled",
+        order=123,
+        deal=456,
+        volume=0.005,
+        price=2.01,
+    )
+
+    result = adapter.submit_market_order(
+        symbol="EURUSD", direction="BUY", volume=0.01,
+        stop_loss=1.90, take_profit=2.20, magic=26112901, max_risk=4.0,
+    )
+
+    assert result["success"] is True
+    assert result["partial_fill"] is True
+    assert result["filled_volume"] == 0.005
+    assert result["fill_price"] == 2.01
+    assert result["retcode"] == FakeMT5.TRADE_RETCODE_DONE_PARTIAL
