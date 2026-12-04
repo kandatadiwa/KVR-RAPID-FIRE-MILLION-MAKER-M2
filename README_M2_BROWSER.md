@@ -379,6 +379,16 @@ After a touch/cross, the monitor tracks a reaction episode and requires consecut
 These are quote-sampled observations, not a true every-tick feed; updates occur on the configured scanner cycle (one second by default). EMA levels are refreshed from completed M1 bars, so this telemetry does not claim intrabar EMA recalculation. Broker tick volume in this adapter is not aggressor-side volume or market depth: absorption is explicitly marked unavailable and is not inferred. EMA interaction telemetry does not authorize or trigger orders; the current entry rules remain unchanged pending separate replay, out-of-sample validation and explicit approval.
 
 
+
+
+### EMA reaction forward-outcome replay
+
+`POST /api/research/ema-reaction-outcomes` is a DEMO-gated, read-only replay of confirmed EMA rejection, penetration and reclaim episodes against future closed M1 candles. It evaluates EMA9, EMA21 and EMA50 separately at 1, 2, 3 and 5 M1-bar horizons. Only confirmed directional reaction states are included; unconfirmed approaches and touches are counted as skipped rather than treated as entries.
+
+The evaluator keeps the latest observation for each confirmed reaction signature within a source M1 bar, uses its captured quote midpoint as an analytical reference, excludes any M1 candle that opened at or before the observation timestamp, and accepts non-overlapping forward windows per symbol/EMA/horizon. Explicit per-symbol round-trip spread, commission and slippage assumptions are required. The dashboard reports positive net follow-through, mean/median net return, favourable/adverse excursion, sample count and skipped/incomplete-window diagnostics, and can export row-level outcomes.
+
+This is not a broker fill simulation, executable trade record, calibrated probability, or profitability claim. Results across different EMAs and horizons remain dependent, and a captured midpoint is not a fill price. The evidence is for research only and does not alter order-entry conditions, lot sizing, stops, targets, basket management or execution permissions.
+
 ## Multi-timeframe market-structure context (M15 / M5 / M1)
 
 The scanner now requests closed M5 and M15 bars in addition to the existing closed M1 history. M5 and M15 histories are cached per symbol (5-second and 15-second refresh windows respectively) so the one-second M1 scan does not issue three full history requests for every instrument on every cycle.
