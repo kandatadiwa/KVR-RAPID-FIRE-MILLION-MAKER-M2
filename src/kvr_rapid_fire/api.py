@@ -128,6 +128,18 @@ def _scan_once_locked() -> dict[str, Any]:
     return report
 
 
+def _latch_account_identity_mismatch(exc: Exception) -> None:
+    """Pause all automated activity if MT5 switches to another DEMO account."""
+    if "account identity changed" in str(exc).lower():
+        update_state(
+            connection="ERROR",
+            execution_active=False,
+            last_error=str(exc),
+            basket_monitor_error=str(exc),
+            broker_archive_last_error=str(exc),
+        )
+
+
 async def scan_loop() -> None:
     while True:
         try:
@@ -135,6 +147,7 @@ async def scan_loop() -> None:
         except Exception as exc:  # API remains available so the dashboard can show diagnostics.
             logger.exception("M2 scan cycle failed")
             update_state(connection="ERROR", last_error=str(exc))
+            _latch_account_identity_mismatch(exc)
         await asyncio.sleep(settings.scan_interval_seconds)
 
 
@@ -150,6 +163,7 @@ async def basket_monitor_loop() -> None:
         except Exception as exc:
             logger.exception("Independent basket monitor cycle failed")
             update_state(basket_monitor_error=str(exc))
+            _latch_account_identity_mismatch(exc)
         await asyncio.sleep(1)
 
 
@@ -183,6 +197,7 @@ async def broker_archive_loop() -> None:
             bootstrapped = False
             logger.exception("Broker deal archive sync failed")
             update_state(broker_archive_last_error=str(exc))
+            _latch_account_identity_mismatch(exc)
         await asyncio.sleep(15)
 
 
