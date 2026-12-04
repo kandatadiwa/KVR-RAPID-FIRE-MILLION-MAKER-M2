@@ -28,7 +28,7 @@ def test_safety_contract_has_no_execution() -> None:
         assert body["trading_enabled"] is False
         assert body["order_submission_available"] is False
         assert body["order_modification_available"] is False
-        assert body["position_closing_available"] is True
+        assert body["position_closing_available"] is False
 
 
 def test_scan_is_blocked_without_demo_connection(monkeypatch) -> None:
