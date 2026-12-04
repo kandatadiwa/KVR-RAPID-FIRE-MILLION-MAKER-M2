@@ -367,6 +367,16 @@ class MT5Adapter:
         rows = self._mt5.history_deals_get(start, end)
         if rows is None:
             raise RuntimeError(f"MT5 deal history failed: {self._mt5.last_error()}")
+        type_names = {
+            getattr(self._mt5, "DEAL_TYPE_BUY", 0): "BUY",
+            getattr(self._mt5, "DEAL_TYPE_SELL", 1): "SELL",
+        }
+        entry_names = {
+            getattr(self._mt5, "DEAL_ENTRY_IN", 0): "IN",
+            getattr(self._mt5, "DEAL_ENTRY_OUT", 1): "OUT",
+            getattr(self._mt5, "DEAL_ENTRY_INOUT", 2): "INOUT",
+            getattr(self._mt5, "DEAL_ENTRY_OUT_BY", 3): "OUT_BY",
+        }
         return [{
             "ticket": int(row.ticket),
             "order": int(getattr(row, "order", 0)),
@@ -374,7 +384,9 @@ class MT5Adapter:
             "time": int(row.time),
             "time_msc": int(getattr(row, "time_msc", 0)),
             "type": int(row.type),
+            "type_name": type_names.get(int(row.type), "OTHER"),
             "entry": int(row.entry),
+            "entry_name": entry_names.get(int(row.entry), "UNKNOWN"),
             "magic": int(row.magic),
             "symbol": str(row.symbol),
             "volume": float(row.volume),
