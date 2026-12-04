@@ -62,6 +62,25 @@ type MultiAssetReport = {
   failed_count: number; results: MultiAssetItem[]; interpretation: string;
 };
 type CostInputs = { spread: string; commission: string; slippage: string };
+type BrokerJournalProgress = {
+  archived_deal_count: number;
+  position_count: number;
+  completed_position_count: number;
+  target_completed_positions: number;
+  remaining_to_target: number;
+  campaign_linked_position_count: number;
+  campaign_partial_match_position_count: number;
+  campaign_unmatched_position_count: number;
+  campaign_multiple_match_review_count: number;
+  completed_campaign_linked_count: number;
+  open_position_count: number;
+  partially_closed_position_count: number;
+  review_required_position_count: number;
+  realized_net_pnl: number;
+  last_sync: string | null;
+  last_sync_error: string | null;
+};
+
 type FeatureRow = {
   time: number; label_end_time: number; horizon_bars: number;
   forward_return: number; regime: string; regime_separation_atr: number;
@@ -244,6 +263,7 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [controlBusy, setControlBusy] = useState(false);
   const [controlMessage, setControlMessage] = useState("");
+  const [journalProgress, setJournalProgress] = useState<BrokerJournalProgress | null>(null);
   const [filter, setFilter] = useState("ALL");
   const [researchSymbol, setResearchSymbol] = useState("");
   const [backtestLoading, setBacktestLoading] = useState(false);
@@ -282,11 +302,27 @@ export default function App() {
     }
   }, []);
 
+  const refreshJournalProgress = useCallback(async () => {
+    try {
+      const response = await fetch("/api/journal/progress", { cache: "no-store" });
+      if (!response.ok) return;
+      setJournalProgress(await response.json());
+    } catch {
+      // Keep the last broker-confirmed snapshot visible while the local API reconnects.
+    }
+  }, []);
+
   useEffect(() => {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  useEffect(() => {
+    void refreshJournalProgress();
+    const timer = window.setInterval(() => void refreshJournalProgress(), 15000);
+    return () => window.clearInterval(timer);
+  }, [refreshJournalProgress]);
 
   const runScan = async () => {
     setLoading(true); setMessage("Refreshing the full Market Watch universe…");
@@ -350,6 +386,32 @@ export default function App() {
       setControlMessage("Execution journal downloaded.");
     } catch (error) {
       setControlMessage(error instanceof Error ? error.message : "Journal download failed");
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
+  const downloadEvidenceCsv = async (endpoint: string, filename: string) => {
+    setControlBusy(true);
+    setControlMessage("Preparing broker evidence export…");
+    try {
+      const response = await fetch(endpoint, { cache: "no-store" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Evidence export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setControlMessage("Broker evidence export downloaded.");
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Evidence export failed");
     } finally {
       setControlBusy(false);
     }
@@ -775,6 +837,26 @@ export default function App() {
         <button className="secondary" onClick={() => void downloadJournal()} disabled={controlBusy}>DOWNLOAD JOURNAL</button>
         <button className="secondary" onClick={() => void downloadReconciledJournal()} disabled={controlBusy || !connected}>DOWNLOAD RECONCILED TRADES</button>
       </div>
+    </section>
+
+    <section className="panel research-results">
+      <div className="research-heading">
+        <div><h2>Broker-confirmed trade evidence</h2><p className="muted">Unique MT5 positions · DEMO magic-number records · target 500 closed positions</p></div>
+        <div className="actions">
+          <button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/archive.csv", "KVR_RAPID_FIRE_broker_deals.csv")} disabled={!journalProgress}>DOWNLOAD BROKER DEALS</button>
+          <button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/campaigns.csv", "KVR_RAPID_FIRE_campaign_reconciliation.csv")} disabled={!journalProgress}>DOWNLOAD CAMPAIGNS</button>
+        </div>
+      </div>
+      {journalProgress ? <>
+        <div className="research-metrics">
+          <Metric label="Completed positions" value={`${journalProgress.completed_position_count}/${journalProgress.target_completed_positions}`} sub={`${journalProgress.remaining_to_target} remaining to target`} />
+          <Metric label="Archived broker deals" value={String(journalProgress.archived_deal_count)} sub={`${journalProgress.position_count} unique positions`} />
+          <Metric label="Campaign-linked positions" value={String(journalProgress.campaign_linked_position_count)} sub={`${journalProgress.completed_campaign_linked_count} completed and matched`} />
+          <Metric label="Realized net P/L" value={`${fmt(journalProgress.realized_net_pnl, 2)} ${data.currency ?? ""}`} sub="Closed, reconciled positions only" />
+        </div>
+        <p className="muted">Open: {journalProgress.open_position_count} · Partial: {journalProgress.partially_closed_position_count} · Review required: {journalProgress.review_required_position_count} · Partial campaign links: {journalProgress.campaign_partial_match_position_count} · Unmatched: {journalProgress.campaign_unmatched_position_count} · Multiple campaigns: {journalProgress.campaign_multiple_match_review_count}</p>
+        <p className="muted">Last archive sync: {journalProgress.last_sync ? new Date(journalProgress.last_sync).toLocaleString() : "Waiting for first broker-history sync"}{journalProgress.last_sync_error ? ` · Sync warning: ${journalProgress.last_sync_error}` : ""}</p>
+      </> : <p className="muted">Waiting for the local DEMO broker archive to initialize. No trade count is assumed before MT5 history is captured.</p>}
     </section>
 
     {(controlMessage || message || data.last_error || data.basket_monitor_error) && <div className="notice">{controlMessage || data.basket_monitor_error || data.last_error || message}</div>}
