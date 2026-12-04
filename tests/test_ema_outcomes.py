@@ -179,3 +179,35 @@ def test_replay_rejects_invalid_horizon_sequences(horizons):
             {"XAUUSD": 0.0},
             horizons=horizons,
         )
+
+
+def test_replay_accepts_individual_tick_journal_rows_with_m1_context_and_price_mid():
+    tick_event = {
+        "symbol": "XAUUSD",
+        "observed_at": "2026-12-04T12:00:30.250+00:00",
+        "tick_time_msc": epoch("2026-12-04T12:00:30+00:00") * 1000 + 250,
+        "m1_bar_time": epoch("2026-12-04T12:00:00+00:00"),
+        "ema": "EMA21",
+        "event": "CLEAR",
+        "reaction_state": "REJECTION_CONFIRMED",
+        "reaction_phase": "RESOLVED",
+        "reaction_direction": "UP",
+        "origin_side": "BELOW",
+        "touch_count": 2,
+        "distance_atr": 0.2,
+        "price_mid": 100.0,
+    }
+    report = evaluate_ema_reaction_outcomes(
+        [tick_event],
+        {"XAUUSD": future_bars()},
+        {"XAUUSD": 10.0},
+        horizons=(1,),
+    )
+
+    assert report["status"] == "COMPLETED"
+    assert report["diagnostics"]["confirmed_reaction_count"] == 1
+    assert report["observations"][0]["ema"] == "EMA21"
+    assert report["observations"][0]["quote_midpoint_reference"] == 100.0
+    assert report["observations"][0]["future_window_start_time"] == (
+        epoch("2026-12-04T12:01:00+00:00")
+    )
