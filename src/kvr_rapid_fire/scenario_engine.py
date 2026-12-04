@@ -44,28 +44,58 @@ def build_scenario_hypotheses(
     definitions = {
         "BULLISH_CONTINUATION": {
             "direction": "BULLISH",
-            "next_confirmation": "M1 bullish EMA alignment holds while M5 forms a higher low or confirms bullish displacement",
-            "invalidation": "M5 closes below the latest confirmed protected swing low and M1 loses bullish EMA structure",
+            "next_confirmation": (
+                "M1 bullish EMA alignment holds while M5 forms a higher low "
+                "or confirms bullish displacement"
+            ),
+            "invalidation": (
+                "M5 closes below the latest confirmed protected swing low "
+                "and M1 loses bullish EMA structure"
+            ),
         },
         "BEARISH_CONTINUATION": {
             "direction": "BEARISH",
-            "next_confirmation": "M1 bearish EMA alignment holds while M5 forms a lower high or confirms bearish displacement",
-            "invalidation": "M5 closes above the latest confirmed protected swing high and M1 loses bearish EMA structure",
+            "next_confirmation": (
+                "M1 bearish EMA alignment holds while M5 forms a lower high "
+                "or confirms bearish displacement"
+            ),
+            "invalidation": (
+                "M5 closes above the latest confirmed protected swing high "
+                "and M1 loses bearish EMA structure"
+            ),
         },
         "BULLISH_REVERSAL": {
             "direction": "BULLISH",
-            "next_confirmation": "Sell-side sweep is followed by bullish displacement and a confirmed bullish M5 market-structure shift",
-            "invalidation": "Price accepts below the swept sell-side liquidity low before bullish structure is established",
+            "next_confirmation": (
+                "Sell-side sweep is followed by bullish displacement and "
+                "a confirmed bullish M5 market-structure shift"
+            ),
+            "invalidation": (
+                "Price accepts below the swept sell-side liquidity low "
+                "before bullish structure is established"
+            ),
         },
         "BEARISH_REVERSAL": {
             "direction": "BEARISH",
-            "next_confirmation": "Buy-side sweep is followed by bearish displacement and a confirmed bearish M5 market-structure shift",
-            "invalidation": "Price accepts above the swept buy-side liquidity high before bearish structure is established",
+            "next_confirmation": (
+                "Buy-side sweep is followed by bearish displacement and "
+                "a confirmed bearish M5 market-structure shift"
+            ),
+            "invalidation": (
+                "Price accepts above the swept buy-side liquidity high "
+                "before bearish structure is established"
+            ),
         },
         "RANGE_OR_ROTATION": {
             "direction": "NEUTRAL",
-            "next_confirmation": "Wait for price to reject range extremes or for a completed-candle displacement and structure break",
-            "invalidation": "A confirmed M5 BOS/MSS with directional displacement and aligned M15/M1 context",
+            "next_confirmation": (
+                "Wait for price to reject range extremes or for a completed-candle "
+                "displacement and structure break"
+            ),
+            "invalidation": (
+                "A confirmed M5 BOS/MSS with directional displacement "
+                "and aligned M15/M1 context"
+            ),
         },
     }
     evidence: dict[str, dict[str, Any]] = {
@@ -99,23 +129,47 @@ def build_scenario_hypotheses(
 
     if event == "BOS_BULLISH":
         add("BULLISH_CONTINUATION", "support", 2, "M5 closed candle confirmed a bullish BOS")
-        add("BEARISH_CONTINUATION", "opposition", 2, "M5 bullish BOS contradicts bearish continuation")
+        add(
+            "BEARISH_CONTINUATION", "opposition", 2,
+            "M5 bullish BOS contradicts bearish continuation",
+        )
     elif event == "BOS_BEARISH":
         add("BEARISH_CONTINUATION", "support", 2, "M5 closed candle confirmed a bearish BOS")
-        add("BULLISH_CONTINUATION", "opposition", 2, "M5 bearish BOS contradicts bullish continuation")
+        add(
+            "BULLISH_CONTINUATION", "opposition", 2,
+            "M5 bearish BOS contradicts bullish continuation",
+        )
     elif event == "MSS_BULLISH":
         add("BULLISH_REVERSAL", "support", 3, "M5 closed candle confirmed a bullish MSS")
-        add("BEARISH_CONTINUATION", "opposition", 2, "M5 bullish MSS challenges bearish continuation")
+        add(
+            "BEARISH_CONTINUATION", "opposition", 2,
+            "M5 bullish MSS challenges bearish continuation",
+        )
     elif event == "MSS_BEARISH":
         add("BEARISH_REVERSAL", "support", 3, "M5 closed candle confirmed a bearish MSS")
-        add("BULLISH_CONTINUATION", "opposition", 2, "M5 bearish MSS challenges bullish continuation")
+        add(
+            "BULLISH_CONTINUATION", "opposition", 2,
+            "M5 bearish MSS challenges bullish continuation",
+        )
 
     if sweep == "SELL_SIDE_LIQUIDITY_SWEPT":
-        add("BULLISH_REVERSAL", "support", 2, "M5 swept sell-side liquidity and closed back above the level")
-        add("BEARISH_CONTINUATION", "opposition", 1, "Sell-side sweep warns of a possible downside exhaustion")
+        add(
+            "BULLISH_REVERSAL", "support", 2,
+            "M5 swept sell-side liquidity and closed back above the level",
+        )
+        add(
+            "BEARISH_CONTINUATION", "opposition", 1,
+            "Sell-side sweep warns of possible downside exhaustion",
+        )
     elif sweep == "BUY_SIDE_LIQUIDITY_SWEPT":
-        add("BEARISH_REVERSAL", "support", 2, "M5 swept buy-side liquidity and closed back below the level")
-        add("BULLISH_CONTINUATION", "opposition", 1, "Buy-side sweep warns of a possible upside exhaustion")
+        add(
+            "BEARISH_REVERSAL", "support", 2,
+            "M5 swept buy-side liquidity and closed back below the level",
+        )
+        add(
+            "BULLISH_CONTINUATION", "opposition", 1,
+            "Buy-side sweep warns of possible upside exhaustion",
+        )
     elif sweep == "BOTH_SIDES_SWEPT":
         for name in ("BULLISH_CONTINUATION", "BEARISH_CONTINUATION",
                      "BULLISH_REVERSAL", "BEARISH_REVERSAL"):
@@ -123,13 +177,25 @@ def build_scenario_hypotheses(
 
     if displacement == "BULLISH":
         add("BULLISH_CONTINUATION", "support", 2, "M5 printed a bullish displacement candle")
-        add("BULLISH_REVERSAL", "support", 2, "M5 printed bullish displacement after any liquidity event")
-        add("BEARISH_CONTINUATION", "opposition", 2, "Bullish displacement opposes bearish continuation")
+        add(
+            "BULLISH_REVERSAL", "support", 2,
+            "M5 printed bullish displacement in reversal context",
+        )
+        add(
+            "BEARISH_CONTINUATION", "opposition", 2,
+            "Bullish displacement opposes bearish continuation",
+        )
         add("BEARISH_REVERSAL", "opposition", 2, "Bullish displacement opposes bearish reversal")
     elif displacement == "BEARISH":
         add("BEARISH_CONTINUATION", "support", 2, "M5 printed a bearish displacement candle")
-        add("BEARISH_REVERSAL", "support", 2, "M5 printed bearish displacement after any liquidity event")
-        add("BULLISH_CONTINUATION", "opposition", 2, "Bearish displacement opposes bullish continuation")
+        add(
+            "BEARISH_REVERSAL", "support", 2,
+            "M5 printed bearish displacement in reversal context",
+        )
+        add(
+            "BULLISH_CONTINUATION", "opposition", 2,
+            "Bearish displacement opposes bullish continuation",
+        )
         add("BULLISH_REVERSAL", "opposition", 2, "Bearish displacement opposes bullish reversal")
 
     if reaction_directions["UP"]:
@@ -150,9 +216,15 @@ def build_scenario_hypotheses(
     if displacement == "NONE":
         add("RANGE_OR_ROTATION", "support", 1, "No qualifying M5 displacement candle is present")
     if equal_high and equal_low:
-        add("RANGE_OR_ROTATION", "support", 1, "Equal-high and equal-low liquidity pools bracket price")
+        add(
+            "RANGE_OR_ROTATION", "support", 1,
+            "Equal-high and equal-low liquidity pools bracket price",
+        )
     if event != "NONE" or displacement != "NONE":
-        add("RANGE_OR_ROTATION", "opposition", 2, "Directional M5 structure/displacement is present")
+        add(
+            "RANGE_OR_ROTATION", "opposition", 2,
+            "Directional M5 structure/displacement is present",
+        )
 
     ranked: list[dict[str, Any]] = []
     for name, definition in definitions.items():
