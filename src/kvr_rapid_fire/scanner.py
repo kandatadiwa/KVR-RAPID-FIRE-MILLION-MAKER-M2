@@ -44,7 +44,8 @@ class MarketScanner:
                     max_spread_atr_fraction=self.max_spread_atr_fraction,
                     min_tick_age_seconds=self.min_tick_age_seconds,
                 )
-                if assessment.atr > 0 and assessment.ema9 > 0:
+                if (info is not None and tick is not None
+                        and assessment.atr > 0 and assessment.ema9 > 0):
                     interactions = self.ema_touch_monitor.update(
                         symbol, tick,
                         {"ema9": assessment.ema9, "ema21": assessment.ema21,
