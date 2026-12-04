@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
+from kvr_rapid_fire.ema_monitor import EMATouchMonitor
 from kvr_rapid_fire.intelligence import MarketAssessment, assess_symbol, rank_assessments
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import audit_ohlc_history
@@ -21,6 +23,7 @@ class MarketScanner:
         self.bars = bars
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.min_tick_age_seconds = min_tick_age_seconds
+        self.ema_touch_monitor = EMATouchMonitor()
 
     def scan(self) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
@@ -36,11 +39,20 @@ class MarketScanner:
                 tick = self.adapter.tick(symbol)
                 history = self.adapter.m1_rates(symbol, self.bars)
                 history_quality[symbol] = audit_ohlc_history(history)
-                assessments.append(assess_symbol(
+                assessment = assess_symbol(
                     symbol, info, tick, history,
                     max_spread_atr_fraction=self.max_spread_atr_fraction,
                     min_tick_age_seconds=self.min_tick_age_seconds,
-                ))
+                )
+                if assessment.atr > 0 and assessment.ema9 > 0:
+                    interactions = self.ema_touch_monitor.update(
+                        symbol, tick,
+                        {"ema9": assessment.ema9, "ema21": assessment.ema21,
+                         "ema50": assessment.ema50},
+                        assessment.atr, float(info.get("tick_size") or 0),
+                    )
+                    assessment = replace(assessment, ema_interactions=interactions)
+                assessments.append(assessment)
             except Exception as exc:  # isolate a bad symbol; continue scanning the universe
                 errors.append({"symbol": symbol, "error": str(exc)})
         ranked = rank_assessments(assessments)
