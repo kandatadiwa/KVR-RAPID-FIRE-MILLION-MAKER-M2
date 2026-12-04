@@ -377,3 +377,12 @@ The scanner preserves EMA 9, EMA 21 and EMA 50 as completed-M1-candle reference 
 After a touch/cross, the monitor tracks a reaction episode and requires consecutive observations before labelling REJECTION_CONFIRMED, PENETRATION_CONFIRMED, or RECLAIM_CONFIRMED. It also counts distinct returns to the touch band. A single quote cannot confirm a reaction. The dashboard exposes these states for research and review.
 
 These are quote-sampled observations, not a true every-tick feed; updates occur on the configured scanner cycle (one second by default). EMA levels are refreshed from completed M1 bars, so this telemetry does not claim intrabar EMA recalculation. Broker tick volume in this adapter is not aggressor-side volume or market depth: absorption is explicitly marked unavailable and is not inferred. EMA interaction telemetry does not authorize or trigger orders; the current entry rules remain unchanged pending separate replay, out-of-sample validation and explicit approval.
+
+
+## Multi-timeframe market-structure context (M15 / M5 / M1)
+
+The scanner now requests closed M5 and M15 bars in addition to the existing closed M1 history. M5 and M15 histories are cached per symbol (5-second and 15-second refresh windows respectively) so the one-second M1 scan does not issue three full history requests for every instrument on every cycle.
+
+The M15 snapshot classifies EMA 9/21/50 directional context. The M5 snapshot identifies confirmed swing highs/lows using left/right confirmation bars, structural sequence bias, closed-candle BOS/MSS candidates, wick-through-and-close-back liquidity sweeps, approximate equal-high/equal-low pools, and displacement candles. M1 EMA direction is then compared with M15 context and M5 structure as FULLY_ALIGNED, LOWER_TIMEFRAME_ALIGNED, CONFLICTING, MIXED, or INSUFFICIENT_DATA. Dashboard rows display the current context and M5 structure event; unavailable history is reported separately.
+
+All pivots use right-side closed bars before being considered confirmed. BOS/MSS and sweep events use the latest completed candle only. This is structural telemetry, not a forecast probability or an entry trigger. It does not change the existing M1 order-entry rules. Multi-timeframe snapshots still require replay and empirical validation before any use in automated entry decisions.
