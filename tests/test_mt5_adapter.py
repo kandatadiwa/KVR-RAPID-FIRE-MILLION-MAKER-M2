@@ -227,3 +227,10 @@ def test_adapter_rejects_switch_to_a_different_demo_account_after_startup():
 
     with pytest.raises(RuntimeError, match="account identity changed"):
         adapter.account_snapshot()
+
+    with pytest.raises(RuntimeError, match="account identity changed"):
+        adapter.submit_market_order(
+            symbol="EURUSD", direction="BUY", volume=0.01,
+            stop_loss=1.90, take_profit=2.20, magic=26112901, max_risk=4.0,
+        )
+    assert adapter._mt5.sent == []
