@@ -301,6 +301,29 @@ class MarketScanner:
         ).isoformat()
         return observed_at, (bid + ask) / 2.0
 
+    @staticmethod
+    def _scenario_context_closed_at_quote(
+        quote_observation: tuple[str, float] | None,
+        m1_bars: list[dict[str, Any]],
+        m5_bars: list[dict[str, Any]],
+        m15_bars: list[dict[str, Any]],
+    ) -> bool:
+        """Require every source candle used by a scenario to have closed by its quote."""
+        if quote_observation is None or not m1_bars or not m5_bars or not m15_bars:
+            return False
+        try:
+            quote_time = datetime.fromisoformat(
+                quote_observation[0].replace("Z", "+00:00")
+            ).timestamp()
+            close_times = (
+                int(m1_bars[-1]["time"]) + 60,
+                int(m5_bars[-1]["time"]) + 300,
+                int(m15_bars[-1]["time"]) + 900,
+            )
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+        return all(quote_time >= close_time for close_time in close_times)
+
     def scan(self) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
@@ -365,7 +388,9 @@ class MarketScanner:
                             m5_bars and m15_bars
                             and scenario_analysis.get("status") == "OBSERVATION_ONLY"
                             and assessment.signal_bar_time > 0
-                            and quote_observation is not None
+                            and self._scenario_context_closed_at_quote(
+                                quote_observation, history, m5_bars, m15_bars,
+                            )
                         ):
                             self.scenario_journal.append_snapshot(
                                 symbol=symbol,
