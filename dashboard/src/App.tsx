@@ -801,6 +801,9 @@ export default function App() {
   };
 
   const connected = data.connection === "CONNECTED";
+  const accountIdentityFault = (data.last_error ?? "")
+    .toLowerCase()
+    .includes("account identity changed");
   return <main className="shell">
     <header className="topbar">
       <div><p className="eyebrow">KANDA DEVOPS · TRADING SYSTEMS</p>
@@ -809,7 +812,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +5.00 {data.currency ?? "account currency"}</span><span>Basket P/L: {data.basket_management?.basket_floating_pnl == null ? "waiting for monitor" : `${fmt(data.basket_management.basket_floating_pnl, 2)} ${data.currency ?? ""}`}</span><span>Close scope: KVR magic only</span></section>
+    <section className="safety-strip"><b>{accountIdentityFault ? "ACCOUNT IDENTITY MISMATCH" : data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{accountIdentityFault ? "MT5 DEMO account changed; all KVR operations are blocked until restart" : data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +5.00 {data.currency ?? "account currency"}</span><span>Basket P/L: {data.basket_management?.basket_floating_pnl == null ? "waiting for monitor" : `${fmt(data.basket_management.basket_floating_pnl, 2)} ${data.currency ?? ""}`}</span><span>Close scope: KVR magic only</span></section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
