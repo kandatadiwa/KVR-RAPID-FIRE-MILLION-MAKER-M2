@@ -36,7 +36,7 @@ if errorlevel 1 (
   exit /b 1
 )
 
-".venv\Scripts\python.exe" -c "import fastapi,pydantic_settings,uvicorn,MetaTrader5" >nul 2>nul
+".venv\Scripts\python.exe" -c "import fastapi,pydantic_settings,uvicorn,MetaTrader5,kvr_rapid_fire" >nul 2>nul
 if errorlevel 1 (
   echo [2/4] Required backend or MT5 components are missing. Installing only missing package requirements...
   ".venv\Scripts\python.exe" -m pip install -e ".[mt5]"
