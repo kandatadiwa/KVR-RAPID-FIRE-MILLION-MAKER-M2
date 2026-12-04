@@ -17,7 +17,6 @@ from kvr_rapid_fire.broker_archive import (
     BrokerDealArchive,
     account_scoped_archive_path,
 )
-from kvr_rapid_fire.ema_outcomes import evaluate_ema_reaction_outcomes
 from kvr_rapid_fire.broker_journal import (
     attach_campaign_metadata,
     reconcile_broker_deals,
@@ -25,6 +24,7 @@ from kvr_rapid_fire.broker_journal import (
 )
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
+from kvr_rapid_fire.ema_outcomes import evaluate_ema_reaction_outcomes
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
