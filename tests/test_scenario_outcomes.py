@@ -1,0 +1,160 @@
+from datetime import UTC, datetime
+
+from kvr_rapid_fire.scenario_outcomes import evaluate_scenario_outcomes
+
+
+def epoch(value):
+    return int(datetime.fromisoformat(value).replace(tzinfo=UTC).timestamp())
+
+
+def bars_after_observation():
+    start = epoch("2026-12-04T12:00:00+00:00")
+    closes = [100.0, 100.0, 101.0, 102.0, 98.0, 97.0]
+    rows = []
+    for index, close in enumerate(closes):
+        previous = 100.0 if index == 0 else closes[index - 1]
+        rows.append({
+            "time": start + index * 60,
+            "open": previous,
+            "high": max(previous, close) + 0.25,
+            "low": min(previous, close) - 0.25,
+            "close": close,
+        })
+    return rows
+
+
+def snapshot(observed_at="2026-12-04T12:00:30+00:00", quote_mid=100.0):
+    return {
+        "symbol": "XAUUSD",
+        "observed_at": observed_at,
+        "m1_bar_time": epoch("2026-12-04T11:59:00+00:00"),
+        "quote_mid": quote_mid,
+        "scenario_analysis": {
+            "scenarios": [
+                {
+                    "scenario": "BULLISH_CONTINUATION",
+                    "direction": "BULLISH",
+                    "status": "CANDIDATE",
+                },
+                {
+                    "scenario": "BEARISH_CONTINUATION",
+                    "direction": "BEARISH",
+                    "status": "WATCH",
+                },
+                {
+                    "scenario": "RANGE_OR_ROTATION",
+                    "direction": "NEUTRAL",
+                    "status": "WATCH",
+                },
+            ],
+        },
+    }
+
+
+def test_replay_uses_only_whole_m1_bars_opened_after_observation():
+    report = evaluate_scenario_outcomes(
+        [snapshot()],
+        {"XAUUSD": bars_after_observation()},
+        {"XAUUSD": 10.0},
+        horizons=(3,),
+    )
+    assert report["status"] == "COMPLETED"
+    bullish = next(
+        item for item in report["metrics"]
+        if item["scenario"] == "BULLISH_CONTINUATION"
+    )
+    bearish = next(
+        item for item in report["metrics"]
+        if item["scenario"] == "BEARISH_CONTINUATION"
+    )
+    # 12:00:00 is already forming at the 12:00:30 observation, so the
+    # three-bar horizon is 12:01, 12:02, and 12:03, not the 12:00 bar.
+    assert bullish["mean_gross_directional_return_bps"] == 200.0
+    assert bullish["mean_net_directional_return_bps"] == 190.0
+    assert bullish["positive_net_follow_through_count"] == 1
+    assert bearish["mean_gross_directional_return_bps"] == -200.0
+    assert bearish["mean_net_directional_return_bps"] == -210.0
+    assert report["diagnostics"]["skipped_non_directional_count"] == 1
+    assert report["calibration_status"] == (
+        "DESCRIPTIVE_OUTCOME_AUDIT_NOT_PROBABILITY_CALIBRATION"
+    )
+
+
+def test_replay_selects_latest_snapshot_per_symbol_and_source_m1_bar():
+    older = snapshot(observed_at="2026-12-04T12:00:10+00:00", quote_mid=99.0)
+    latest = snapshot(observed_at="2026-12-04T12:00:50+00:00", quote_mid=100.0)
+    report = evaluate_scenario_outcomes(
+        [older, latest],
+        {"XAUUSD": bars_after_observation()},
+        {"XAUUSD": 0.0},
+        horizons=(3,),
+    )
+    assert report["diagnostics"]["journal_snapshot_count"] == 2
+    assert report["diagnostics"]["unique_source_bar_count"] == 1
+    bullish = next(
+        item for item in report["metrics"]
+        if item["scenario"] == "BULLISH_CONTINUATION"
+    )
+    assert bullish["mean_gross_directional_return_bps"] == 200.0
+
+
+def test_replay_marks_insufficient_future_horizon_without_filling_missing_bars():
+    report = evaluate_scenario_outcomes(
+        [snapshot()],
+        {"XAUUSD": bars_after_observation()[:4]},
+        {"XAUUSD": 10.0},
+        horizons=(5,),
+    )
+    assert report["status"] == "INSUFFICIENT_FUTURE_DATA"
+    assert report["metrics"] == []
+    assert report["diagnostics"]["incomplete_hypothesis_count"] == 2
+
+
+def test_replay_requires_explicit_symbol_cost_assumption():
+    report = evaluate_scenario_outcomes(
+        [snapshot()],
+        {"XAUUSD": bars_after_observation()},
+        {},
+        horizons=(3,),
+    )
+    assert report["status"] == "INSUFFICIENT_FUTURE_DATA"
+    assert report["metrics"] == []
+    assert report["diagnostics"]["missing_cost_count"] == 1
+
+
+def test_replay_rejects_invalid_cost_assumptions():
+    import pytest
+
+    with pytest.raises(ValueError, match="Invalid round-trip cost"):
+        evaluate_scenario_outcomes(
+            [snapshot()],
+            {"XAUUSD": bars_after_observation()},
+            {"XAUUSD": -1.0},
+            horizons=(3,),
+        )
+
+
+def test_replay_rejects_unsorted_or_duplicate_horizons():
+    import pytest
+
+    for horizons in ((5, 3), (3, 3), (0,)):
+        with pytest.raises(ValueError, match="horizons"):
+            evaluate_scenario_outcomes(
+                [snapshot()],
+                {"XAUUSD": bars_after_observation()},
+                {"XAUUSD": 0.0},
+                horizons=horizons,
+            )
+
+
+def test_replay_reports_missing_future_timestamps_without_lookahead():
+    current = bars_after_observation()
+    # The only bars are open before or at the observation timestamp.
+    report = evaluate_scenario_outcomes(
+        [snapshot()],
+        {"XAUUSD": current[:2]},
+        {"XAUUSD": 0.0},
+        horizons=(3,),
+    )
+    assert report["diagnostics"]["incomplete_hypothesis_count"] == 2
+    assert report["metrics"] == []
