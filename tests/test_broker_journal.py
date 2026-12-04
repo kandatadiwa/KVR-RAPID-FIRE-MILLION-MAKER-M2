@@ -104,10 +104,20 @@ def test_campaign_link_uses_broker_order_ticket_and_preserves_unmatched_position
         {
             "event": "ORDER_SUBMITTED", "ticket": 101,
             "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
+            "requested_volume": 0.1, "signal_reference_price": 2000.0,
+            "signal_stop_loss": 1990.0, "signal_take_profit": 2020.0,
+            "signal_trigger_price": 2001.0, "signal_atr": 5.0,
+            "signal_score": 0.8, "signal_regime": "TREND",
+            "signal_spread": 0.2, "signal_spread_atr_fraction": 0.04,
         },
         {
             "event": "ORDER_SUBMITTED", "ticket": 102,
             "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
+            "requested_volume": 0.1, "signal_reference_price": 2000.0,
+            "signal_stop_loss": 1990.0, "signal_take_profit": 2020.0,
+            "signal_trigger_price": 2001.0, "signal_atr": 5.0,
+            "signal_score": 0.8, "signal_regime": "TREND",
+            "signal_spread": 0.2, "signal_spread_atr_fraction": 0.04,
         },
     ]
 
@@ -117,6 +127,12 @@ def test_campaign_link_uses_broker_order_ticket_and_preserves_unmatched_position
     assert result[0]["campaign_id"] == "KVR-XAUUSD-BUY-100"
     assert result[0]["signal_bar_time"] == 100
     assert result[0]["campaign_order_tickets"] == [101, 102]
+    assert result[0]["campaign_order_count"] == 2
+    assert result[0]["requested_volume_total"] == 0.2
+    assert result[0]["signal_reference_price"] == 2000.0
+    assert result[0]["signal_stop_loss"] == 1990.0
+    assert result[0]["signal_regime"] == "TREND"
+    assert result[0]["signal_context_status"] == "COMPLETE"
     assert result[1]["campaign_link_status"] == "UNMATCHED"
     assert result[1]["campaign_id"] is None
 
@@ -160,3 +176,37 @@ def test_campaign_link_reports_partial_when_any_broker_order_is_unmatched():
     assert result[0]["campaign_link_status"] == "PARTIAL_MATCH"
     assert result[0]["campaign_id"] is None
     assert result[0]["signal_bar_time"] is None
+
+
+def test_campaign_context_conflicts_are_not_silently_collapsed():
+    from kvr_rapid_fire.broker_journal import attach_campaign_metadata
+
+    positions = [{"position_id": 9011, "status": "CLOSED"}]
+    deals = [
+        {"order": 301, "position_id": 9011},
+        {"order": 302, "position_id": 9011},
+    ]
+    base = {
+        "event": "ORDER_SUBMITTED",
+        "campaign_id": "CAMPAIGN-CONTEXT",
+        "signal_bar_time": 400,
+        "requested_volume": 0.1,
+        "signal_stop_loss": 1990.0,
+        "signal_take_profit": 2020.0,
+        "signal_trigger_price": 2001.0,
+        "signal_atr": 5.0,
+        "signal_score": 0.8,
+        "signal_regime": "TREND",
+        "signal_spread": 0.2,
+        "signal_spread_atr_fraction": 0.04,
+    }
+    events = [
+        {**base, "ticket": 301, "signal_reference_price": 2000.0},
+        {**base, "ticket": 302, "signal_reference_price": 2001.0},
+    ]
+
+    result = attach_campaign_metadata(positions, deals, events)
+
+    assert result[0]["campaign_link_status"] == "MATCHED"
+    assert result[0]["signal_context_status"] == "CONFLICT"
+    assert result[0]["signal_reference_price"] is None
