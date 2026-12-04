@@ -13,6 +13,7 @@ class FakeMT5:
     TIMEFRAME_M1 = 1
     TIMEFRAME_M5 = 5
     TIMEFRAME_M15 = 15
+    COPY_TICKS_ALL = 0
     ACCOUNT_TRADE_MODE_DEMO = 0
     POSITION_TYPE_BUY = 0
     POSITION_TYPE_SELL = 1
@@ -267,3 +268,70 @@ def test_adapter_rejects_unsupported_timeframe():
     adapter = make_adapter()
     with pytest.raises(ValueError, match="Unsupported timeframe"):
         adapter.rates("XAUUSD", "H1", 100)
+
+
+
+def test_adapter_ticks_from_returns_normalized_chronological_ticks_with_utc_cursor():
+    adapter = make_adapter()
+    rows = [
+        {
+            "time": 1_700_000_001, "time_msc": 1_700_000_001_200,
+            "bid": 1.1, "ask": 1.2, "last": 1.15, "volume": 2,
+            "volume_real": 0.0, "flags": 6,
+        },
+        {
+            "time": 1_700_000_001, "time_msc": 1_700_000_001_100,
+            "bid": 1.0, "ask": 1.1, "last": 1.05, "volume": 1,
+            "volume_real": 0.0, "flags": 3,
+        },
+    ]
+    requests = []
+    adapter._mt5.copy_ticks_from = lambda symbol, date_from, count, flags: (
+        requests.append((symbol, date_from, count, flags)) or rows
+    )
+
+    ticks = adapter.ticks_from("XAUUSD", 1_700_000_001_987, count=500)
+
+    assert len(requests) == 1
+    symbol, date_from, count, flags = requests[0]
+    assert symbol == "XAUUSD"
+    assert date_from.tzinfo is not None and date_from.utcoffset().total_seconds() == 0
+    assert int(date_from.timestamp()) == 1_700_000_001
+    assert count == 500
+    assert flags == FakeMT5.COPY_TICKS_ALL
+    assert [item["time_msc"] for item in ticks] == [
+        1_700_000_001_100, 1_700_000_001_200,
+    ]
+    assert ticks[0]["flags"] == 3
+    assert ticks[1]["bid"] == 1.1
+
+
+@pytest.mark.parametrize(
+    ("symbol", "since_time_msc", "count", "message"),
+    [
+        ("", 1_700_000_000_000, 10, "symbol"),
+        ("XAUUSD", 0, 10, "positive"),
+        ("XAUUSD", 1_700_000_000_000, 0, "between"),
+        ("XAUUSD", 1_700_000_000_000, 20_001, "between"),
+    ],
+)
+def test_adapter_rejects_invalid_tick_history_requests(
+    symbol, since_time_msc, count, message,
+):
+    adapter = make_adapter()
+    with pytest.raises(ValueError, match=message):
+        adapter.ticks_from(symbol, since_time_msc, count)
+
+
+def test_adapter_reports_tick_history_error():
+    adapter = make_adapter()
+    adapter._mt5.copy_ticks_from = lambda *args: None
+    with pytest.raises(RuntimeError, match="tick history failed"):
+        adapter.ticks_from("XAUUSD", 1_700_000_000_000)
+
+
+def test_adapter_reports_malformed_tick_history_row():
+    adapter = make_adapter()
+    adapter._mt5.copy_ticks_from = lambda *args: [{"time_msc": 1}]
+    with pytest.raises(RuntimeError, match="malformed tick history"):
+        adapter.ticks_from("XAUUSD", 1_700_000_000_000)
