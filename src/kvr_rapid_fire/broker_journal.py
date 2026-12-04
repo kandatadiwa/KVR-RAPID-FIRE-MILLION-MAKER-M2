@@ -184,13 +184,16 @@ def attach_campaign_metadata(
             else None
         )
         requested_volumes = [event.get("requested_volume") for event in events]
-        volumes_complete = bool(requested_volumes) and all(
-            value is not None for value in requested_volumes
+        volume_values = [
+            float(value) for value in requested_volumes if value is not None
+        ]
+        volumes_complete = bool(requested_volumes) and (
+            len(volume_values) == len(requested_volumes)
         )
         if matched and not volumes_complete:
             context_partial = True
         item["requested_volume_total"] = (
-            round(sum(float(value) for value in requested_volumes), 8)
+            round(sum(volume_values, 0.0), 8)
             if matched and volumes_complete
             else None
         )
