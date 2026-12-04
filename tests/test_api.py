@@ -700,7 +700,7 @@ def test_execution_journal_csv_exports_campaign_and_signal_fields(monkeypatch, t
         "signal_stop_loss": 2648.0,
         "signal_take_profit": 2654.2,
     }
-    journal.write_text(json.dumps(event) + "\\n", encoding="utf-8")
+    journal.write_text(json.dumps(event) + "\n", encoding="utf-8")
     engine = type("FakeEngine", (), {"magic": 26112901, "journal_path": journal})()
 
     with TestClient(app) as client:
@@ -789,7 +789,7 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(t
 
     execution_journal = tmp_path / "execution_journal.jsonl"
     execution_journal.write_text(
-        "\\n".join([
+        "\n".join([
             json.dumps({
                 "event": "ORDER_SUBMITTED", "ticket": 101,
                 "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
@@ -798,7 +798,7 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(t
                 "event": "ORDER_SUBMITTED", "ticket": 102,
                 "campaign_id": "KVR-XAUUSD-BUY-100", "signal_bar_time": 100,
             }),
-        ]) + "\\n",
+        ]) + "\n",
         encoding="utf-8",
     )
     monkeypatch.setattr(api, "broker_archive", archive)
