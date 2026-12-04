@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from bisect import bisect_right
 from dataclasses import replace
 from datetime import UTC, datetime
 from math import isfinite
@@ -58,6 +59,89 @@ class MarketScanner:
 
 
     @staticmethod
+    def _build_m1_indicator_contexts(
+        history: list[dict[str, Any]],
+    ) -> tuple[list[int], list[dict[str, Any]]]:
+        """Precompute EMA/ATR values as they existed at each completed M1 candle."""
+        if len(history) < 15:
+            return [], []
+        try:
+            times = [int(item["time"]) for item in history]
+            closes = [float(item["close"]) for item in history]
+            highs = [float(item["high"]) for item in history]
+            lows = [float(item["low"]) for item in history]
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return [], []
+        if (
+            any(value <= 0 for value in times)
+            or any(current <= previous for previous, current in zip(times, times[1:], strict=False))
+            or any(not isfinite(value) or value <= 0 for value in closes)
+            or any(not isfinite(value) or value <= 0 for value in highs)
+            or any(not isfinite(value) or value <= 0 for value in lows)
+        ):
+            return [], []
+
+        ema_series: dict[str, list[float]] = {}
+        for name, period in (("ema9", 9), ("ema21", 21), ("ema50", 50)):
+            alpha = 2.0 / (period + 1.0)
+            value = closes[0]
+            series = [value]
+            for close in closes[1:]:
+                value = alpha * close + (1.0 - alpha) * value
+                series.append(value)
+            ema_series[name] = series
+
+        true_ranges = [0.0] * len(history)
+        for index in range(1, len(history)):
+            previous_close = closes[index - 1]
+            true_ranges[index] = max(
+                highs[index] - lows[index],
+                abs(highs[index] - previous_close),
+                abs(lows[index] - previous_close),
+            )
+        atr_series = [0.0] * len(history)
+        for index in range(14, len(history)):
+            atr_series[index] = sum(true_ranges[index - 13:index + 1]) / 14.0
+
+        close_times = [value + 60 for value in times]
+        contexts = [
+            {
+                "m1_bar_time": times[index],
+                "ema_values": {
+                    name: values[index] for name, values in ema_series.items()
+                },
+                "atr": atr_series[index],
+            }
+            for index in range(len(history))
+        ]
+        return close_times, contexts
+
+    @staticmethod
+    def _m1_context_for_tick(
+        tick: dict[str, Any],
+        close_times: list[int],
+        contexts: list[dict[str, Any]],
+    ) -> dict[str, Any] | None:
+        """Select the latest M1 bar that had fully closed at the tick timestamp."""
+        try:
+            time_msc = int(tick.get("time_msc") or 0)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if time_msc <= 0 or not close_times or len(close_times) != len(contexts):
+            return None
+        tick_time_seconds = time_msc / 1000.0
+        index = bisect_right(close_times, tick_time_seconds) - 1
+        if index < 0:
+            return None
+        # Do not stretch stale EMA/ATR context across a missing M1 interval.
+        if tick_time_seconds - close_times[index] >= 60.0:
+            return None
+        context = contexts[index]
+        if float(context.get("atr") or 0.0) <= 0:
+            return None
+        return context
+
+    @staticmethod
     def _tick_signature(tick: dict[str, Any]) -> tuple[int, float, float, float, float, float]:
         return (
             int(tick.get("time_msc") or 0),
@@ -87,7 +171,7 @@ class MarketScanner:
 
     def _observe_ema_tick_batch(
         self, symbol: str, info: dict[str, Any], latest_tick: dict[str, Any],
-        assessment: MarketAssessment,
+        assessment: MarketAssessment, m1_history: list[dict[str, Any]],
     ) -> tuple[
         list[dict[str, Any]],
         dict[str, Any],
@@ -105,6 +189,8 @@ class MarketScanner:
         observations: list[dict[str, Any]] = []
         journal_errors: list[dict[str, Any]] = []
         candidates: list[tuple[dict[str, Any], str]] = []
+        close_times, m1_contexts = self._build_m1_indicator_contexts(m1_history)
+        skipped_no_m1_context = 0
 
         if cursor is not None and callable(history_reader):
             try:
@@ -137,18 +223,19 @@ class MarketScanner:
         interactions = self._ema_last_interactions.get(symbol, [])
         processed = 0
         tick_dynamics = self.tick_dynamics_monitor.snapshot(symbol)
-        ema_values = {
-            "ema9": assessment.ema9,
-            "ema21": assessment.ema21,
-            "ema50": assessment.ema50,
-        }
         for item, source in candidates:
             if not self._accept_ema_tick(symbol, item):
                 continue
             time_msc = int(item.get("time_msc") or 0)
             tick_dynamics = self.tick_dynamics_monitor.update(symbol, item)
+            m1_context = self._m1_context_for_tick(item, close_times, m1_contexts)
+            if m1_context is None:
+                skipped_no_m1_context += 1
+                continue
+            atr_value = float(m1_context["atr"])
             current = self.ema_touch_monitor.update(
-                symbol, item, ema_values, assessment.atr, float(info.get("tick_size") or 0),
+                symbol, item, m1_context["ema_values"], atr_value,
+                float(info.get("tick_size") or 0),
             )
             if not current:
                 continue
@@ -159,7 +246,8 @@ class MarketScanner:
                     time_msc / 1000.0, tz=UTC,
                 ).isoformat(),
                 "tick_time_msc": time_msc,
-                "m1_bar_time": assessment.signal_bar_time,
+                "m1_bar_time": int(m1_context["m1_bar_time"]),
+                "atr": atr_value,
                 "interactions": current,
                 "source": source,
             })
@@ -182,6 +270,7 @@ class MarketScanner:
             "status": status,
             "ticks_received": received,
             "ticks_processed": processed,
+            "ticks_skipped_no_m1_context": skipped_no_m1_context,
             "batch_limit_reached": truncated,
             "last_tick_time_msc": self._ema_tick_cursor_msc.get(symbol),
             "error": history_error,
@@ -240,7 +329,9 @@ class MarketScanner:
                         and assessment.atr > 0 and assessment.ema9 > 0):
                     (
                         interactions, tick_feed, tick_dynamics, journal_errors, _
-                    ) = self._observe_ema_tick_batch(symbol, info, tick, assessment)
+                    ) = self._observe_ema_tick_batch(
+                        symbol, info, tick, assessment, history,
+                    )
                     assessment = replace(
                         assessment,
                         ema_interactions=interactions,
