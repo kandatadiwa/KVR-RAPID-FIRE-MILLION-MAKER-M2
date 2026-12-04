@@ -926,7 +926,10 @@ def _scenario_test_bars():
     start = int(datetime.fromisoformat(
         "2026-12-04T12:00:00+00:00"
     ).astimezone(UTC).timestamp())
-    closes = [100.0, 100.0, 101.0, 102.0, 103.0]
+    closes = [
+        100.0, 100.0, 101.0, 102.0, 103.0, 104.0,
+        105.0, 106.0, 107.0, 108.0, 109.0, 110.0,
+    ]
     rows = []
     for index, close in enumerate(closes):
         previous = closes[index - 1] if index else close
