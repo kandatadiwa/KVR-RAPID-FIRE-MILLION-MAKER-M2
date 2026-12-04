@@ -236,3 +236,34 @@ def test_trailing_stop_activates_after_one_r_and_only_tightens_sell_stop():
     assert len(adapter.modified) == 1
     assert adapter.modified[0]["stop_loss"] < existing[0]["sl"]
     assert report["trailing_changes"][0]["success"] is True
+
+
+def test_engine_blocks_opposite_direction_kvr_position_on_same_symbol():
+    existing = [{
+        "ticket": 501, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "sl": 99.5, "tp": 101.0, "magic": 26112901,
+    }]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = build_engine(adapter, max_positions_per_asset=3)
+
+    report = engine.process([candidate("EURUSD", "SELL")])
+
+    assert report["submitted"] == 0
+    assert adapter.sent == []
+    assert report["blocked"][0]["reason"] == (
+        "OPPOSITE_KVR_POSITION_ALREADY_OPEN_FOR_SYMBOL"
+    )
+
+
+def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
+    existing = [{
+        "ticket": 502, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "sl": 99.5, "tp": 101.0, "magic": 26112901,
+    }]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = build_engine(adapter, max_positions_per_asset=3)
+
+    report = engine.process([candidate("EURUSD", "BUY")])
+
+    assert report["submitted"] == 2
+    assert len(adapter.sent) == 2
