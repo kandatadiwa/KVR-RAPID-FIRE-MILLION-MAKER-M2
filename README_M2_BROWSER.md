@@ -5,7 +5,7 @@
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
 - M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
 - All visible Market Watch instruments are discovered dynamically.
-- New order entry is disabled by default. Optional DEMO-only market orders require TRADING_ENABLED=true and EXECUTION_ARMED=true. REAL, CONTEST, and unknown account modes are always rejected. The independent manager can harvest the KVR-owned basket at the configured +5.00 account-currency floating target; ATR trailing can modify KVR-owned stops only when explicitly enabled.
+- DEMO order entry is armed by default after MT5 confirms a DEMO account. REAL, CONTEST, and unknown account modes are always rejected. The independent manager can harvest the KVR-owned basket at the configured +5.00 account-currency floating target; ATR trailing can modify KVR-owned stops only when explicitly enabled.
 - The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
 
 ## One-time installation
@@ -95,7 +95,7 @@ must also provide the historical candles.
 
 The system continues to scan the entire visible Market Watch universe. When explicitly armed in local .env, each completed scan cycle can submit orders for every instrument with a confirmed M1 trend-pullback-breakout setup. The setup requires EMA 9/21/50 alignment, a previous closed candle pulling back to EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
 
-Execution is off unless all three are set and the application is restarted: ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, EXECUTION_ARMED=true.
+Execution auto-arms after MT5 positively confirms `trade_mode=DEMO`; `ACCOUNT_MODE=DEMO`, `TRADING_ENABLED=true`, and `EXECUTION_ARMED=true` are the defaults.
 
 Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, and a maximum of three concurrent positions per instrument. These are loss-at-stop ceilings, not rules to close a position after a small adverse move; the structurally justified stop remains in place. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission. This is experimental DEMO automation, not evidence of a profitable edge; verify risk amounts and broker contract calculations in your DEMO terminal before arming.
 
@@ -288,7 +288,7 @@ The research sequence for the next phase is broker DEMO execution followed by jo
 
 ### Activation boundary
 
-The application already contains a DEMO-only order path in `DemoExecutionEngine` and the MT5 adapter. It is disabled by default. To opt in locally, first verify that the MT5 desktop terminal is logged into the intended Deriv DEMO account and that the visible Market Watch contains only instruments intended for this experiment. Then set all three local settings in `.env`:
+The application contains a DEMO-only order path in `DemoExecutionEngine` and the MT5 adapter. It is armed by default for DEMO. Before starting KVR, verify that the MT5 desktop terminal is logged into the intended Deriv DEMO account and that the visible Market Watch contains only instruments intended for this experiment. The installer sets these local defaults:
 
 ```dotenv
 ACCOUNT_MODE=DEMO
@@ -296,9 +296,9 @@ TRADING_ENABLED=true
 EXECUTION_ARMED=true
 ```
 
-Restart KVR after changing the file. The service independently checks MT5 account mode at startup and before order submission. If account mode is REAL, CONTEST, or UNKNOWN, execution must fail closed. Never copy these settings into a REAL-account installation. Do not store terminal passwords in `.env`.
+KVR checks MT5 account mode at startup and before order submission. If account mode is REAL, CONTEST, or UNKNOWN, execution fails closed. Do not store terminal passwords in `.env`.
 
-The current execution defaults are a maximum $4 stop-risk estimate per position, $15 aggregate open stop risk, two positions per setup, and up to three positions per symbol. The broker minimum volume must fit the per-position cap or the candidate is rejected. Confirm contract-specific risk calculations in DEMO before arming. The independent one-second management loop evaluates the KVR-owned basket against the configured +$5 floating target and submits ticket-specific closes when reached; it reconciles the broker position list and keeps entries blocked while any close remains unresolved. ATR trailing is implemented but disabled by default (`TRAILING_ENABLED=false`); it only modifies stops when explicitly enabled and broker-side validation passes. The close target uses position profit plus swap, not guaranteed realized net P/L after commissions, fees, and slippage. Monitor the terminal and stop the application if protection or account state is uncertain.
+The current execution defaults are a maximum $4 stop-risk estimate per position, $15 aggregate open stop risk, two positions per setup, and up to three positions per symbol. The broker minimum volume must fit the per-position cap or the candidate is rejected. Confirm contract-specific risk calculations during supervised DEMO testing. The independent one-second management loop evaluates the KVR-owned basket against the configured +$5 floating target and submits ticket-specific closes when reached; it reconciles the broker position list and keeps entries blocked while any close remains unresolved. ATR trailing is implemented but disabled by default (`TRAILING_ENABLED=false`); it only modifies stops when explicitly enabled and broker-side validation passes. The close target uses position profit plus swap, not guaranteed realized net P/L after commissions, fees, and slippage. Monitor the terminal and stop the application if protection or account state is uncertain.
 
 ### Observation target and counting rules
 
