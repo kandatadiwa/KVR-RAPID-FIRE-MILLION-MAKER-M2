@@ -121,6 +121,8 @@ class MarketScanner:
                                 m5_bar_time=int(m5_bars[-1].get("time") or 0),
                                 m15_bar_time=int(m15_bars[-1].get("time") or 0),
                                 m1_close=assessment.close,
+                                quote_mid=(float(tick["bid"]) + float(tick["ask"])) / 2.0
+                                if tick is not None else None,
                                 multi_timeframe_context=mtf_context,
                                 scenario_analysis=scenario_analysis,
                                 ema_interactions=assessment.ema_interactions,
