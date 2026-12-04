@@ -451,3 +451,8 @@ At an M1 boundary, a material EMA reference-level change greater than half a bro
 Scenario snapshots are separately guarded: the broker quote timestamp must be at or after the close time of the M1, M5 and M15 candles used to construct the hypothesis. If any source candle had not yet closed at quote time, the snapshot is not journaled. This preserves point-in-time causality across the multi-timeframe evidence record.
 
 These are safeguards for research telemetry only; they do not change order-entry or risk-management rules.
+
+
+### EMA journal restart/idempotency contract
+
+The EMA interaction JSONL journal restores a compact last-tick index for each symbol/EMA pair at startup. A repeated broker observation is identified by symbol, EMA, broker millisecond timestamp, M1 source-bar time, midpoint, EMA level and ATR; the source label is deliberately excluded so a history/catch-up replay of the same quote does not create a duplicate. Distinct quote prices or distinct EMAs at the same millisecond remain separate records. Older timestamps than the last persisted sample for that symbol/EMA are rejected. The index retains only signatures at the latest timestamp per symbol/EMA, so memory usage does not grow with the full journal history.
