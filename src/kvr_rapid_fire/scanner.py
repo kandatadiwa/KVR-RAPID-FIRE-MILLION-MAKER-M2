@@ -16,6 +16,7 @@ from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import audit_ohlc_history
 from kvr_rapid_fire.scenario_engine import build_scenario_hypotheses
 from kvr_rapid_fire.scenario_journal import ScenarioHypothesisJournal
+from kvr_rapid_fire.tick_dynamics import TickDynamicsMonitor
 
 
 class MarketScanner:
@@ -41,6 +42,7 @@ class MarketScanner:
             str, set[tuple[int, float, float, float, float, float]]
         ] = {}
         self._ema_last_interactions: dict[str, list[dict[str, Any]]] = {}
+        self.tick_dynamics_monitor = TickDynamicsMonitor()
 
     def _context_rates(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
         ttl = 5.0 if timeframe == "M5" else 15.0
@@ -127,6 +129,7 @@ class MarketScanner:
 
         interactions = self._ema_last_interactions.get(symbol, [])
         processed = 0
+        tick_dynamics = self.tick_dynamics_monitor.snapshot(symbol)
         ema_values = {
             "ema9": assessment.ema9,
             "ema21": assessment.ema21,
@@ -136,6 +139,7 @@ class MarketScanner:
             if not self._accept_ema_tick(symbol, item):
                 continue
             time_msc = int(item.get("time_msc") or 0)
+            tick_dynamics = self.tick_dynamics_monitor.update(symbol, item)
             current = self.ema_touch_monitor.update(
                 symbol, item, ema_values, assessment.atr, float(info.get("tick_size") or 0),
             )
@@ -175,7 +179,7 @@ class MarketScanner:
             "last_tick_time_msc": self._ema_tick_cursor_msc.get(symbol),
             "error": history_error,
         }
-        return interactions, feed, journal_errors, observations
+        return interactions, feed, tick_dynamics, journal_errors, observations
 
     def scan(self) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
@@ -203,11 +207,14 @@ class MarketScanner:
                 )
                 if (info is not None and tick is not None
                         and assessment.atr > 0 and assessment.ema9 > 0):
-                    interactions, tick_feed, journal_errors, _ = self._observe_ema_tick_batch(
-                        symbol, info, tick, assessment,
-                    )
+                    (
+                        interactions, tick_feed, tick_dynamics, journal_errors, _
+                    ) = self._observe_ema_tick_batch(symbol, info, tick, assessment)
                     assessment = replace(
-                        assessment, ema_interactions=interactions, ema_tick_feed=tick_feed,
+                        assessment,
+                        ema_interactions=interactions,
+                        ema_tick_feed=tick_feed,
+                        tick_dynamics=tick_dynamics,
                     )
                     ema_journal_errors.extend(journal_errors)
                     if tick_feed.get("error"):
