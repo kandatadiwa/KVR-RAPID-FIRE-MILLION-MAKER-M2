@@ -576,3 +576,33 @@ position profit plus swap; separately booked commission, fees and close slippage
 change realized net P/L. Do not enable unattended DEMO execution until all automated
 checks and supervised broker close/reconciliation tests pass. Never arm this system on
 a REAL account.
+
+
+## Broker-confirmed DEMO trade archive
+
+The M2 service maintains an append-only local broker-deal archive at
+`data/broker_deals.jsonl`. On startup it backfills up to 365 days of MT5 deal
+history, then polls a rolling seven-day window every 15 seconds. Deal tickets
+are deduplicated across polls and restarts, and only records carrying the KVR
+execution magic number are retained. Archive writes are flushed to disk.
+
+The archive and reconciliation endpoints are:
+
+- `GET /api/journal/archive.csv` — raw archived broker deals.
+- `GET /api/journal/campaigns.csv` — broker positions enriched with campaign
+  metadata where MT5 deal order tickets match locally journalled order tickets.
+- `GET /api/journal/progress` — counts unique broker position identifiers,
+  fully closed positions, unresolved campaign links, and realized net P/L.
+
+The 500-trade research target counts **unique, fully closed broker positions**,
+not individual deal rows or partial exits. Reversal/ambiguous broker histories
+are excluded from the completed count and surfaced for review. Campaign links
+are only marked matched when every broker order ticket associated with a
+position maps to the same locally journalled campaign; partial or multiple
+matches remain explicitly classified. These endpoints report broker evidence;
+they do not generate synthetic trades or claim that any trade has occurred
+before MT5 records it.
+
+The archive sync requires the local MT5 terminal to be connected to a positively
+identified DEMO account. No REAL or CONTEST account is accepted for M2 startup
+or execution.
