@@ -34,10 +34,13 @@ class FakeAdapter:
             last_time=(now_seconds // 60) * 60 - 60,
         )
         self.rate_requests = []
+        ema9_value = ema(
+            [float(item["close"]) for item in self.bars], 9,
+        )
         self.tick_snapshot = {
-            "bid": 108.0, "ask": 108.01,
+            "bid": ema9_value - 0.005, "ask": ema9_value + 0.005,
             "time_msc": int(now.timestamp() * 1000),
-            "last": 108.0, "volume": 0.0,
+            "last": ema9_value, "volume": 0.0,
         }
         self.tick_rows = []
         self.tick_history_requests = []
@@ -170,7 +173,9 @@ def test_scanner_persists_scenario_snapshots_only_when_context_is_ready(tmp_path
     assert records[0]["observed_at"] == datetime.fromtimestamp(
         scanner.adapter.tick_snapshot["time_msc"] / 1000.0, tz=UTC,
     ).isoformat()
-    assert records[0]["quote_mid"] == pytest.approx(108.005)
+    assert records[0]["quote_mid"] == pytest.approx(
+        ema([float(item["close"]) for item in scanner.adapter.bars], 9),
+    )
 
 
 def test_scanner_does_not_journal_scenario_without_a_valid_broker_quote(tmp_path):
@@ -382,7 +387,12 @@ def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time():
     last_open = adapter.bars[-1]["time"]
     tick_before_close = (last_open + 59) * 1000 + 900
     tick_after_close = (last_open + 60) * 1000 + 100
-    adapter.tick_snapshot = _tick_row(tick_before_close, 108.0, 108.01)
+    before_close_ema9 = ema(
+        [float(item["close"]) for item in adapter.bars[:-1]], 9,
+    )
+    adapter.tick_snapshot = _tick_row(
+        tick_before_close, before_close_ema9 - 0.005, before_close_ema9 + 0.005,
+    )
     scanner = MarketScanner(adapter)
 
     baseline = scanner.scan()
@@ -396,11 +406,18 @@ def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time():
 
     # The second batch crosses the M1 close boundary. The first tick uses the
     # preceding closed bar; the second uses the newly completed final bar.
+    after_close_ema9 = ema(
+        [float(item["close"]) for item in adapter.bars], 9,
+    )
     adapter.tick_rows = [
         dict(adapter.tick_snapshot),
-        _tick_row(tick_after_close, 108.02, 108.03),
+        _tick_row(
+            tick_after_close, after_close_ema9 - 0.005, after_close_ema9 + 0.005,
+        ),
     ]
-    adapter.tick_snapshot = _tick_row(tick_after_close, 108.02, 108.03)
+    adapter.tick_snapshot = _tick_row(
+        tick_after_close, after_close_ema9 - 0.005, after_close_ema9 + 0.005,
+    )
 
     report = scanner.scan()
     records = scanner.ema_journal.read_records()
