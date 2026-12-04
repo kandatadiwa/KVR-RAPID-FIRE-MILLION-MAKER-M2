@@ -97,3 +97,38 @@ def test_repeated_touch_count_increments_on_distinct_returns_to_touch_band():
     _sample(monitor, 99.80)
     second = _sample(monitor, 99.99)
     assert second["touch_count"] == 2
+
+
+def test_changed_m1_ema_level_does_not_fabricate_a_price_cross_or_reaction():
+    monitor = EMATouchMonitor()
+    before_update = monitor.update(
+        "XAUUSD",
+        {"bid": 99.94, "ask": 99.96},
+        {"ema9": 100.0, "ema21": 99.0, "ema50": 98.0},
+        atr_value=1.0,
+        tick_size=0.01,
+    )[0]
+    assert before_update["event"] == "APPROACH"
+
+    # Price is unchanged; only the completed-candle EMA has moved beneath it.
+    level_update = monitor.update(
+        "XAUUSD",
+        {"bid": 99.94, "ask": 99.96},
+        {"ema9": 99.90, "ema21": 99.0, "ema50": 98.0},
+        atr_value=1.0,
+        tick_size=0.01,
+    )[0]
+    assert level_update["event"] == "EMA_LEVEL_UPDATE"
+    assert level_update["reaction_state"] == "NONE"
+    assert level_update["reaction_phase"] == "IDLE"
+    assert level_update["touch_count"] == 0
+
+    stable_level = monitor.update(
+        "XAUUSD",
+        {"bid": 99.90, "ask": 99.92},
+        {"ema9": 99.90, "ema21": 99.0, "ema50": 98.0},
+        atr_value=1.0,
+        tick_size=0.01,
+    )[0]
+    assert stable_level["event"] == "TOUCH"
+    assert stable_level["reaction_state"] == "PENDING"
