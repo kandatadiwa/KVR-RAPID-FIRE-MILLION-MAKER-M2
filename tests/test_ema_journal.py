@@ -99,12 +99,14 @@ def test_journal_batches_tick_reaction_records_and_preserves_source_order(tmp_pa
             {
                 "observed_at": "2026-12-04T12:00:00.100+00:00",
                 "tick_time_msc": 1_700_000_000_100,
+                "m1_bar_time": 1_700_000_000,
                 "interactions": [base],
                 "source": "MT5_TICK_HISTORY",
             },
             {
                 "observed_at": "2026-12-04T12:00:00.200+00:00",
                 "tick_time_msc": 1_700_000_000_200,
+                "m1_bar_time": 1_700_000_000,
                 "interactions": [{**base, "event": "CROSS_DOWN"}],
                 "source": "MT5_TICK_HISTORY",
             },
@@ -117,3 +119,4 @@ def test_journal_batches_tick_reaction_records_and_preserves_source_order(tmp_pa
         1_700_000_000_100, 1_700_000_000_200,
     ]
     assert {row["source"] for row in records} == {"MT5_TICK_HISTORY"}
+    assert {row["m1_bar_time"] for row in records} == {1_700_000_000}
