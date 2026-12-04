@@ -35,11 +35,25 @@ def snapshot(observed_at="2026-12-04T12:00:30+00:00", quote_mid=100.0):
                     "scenario": "BULLISH_CONTINUATION",
                     "direction": "BULLISH",
                     "status": "CANDIDATE",
+                    "support_points": 6,
+                    "opposition_points": 1,
+                    "net_evidence_points": 5,
+                    "supporting_evidence": [{"points": 2, "evidence": "M15 bullish context"}],
+                    "opposing_evidence": [{"points": 1, "evidence": "Nearby resistance"}],
+                    "next_confirmation": "M1 holds bullish EMA structure",
+                    "invalidation": "M5 closes below the protected swing low",
                 },
                 {
                     "scenario": "BEARISH_CONTINUATION",
                     "direction": "BEARISH",
                     "status": "WATCH",
+                    "support_points": 1,
+                    "opposition_points": 6,
+                    "net_evidence_points": -5,
+                    "supporting_evidence": [{"points": 1, "evidence": "M1 rejection"}],
+                    "opposing_evidence": [{"points": 2, "evidence": "M15 bullish context"}],
+                    "next_confirmation": "M5 lower high",
+                    "invalidation": "M5 closes above swing high",
                 },
                 {
                     "scenario": "RANGE_OR_ROTATION",
@@ -84,8 +98,11 @@ def test_replay_uses_only_whole_m1_bars_opened_after_observation():
     assert bullish_observation["m1_source_bar_time"] == snapshot()["m1_bar_time"]
     assert bullish_observation["scenario_status"] == "CANDIDATE"
     assert bullish_observation["direction"] == "BULLISH"
-    assert bullish_observation["support_points"] is None
-    assert bullish_observation["opposing_evidence"] == []
+    assert bullish_observation["support_points"] == 6
+    assert bullish_observation["opposition_points"] == 1
+    assert bullish_observation["supporting_evidence"][0]["evidence"] == "M15 bullish context"
+    assert bullish_observation["opposing_evidence"][0]["evidence"] == "Nearby resistance"
+    assert bullish_observation["invalidation"] == "M5 closes below the protected swing low"
     assert bullish_observation["future_window_bar_count"] == 3
     assert bullish_observation["future_window_start_time"] == epoch(
         "2026-12-04T12:01:00+00:00"
