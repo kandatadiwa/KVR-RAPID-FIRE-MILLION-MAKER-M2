@@ -47,6 +47,7 @@ def evaluate_scenario_outcomes(
         return {
             "status": "NO_SCENARIO_SNAPSHOTS",
             "metrics": [],
+            "sampling_rule": "NON_OVERLAPPING_FUTURE_M1_WINDOWS_PER_SYMBOL_AND_HORIZON",
             "diagnostics": {
                 "journal_snapshot_count": 0,
                 "unique_source_bar_count": 0,
@@ -54,6 +55,7 @@ def evaluate_scenario_outcomes(
                 "incomplete_hypothesis_count": 0,
                 "missing_cost_count": 0,
                 "missing_quote_count": 0,
+                "overlapping_snapshot_horizon_skip_count": 0,
                 "invalid_history_symbols": [],
             },
         }
