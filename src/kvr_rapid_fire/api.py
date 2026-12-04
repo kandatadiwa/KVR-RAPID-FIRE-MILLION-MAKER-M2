@@ -561,7 +561,11 @@ def replay_scenario_outcomes(
         )
     snapshots = scanner_instance.scenario_journal.read_records()
     if not snapshots:
-        return evaluate_scenario_outcomes([], {}, round_trip_cost_bps)
+        result = evaluate_scenario_outcomes([], {}, round_trip_cost_bps)
+        result["history_errors"] = []
+        result["account_mode"] = "DEMO"
+        result["history_bars_requested_per_symbol"] = 100_000
+        return result
     symbols = sorted({
         str(item.get("symbol")) for item in snapshots if item.get("symbol")
     })
