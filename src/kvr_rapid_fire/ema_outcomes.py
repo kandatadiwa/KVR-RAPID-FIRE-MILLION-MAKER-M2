@@ -7,7 +7,6 @@ from statistics import fmean, median
 from typing import Any
 
 
-
 _CONFIRMED_REACTIONS = {
     "REJECTION_CONFIRMED",
     "PENETRATION_CONFIRMED",
