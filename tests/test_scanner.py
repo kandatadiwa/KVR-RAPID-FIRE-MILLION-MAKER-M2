@@ -434,3 +434,39 @@ def test_scanner_tick_history_uses_m1_context_closed_at_each_tick_time():
     assert after_record["m1_bar_time"] == adapter.bars[-1]["time"]
     assert before_record["atr"] == pytest.approx(atr(adapter.bars[:-1]))
     assert after_record["atr"] == pytest.approx(atr(adapter.bars))
+
+
+def test_scenario_snapshot_requires_m1_m5_and_m15_sources_closed_at_quote():
+    quote_time = "2026-12-04T12:15:01+00:00"
+    quote = (quote_time, 100.0)
+    m1 = [{"time": int(datetime.fromisoformat(quote_time).timestamp()) - 61}]
+    m5 = [{"time": int(datetime.fromisoformat(quote_time).timestamp()) - 301}]
+    m15 = [{"time": int(datetime.fromisoformat(quote_time).timestamp()) - 901}]
+
+    assert MarketScanner._scenario_context_closed_at_quote(quote, m1, m5, m15)
+    assert not MarketScanner._scenario_context_closed_at_quote(
+        quote, [{**m1[0], "time": m1[0]["time"] - 60}], m5, m15,
+    )
+    assert not MarketScanner._scenario_context_closed_at_quote(
+        quote, m1, [{**m5[0], "time": m5[0]["time"] - 300}], m15,
+    )
+    assert not MarketScanner._scenario_context_closed_at_quote(
+        quote, m1, m5, [{**m15[0], "time": m15[0]["time"] - 900}],
+    )
+
+
+def test_scanner_skips_scenario_journal_when_source_m1_bar_has_not_closed(tmp_path):
+    adapter = FakeAdapter()
+    adapter.tick_snapshot["time_msc"] = (
+        int(adapter.bars[-1]["time"]) + 30
+    ) * 1000
+    scanner = MarketScanner(adapter)
+    from kvr_rapid_fire.scenario_journal import ScenarioHypothesisJournal
+
+    scanner.scenario_journal = ScenarioHypothesisJournal(
+        tmp_path / "scenario_hypotheses.jsonl"
+    )
+    report = scanner.scan()
+
+    assert report["scenario_journal_errors"] == []
+    assert scanner.scenario_journal.read_records() == []
