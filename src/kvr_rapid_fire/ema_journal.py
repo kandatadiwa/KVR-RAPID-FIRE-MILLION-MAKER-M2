@@ -17,6 +17,7 @@ class EMAInteractionJournal:
     def append(
         self, *, symbol: str, observed_at: str, tick_time_msc: int,
         atr_value: float, interactions: list[dict[str, Any]],
+        source: str = "MT5_ONE_SECOND_QUOTE_SAMPLE",
     ) -> int:
         records = []
         for item in interactions:
@@ -44,7 +45,7 @@ class EMAInteractionJournal:
                 "distance_atr": item.get("distance_atr"),
                 "atr": atr_value,
                 "absorption_assessment": item.get("absorption_assessment"),
-                "source": "MT5_ONE_SECOND_QUOTE_SAMPLE",
+                "source": source,
             })
         if not records:
             return 0
