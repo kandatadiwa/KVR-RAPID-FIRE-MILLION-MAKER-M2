@@ -81,12 +81,12 @@ def test_multi_timeframe_context_distinguishes_alignment_and_conflict():
     m5 = {"status": "READY", "structure_bias": "BULLISH",
           "structure_event": "BOS_BULLISH", "liquidity_sweep": "NONE",
           "displacement": "BULLISH"}
-    aligned = combine_multi_timeframe_context(bullish, m5, "BULLISH")
+    aligned = combine_multi_timeframe_context(bullish, m5, "BUY")
     assert aligned["alignment"] == "FULLY_ALIGNED"
     assert aligned["directional_bias"] == "BULLISH"
 
     bearish = {"status": "READY", "ema_bias": "BEARISH"}
-    conflict = combine_multi_timeframe_context(bearish, m5, "BULLISH")
+    conflict = combine_multi_timeframe_context(bearish, m5, "BUY")
     assert conflict["alignment"] == "CONFLICTING"
     assert conflict["directional_bias"] == "NEUTRAL"
 
@@ -95,7 +95,7 @@ def test_multi_timeframe_context_fails_closed_on_missing_timeframe_history():
     result = combine_multi_timeframe_context(
         {"status": "INSUFFICIENT_HISTORY", "ema_bias": "BULLISH"},
         {"status": "READY", "structure_bias": "BULLISH"},
-        "BULLISH",
+        "BUY",
     )
     assert result["alignment"] == "INSUFFICIENT_DATA"
     assert result["directional_bias"] == "NEUTRAL"
