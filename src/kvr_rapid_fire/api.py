@@ -504,6 +504,9 @@ def broker_journal_progress() -> dict[str, Any]:
         "campaign_unmatched_position_count": sum(
             item["campaign_link_status"] == "UNMATCHED" for item in positions
         ),
+        "campaign_partial_match_position_count": sum(
+            item["campaign_link_status"] == "PARTIAL_MATCH" for item in positions
+        ),
         "campaign_multiple_match_review_count": sum(
             item["campaign_link_status"] == "MULTIPLE_CAMPAIGNS_REVIEW"
             for item in positions
