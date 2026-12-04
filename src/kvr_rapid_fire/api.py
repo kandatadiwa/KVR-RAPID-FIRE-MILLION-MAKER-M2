@@ -24,7 +24,6 @@ from kvr_rapid_fire.broker_journal import (
 )
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
-from kvr_rapid_fire.ema_journal import EMAInteractionJournal
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
@@ -65,6 +64,7 @@ state: dict[str, Any] = {
     "universe_count": 0,
     "assessed_count": 0,
     "eligible_count": 0,
+    "ema_journal_errors": [],
     "ranked": [],
     "errors": [],
     "last_scan": None,
@@ -120,6 +120,7 @@ def _scan_once_locked() -> dict[str, Any]:
         universe_count=report["universe_count"],
         assessed_count=report["assessed_count"],
         eligible_count=report["eligible_count"],
+        ema_journal_errors=report.get("ema_journal_errors", []),
         execution_mode=report["execution_mode"],
         execution_report=report["execution"],
         ranked=report["ranked"],
