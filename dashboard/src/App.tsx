@@ -142,7 +142,7 @@ type EmaReactionOutcomeMetric = {
   symbol: string; ema: string; reaction_state: string; reaction_direction: string;
   horizon_m1_bars: number; observation_count: number;
   positive_net_follow_through_count: number; negative_net_follow_through_count: number;
-  positive_net_follow_through_rate: number;
+  flat_after_costs_count: number; positive_net_follow_through_rate: number;
   mean_gross_directional_return_bps: number; mean_net_directional_return_bps: number;
   median_net_directional_return_bps: number; mean_favourable_excursion_bps: number;
   mean_adverse_excursion_bps: number; round_trip_cost_assumption_bps: number;
@@ -1368,7 +1368,7 @@ export default function App() {
             <div className="table-wrap"><table>
               <thead><tr>
                 <th>Instrument</th><th>EMA</th><th>Reaction</th><th>Direction</th>
-                <th>Horizon</th><th>Samples</th><th>Positive net</th>
+                <th>Horizon</th><th>Samples</th><th>Positive net rate</th><th>Positive / Negative / Flat</th>
                 <th>Mean net (bps)</th><th>Median net (bps)</th><th>MFE (bps)</th>
                 <th>MAE (bps)</th><th>Costs (bps)</th>
               </tr></thead>
@@ -1378,6 +1378,7 @@ export default function App() {
                   <td>{item.reaction_state}</td><td>{item.reaction_direction}</td>
                   <td>{item.horizon_m1_bars}</td><td>{item.observation_count}</td>
                   <td>{formatPercent(item.positive_net_follow_through_rate)}</td>
+                  <td>{item.positive_net_follow_through_count} / {item.negative_net_follow_through_count} / {item.flat_after_costs_count}</td>
                   <td>{fmt(item.mean_net_directional_return_bps,1)}</td>
                   <td>{fmt(item.median_net_directional_return_bps,1)}</td>
                   <td>{fmt(item.mean_favourable_excursion_bps,1)}</td>
@@ -1385,7 +1386,7 @@ export default function App() {
                   <td>{fmt(item.round_trip_cost_assumption_bps,1)}</td>
                 </tr>
               )}
-                {!emaOutcomeReport.metrics.length && <tr><td colSpan={12} className="empty">No complete confirmed EMA reaction outcomes are available yet.</td></tr>}
+                {!emaOutcomeReport.metrics.length && <tr><td colSpan={13} className="empty">No complete confirmed EMA reaction outcomes are available yet.</td></tr>}
               </tbody>
             </table></div>
             {(emaOutcomeReport.history_errors?.length || emaOutcomeReport.diagnostics.invalid_history_symbols.length) ? <div className="notice">
