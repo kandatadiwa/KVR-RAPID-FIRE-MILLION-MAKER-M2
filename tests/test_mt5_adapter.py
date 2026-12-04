@@ -10,6 +10,9 @@ _DEFAULT_SYMBOL_INFO = object()
 
 
 class FakeMT5:
+    TIMEFRAME_M1 = 1
+    TIMEFRAME_M5 = 5
+    TIMEFRAME_M15 = 15
     ACCOUNT_TRADE_MODE_DEMO = 0
     POSITION_TYPE_BUY = 0
     POSITION_TYPE_SELL = 1
@@ -36,12 +39,21 @@ class FakeMT5:
         self.tick = SimpleNamespace(bid=2.00, ask=2.01)
         self.sent = []
         self.checks = []
+        self.rate_requests = []
 
     def account_info(self):
         return SimpleNamespace(
             login=1, server="Deriv-Demo", company="Deriv", currency="USD",
             balance=100.0, equity=100.0, trade_mode=0,
         )
+
+    def copy_rates_from_pos(self, symbol, timeframe, start_pos, count):
+        self.rate_requests.append((symbol, timeframe, start_pos, count))
+        return [{
+            "time": 1_700_000_000, "open": 10.0, "high": 11.0,
+            "low": 9.0, "close": 10.5, "tick_volume": 100,
+            "spread": 2, "real_volume": 0,
+        }]
 
     def positions_get(self, ticket=None):
         if ticket is None:
@@ -234,3 +246,24 @@ def test_adapter_rejects_switch_to_a_different_demo_account_after_startup():
             stop_loss=1.90, take_profit=2.20, magic=26112901, max_risk=4.0,
         )
     assert adapter._mt5.sent == []
+
+
+@pytest.mark.parametrize(
+    ("method_name", "timeframe", "count"),
+    [("m1_rates", 1, 300), ("m5_rates", 5, 200), ("m15_rates", 15, 200)],
+)
+def test_adapter_timeframe_rates_request_closed_bars(method_name, timeframe, count):
+    adapter = make_adapter()
+    bars = getattr(adapter, method_name)("XAUUSD")
+    assert adapter._mt5.rate_requests == [("XAUUSD", timeframe, 1, count)]
+    assert bars == [{
+        "time": 1_700_000_000, "open": 10.0, "high": 11.0,
+        "low": 9.0, "close": 10.5, "tick_volume": 100,
+        "spread": 2, "real_volume": 0,
+    }]
+
+
+def test_adapter_rejects_unsupported_timeframe():
+    adapter = make_adapter()
+    with pytest.raises(ValueError, match="Unsupported timeframe"):
+        adapter.rates("XAUUSD", "H1", 100)
