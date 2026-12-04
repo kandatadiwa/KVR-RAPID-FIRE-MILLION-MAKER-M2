@@ -17,6 +17,7 @@ from kvr_rapid_fire.broker_archive import (
     BrokerDealArchive,
     account_scoped_archive_path,
 )
+from kvr_rapid_fire.ema_outcomes import evaluate_ema_reaction_outcomes
 from kvr_rapid_fire.broker_journal import (
     attach_campaign_metadata,
     reconcile_broker_deals,
@@ -543,6 +544,51 @@ def download_ema_interaction_journal() -> StreamingResponse:
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=" + filename},
     )
+
+
+
+@app.post("/api/research/ema-reaction-outcomes")
+def replay_ema_reaction_outcomes(
+    round_trip_cost_bps: Annotated[dict[str, float], Body()],
+) -> dict[str, Any]:
+    """Replay confirmed EMA reactions against strictly future M1 bars on DEMO history."""
+    current_adapter = adapter
+    scanner_instance = scanner
+    if current_adapter is None or scanner_instance is None:
+        raise HTTPException(status_code=503, detail="DEMO MT5 scanner is not initialized.")
+    account = current_adapter.account_snapshot()
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(
+            status_code=403,
+            detail="EMA reaction replay requires a verified DEMO account.",
+        )
+    snapshots = scanner_instance.scenario_journal.read_records()
+    if not snapshots:
+        result = evaluate_ema_reaction_outcomes([], {}, round_trip_cost_bps)
+        result["history_errors"] = []
+        result["account_mode"] = "DEMO"
+        result["history_bars_requested_per_symbol"] = 100_000
+        return result
+    symbols = sorted({
+        str(item.get("symbol")) for item in snapshots if item.get("symbol")
+    })
+    market_data: dict[str, list[dict[str, Any]]] = {}
+    history_errors: list[dict[str, str]] = []
+    for symbol in symbols:
+        try:
+            market_data[symbol] = current_adapter.m1_rates(symbol, 100_000)
+        except Exception as exc:
+            history_errors.append({
+                "symbol": symbol,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+    result = evaluate_ema_reaction_outcomes(
+        snapshots, market_data, round_trip_cost_bps, horizons=(1, 2, 3, 5),
+    )
+    result["history_errors"] = history_errors
+    result["account_mode"] = "DEMO"
+    result["history_bars_requested_per_symbol"] = 100_000
+    return result
 
 @app.post("/api/research/scenario-outcomes")
 def replay_scenario_outcomes(
