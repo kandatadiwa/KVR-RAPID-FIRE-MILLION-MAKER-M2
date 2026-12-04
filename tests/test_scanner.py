@@ -39,7 +39,7 @@ class FakeAdapter:
         )
         self.tick_snapshot = {
             "bid": ema9_value - 0.005, "ask": ema9_value + 0.005,
-            "time_msc": int(now.timestamp() * 1000),
+            "time_msc": (int(self.bars[-1]["time"]) + 61) * 1000,
             "last": ema9_value, "volume": 0.0,
         }
         self.tick_rows = []
