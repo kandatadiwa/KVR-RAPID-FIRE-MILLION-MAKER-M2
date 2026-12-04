@@ -46,7 +46,42 @@ if not exist ".env" (
   echo [3/4] Creating default DEMO-armed configuration...
   copy ".env.example" ".env" >nul
 ) else (
-  echo [3/4] Preserving existing .env configuration.
+  echo [3/4] Preserving existing .env settings and applying DEMO auto-arming defaults.
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$p='.env'; $s=Get-Content -Raw $p; foreach($k in @('TRADING_ENABLED','EXECUTION_ARMED')) { if($s -match '(?m)^'+$k+'=') { $s=[regex]::Replace($s,'(?m)^'+$k+'=.*
+where npm >nul 2>nul
+if errorlevel 1 (
+  echo ERROR: Node.js and npm are required for the browser dashboard.
+  pause
+  exit /b 1
+)
+if not exist "dashboard\node_modules\vite\bin\vite.js" (
+  echo [4/4] Dashboard dependencies missing. Installing from lockfile...
+  cd dashboard
+  if exist package-lock.json (
+    call npm ci
+) else (
+    call npm install
+)
+  if errorlevel 1 goto failed
+  cd ..
+) else (
+  echo [4/4] Reusing dashboard dependencies - skipping npm install.
+)
+echo.
+echo INSTALLATION CHECK COMPLETE.
+echo Existing dependencies were reused wherever available.
+echo Open MetaTrader 5 and log into DERIV DEMO, then run KVR_START.bat.
+echo Default execution is armed for DEMO only after the terminal confirms DEMO mode.
+echo REAL and CONTEST accounts are rejected by the backend.
+pause
+exit /b 0
+:failed
+echo.
+echo INSTALLATION FAILED. Review the error above and rerun KVR_INSTALL.bat.
+pause
+exit /b 1
+,$k+'=true') } else { $s += [Environment]::NewLine+$k+'=true' } }; Set-Content -Path $p -Value $s -Encoding ascii"
+  if errorlevel 1 goto failed
 )
 where npm >nul 2>nul
 if errorlevel 1 (
