@@ -124,12 +124,20 @@ class MT5Adapter:
         }
         return names.get(value, "UNKNOWN")
 
-    def m1_rates(self, symbol: str, count: int = 300) -> list[dict[str, Any]]:
-        """Return closed M1 bars only; position 1 excludes the currently forming candle."""
+    def rates(self, symbol: str, timeframe: str, count: int = 300) -> list[dict[str, Any]]:
+        """Return completed candles only for explicitly supported MT5 timeframes."""
         self._require_connection()
-        rates = self._mt5.copy_rates_from_pos(symbol, self._mt5.TIMEFRAME_M1, 1, count)
+        normalized = timeframe.strip().upper()
+        if normalized not in {"M1", "M5", "M15"}:
+            raise ValueError(f"Unsupported timeframe: {timeframe}")
+        mt5_timeframe = getattr(self._mt5, f"TIMEFRAME_{normalized}", None)
+        if mt5_timeframe is None:
+            raise RuntimeError(f"MT5 terminal does not expose TIMEFRAME_{normalized}.")
+        rates = self._mt5.copy_rates_from_pos(symbol, mt5_timeframe, 1, count)
         if rates is None:
-            raise RuntimeError(f"M1 rates failed for {symbol}: {self._mt5.last_error()}")
+            raise RuntimeError(
+                f"{normalized} rates failed for {symbol}: {self._mt5.last_error()}"
+            )
         return [
             {
                 "time": int(row["time"]),
@@ -143,6 +151,18 @@ class MT5Adapter:
             }
             for row in rates
         ]
+
+    def m1_rates(self, symbol: str, count: int = 300) -> list[dict[str, Any]]:
+        """Backward-compatible closed M1 history accessor."""
+        return self.rates(symbol, "M1", count)
+
+    def m5_rates(self, symbol: str, count: int = 200) -> list[dict[str, Any]]:
+        """Return closed M5 bars; position 1 excludes the forming candle."""
+        return self.rates(symbol, "M5", count)
+
+    def m15_rates(self, symbol: str, count: int = 200) -> list[dict[str, Any]]:
+        """Return closed M15 bars; position 1 excludes the forming candle."""
+        return self.rates(symbol, "M15", count)
 
     def tick(self, symbol: str) -> dict[str, Any] | None:
         self._require_connection()
