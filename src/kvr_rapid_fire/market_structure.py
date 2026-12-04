@@ -199,7 +199,13 @@ def combine_multi_timeframe_context(
     """Describe agreement between M15 EMA context, M5 structure, and M1 EMA bias."""
     m15_bias = str(m15.get("ema_bias") or "NEUTRAL")
     m5_bias = str(m5.get("structure_bias") or "NEUTRAL")
-    biases = [m15_bias, m5_bias, m1_bias]
+    m1_entry_direction = str(m1_bias or "NEUTRAL").upper()
+    normalized_m1_bias = {"BUY": "BULLISH", "SELL": "BEARISH"}.get(
+        m1_entry_direction, m1_entry_direction,
+    )
+    if normalized_m1_bias not in {"BULLISH", "BEARISH", "NEUTRAL"}:
+        normalized_m1_bias = "NEUTRAL"
+    biases = [m15_bias, m5_bias, normalized_m1_bias]
     if m15.get("status") != "READY" or m5.get("status") != "READY":
         alignment = "INSUFFICIENT_DATA"
         directional_bias = "NEUTRAL"
@@ -209,8 +215,8 @@ def combine_multi_timeframe_context(
         alignment, directional_bias = "FULLY_ALIGNED", "BEARISH"
     elif "BULLISH" in biases and "BEARISH" in biases:
         alignment, directional_bias = "CONFLICTING", "NEUTRAL"
-    elif m5_bias == m1_bias and m1_bias != "NEUTRAL":
-        alignment, directional_bias = "LOWER_TIMEFRAME_ALIGNED", m1_bias
+    elif m5_bias == normalized_m1_bias and normalized_m1_bias != "NEUTRAL":
+        alignment, directional_bias = "LOWER_TIMEFRAME_ALIGNED", normalized_m1_bias
     else:
         alignment, directional_bias = "MIXED", "NEUTRAL"
     return {
@@ -219,7 +225,8 @@ def combine_multi_timeframe_context(
         "directional_bias": directional_bias,
         "m15_ema_bias": m15_bias,
         "m5_structure_bias": m5_bias,
-        "m1_ema_bias": m1_bias,
+        "m1_ema_bias": normalized_m1_bias,
+        "m1_entry_direction": m1_entry_direction,
         "m5_structure_event": m5.get("structure_event", "NONE"),
         "m5_liquidity_sweep": m5.get("liquidity_sweep", "NONE"),
         "m5_displacement": m5.get("displacement", "NONE"),
