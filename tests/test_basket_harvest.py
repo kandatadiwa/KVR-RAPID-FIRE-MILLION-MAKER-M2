@@ -91,13 +91,13 @@ def test_global_target_closes_all_kvr_positions_and_leaves_foreign_positions():
     assert report["submitted"] == 0
 
 
-def test_default_basket_profit_target_is_eight():
+def test_default_basket_profit_target_is_five():
     engine = DemoExecutionEngine(FakeAdapter())
-    assert engine.basket_profit_target_usd == 8.0
+    assert engine.basket_profit_target_usd == 5.0
 
 
-def test_target_is_not_triggered_below_eight():
-    adapter = FakeAdapter([pos(1, profit=3.9), pos(2, profit=4.0)])
+def test_target_is_not_triggered_below_five():
+    adapter = FakeAdapter([pos(1, profit=2.4), pos(2, profit=2.5)])
     engine = DemoExecutionEngine(adapter)
     report = engine.process([])
 
@@ -106,7 +106,7 @@ def test_target_is_not_triggered_below_eight():
 
 
 def test_failed_close_latches_harvest_and_blocks_new_entries_until_reconciled():
-    adapter = FakeAdapter([pos(1, profit=8.2)], fail_close=True)
+    adapter = FakeAdapter([pos(1, profit=5.2)], fail_close=True)
     engine = DemoExecutionEngine(adapter)
     report = engine.process([])
 
@@ -205,3 +205,21 @@ def test_position_reconciliation_exception_keeps_harvest_latched():
     assert "simulated position snapshot failure" in report["basket_harvest"]["reconciliation_error"]
     assert report["blocked"][0]["reason"] == "BASKET_HARVEST_PENDING"
     assert engine._harvest_pending is True
+
+
+
+def test_independent_monitor_harvests_at_five_without_scan_process():
+    adapter = FakeAdapter([pos(1, profit=5.2), pos(2, magic=777, profit=50.0)])
+    engine = DemoExecutionEngine(adapter)
+    report = engine.manage_positions([])
+    assert report["basket_harvest"]["complete"] is True
+    assert report["basket_harvest"]["reason"] == "INDEPENDENT_GLOBAL_FLOAT_TARGET_REACHED"
+    assert [item["ticket"] for item in adapter.open_positions] == [2]
+
+
+def test_independent_monitor_retries_pending_harvest_and_never_submits_entries():
+    adapter = FakeAdapter([pos(1, profit=5.2)], fail_close=True)
+    engine = DemoExecutionEngine(adapter)
+    report = engine.manage_positions([])
+    assert report["basket_harvest"]["complete"] is False
+    assert report["entries_blocked"] is True
