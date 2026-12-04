@@ -46,8 +46,15 @@ def evaluate_scenario_outcomes(
     if not snapshots:
         return {
             "status": "NO_SCENARIO_SNAPSHOTS",
-            "metrics": [],
+            "measurement": "DIRECTIONAL_FOLLOW_THROUGH_ON_STRICTLY_FUTURE_CLOSED_M1_BARS",
+            "entry_reference": "OBSERVED_QUOTE_MIDPOINT",
+            "future_bar_rule": "BAR_OPEN_TIME_STRICTLY_AFTER_OBSERVED_AT",
+            "snapshot_selection": "LATEST_OBSERVATION_PER_SYMBOL_AND_M1_SOURCE_BAR",
             "sampling_rule": "NON_OVERLAPPING_FUTURE_M1_WINDOWS_PER_SYMBOL_AND_HORIZON",
+            "cost_method": "EXPLICIT_PER_SYMBOL_ROUND_TRIP_BPS",
+            "horizons_m1_bars": list(horizons),
+            "calibration_status": "DESCRIPTIVE_OUTCOME_AUDIT_NOT_PROBABILITY_CALIBRATION",
+            "metrics": [],
             "diagnostics": {
                 "journal_snapshot_count": 0,
                 "unique_source_bar_count": 0,
@@ -55,9 +62,17 @@ def evaluate_scenario_outcomes(
                 "incomplete_hypothesis_count": 0,
                 "missing_cost_count": 0,
                 "missing_quote_count": 0,
+                "no_future_history_count": 0,
+                "skipped_non_directional_count": 0,
                 "overlapping_snapshot_horizon_skip_count": 0,
+                "invalid_snapshot_count": 0,
                 "invalid_history_symbols": [],
             },
+            "interpretation": (
+                "No scenario hypotheses have been journaled yet. This replay is a "
+                "descriptive outcome audit, not a broker fill simulation or calibrated "
+                "probability report."
+            ),
         }
     if not horizons or any(
         not isinstance(item, int) or isinstance(item, bool) or item <= 0
