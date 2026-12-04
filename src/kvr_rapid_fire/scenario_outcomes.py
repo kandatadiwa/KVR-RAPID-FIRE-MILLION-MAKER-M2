@@ -128,8 +128,15 @@ def evaluate_scenario_outcomes(
     missing_quote_count = 0
     no_future_history_count = 0
     skipped_non_directional_count = 0
+    overlap_skipped_count = 0
+    last_accepted_end_by_symbol_horizon: dict[tuple[str, int], int] = {}
 
-    for (symbol, _), (observed_time, snapshot) in latest_by_source.items():
+    # Process observations chronologically for stable, non-overlapping sampling.
+    ordered_snapshots = sorted(
+        latest_by_source.items(),
+        key=lambda item: (item[0][0], item[1][0], item[0][1]),
+    )
+    for (symbol, _), (observed_time, snapshot) in ordered_snapshots:
         if symbol not in normalized_costs:
             missing_cost_count += 1
             continue
@@ -147,8 +154,8 @@ def evaluate_scenario_outcomes(
             missing_quote_count += 1
             continue
         times, bars = data
-        # Strictly later bar-open timestamps avoid including a candle that was
-        # already forming at the time the hypothesis was recorded.
+        # Strictly later bar-open timestamps exclude a candle already forming
+        # when this market hypothesis was recorded.
         start_index = bisect_right(times, observed_time)
         analysis = snapshot.get("scenario_analysis")
         if not isinstance(analysis, dict):
@@ -158,6 +165,7 @@ def evaluate_scenario_outcomes(
         if not isinstance(scenarios, list):
             invalid_snapshots += 1
             continue
+        directional_scenarios: list[tuple[dict[str, Any], str]] = []
         for scenario in scenarios:
             if not isinstance(scenario, dict):
                 continue
@@ -165,16 +173,34 @@ def evaluate_scenario_outcomes(
             if direction not in {"BULLISH", "BEARISH"}:
                 skipped_non_directional_count += 1
                 continue
+            directional_scenarios.append((scenario, direction))
+        if not directional_scenarios:
+            continue
+
+        # Competing scenario alternatives from one observation share one
+        # forward window. Subsequent observations for this symbol/horizon are
+        # accepted only when their future M1 window does not overlap it.
+        accepted_windows: dict[int, list[dict[str, Any]]] = {}
+        for horizon in horizons:
+            window = bars[start_index:start_index + horizon]
+            if len(window) < horizon:
+                incomplete_count += len(directional_scenarios)
+                continue
+            sample_key = (symbol, horizon)
+            previous_end = last_accepted_end_by_symbol_horizon.get(sample_key, -1)
+            if start_index < previous_end:
+                overlap_skipped_count += 1
+                continue
+            accepted_windows[horizon] = window
+            last_accepted_end_by_symbol_horizon[sample_key] = start_index + horizon
+
+        entry = float(quote_mid)
+        cost = normalized_costs[symbol]
+        for scenario, direction in directional_scenarios:
             scenario_name = str(scenario.get("scenario") or "UNKNOWN")
             scenario_status = str(scenario.get("status") or "UNKNOWN")
-            entry = float(quote_mid)
             sign = 1.0 if direction == "BULLISH" else -1.0
-            cost = normalized_costs[symbol]
-            for horizon in horizons:
-                window = bars[start_index:start_index + horizon]
-                if len(window) < horizon:
-                    incomplete_count += 1
-                    continue
+            for horizon, window in accepted_windows.items():
                 exit_price = float(window[-1]["close"])
                 maximum_high = max(float(row["high"]) for row in window)
                 minimum_low = min(float(row["low"]) for row in window)
@@ -242,6 +268,7 @@ def evaluate_scenario_outcomes(
         "entry_reference": "OBSERVED_QUOTE_MIDPOINT",
         "future_bar_rule": "BAR_OPEN_TIME_STRICTLY_AFTER_OBSERVED_AT",
         "snapshot_selection": "LATEST_OBSERVATION_PER_SYMBOL_AND_M1_SOURCE_BAR",
+        "sampling_rule": "NON_OVERLAPPING_FUTURE_M1_WINDOWS_PER_SYMBOL_AND_HORIZON",
         "cost_method": "EXPLICIT_PER_SYMBOL_ROUND_TRIP_BPS",
         "horizons_m1_bars": list(horizons),
         "calibration_status": "DESCRIPTIVE_OUTCOME_AUDIT_NOT_PROBABILITY_CALIBRATION",
@@ -255,6 +282,7 @@ def evaluate_scenario_outcomes(
             "missing_quote_count": missing_quote_count,
             "no_future_history_count": no_future_history_count,
             "skipped_non_directional_count": skipped_non_directional_count,
+            "overlapping_snapshot_horizon_skip_count": overlap_skipped_count,
             "invalid_snapshot_count": invalid_snapshots,
             "invalid_history_symbols": invalid_history_symbols,
         },
@@ -262,8 +290,10 @@ def evaluate_scenario_outcomes(
             "This is a descriptive directional follow-through audit, not a broker fill "
             "simulation, live P/L report, calibrated probability, or proof of tradable edge. "
             "The latest observation per symbol/M1 source bar is selected to avoid counting "
-            "every intrabar scenario update as an independent observation. Outcomes exclude "
-            "candles that were already forming at observation time. Round-trip costs are "
+            "every intrabar scenario update as an independent observation. For each "
+            "symbol and horizon, accepted forward M1 windows are disjoint; competing "
+            "scenario alternatives from the same snapshot share that one window. Outcomes "
+            "exclude candles that were already forming at observation time. Costs are "
             "user-supplied assumptions and must include all relevant trading costs."
         ),
     }
