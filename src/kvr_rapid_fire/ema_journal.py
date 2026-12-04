@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from math import isfinite
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock
@@ -42,6 +43,12 @@ class EMAInteractionJournal:
             tick_time_msc = int(observation.get("tick_time_msc") or 0)
             source = str(observation.get("source") or "MT5_TICK_HISTORY")
             interactions = observation.get("interactions") or []
+            try:
+                observation_atr = float(observation.get("atr", atr_value))
+            except (TypeError, ValueError, OverflowError):
+                observation_atr = atr_value
+            if not isfinite(observation_atr) or observation_atr <= 0:
+                continue
             for item in interactions:
                 event = str(item.get("event") or "CLEAR")
                 phase = str(item.get("reaction_phase") or "IDLE")
@@ -70,7 +77,7 @@ class EMAInteractionJournal:
                     "ema_level": item.get("level"),
                     "distance": item.get("distance"),
                     "distance_atr": item.get("distance_atr"),
-                    "atr": atr_value,
+                    "atr": observation_atr,
                     "absorption_assessment": item.get("absorption_assessment"),
                     "source": source,
                 })
