@@ -134,6 +134,8 @@ def _latch_account_identity_mismatch(exc: Exception) -> None:
         update_state(
             connection="ERROR",
             execution_active=False,
+            execution_mode="READ_ONLY",
+            basket_management=None,
             last_error=str(exc),
             basket_monitor_error=str(exc),
             broker_archive_last_error=str(exc),
