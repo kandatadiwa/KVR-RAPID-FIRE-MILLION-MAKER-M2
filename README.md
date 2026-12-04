@@ -592,7 +592,10 @@ The archive and reconciliation endpoints are:
 - `GET /api/journal/campaigns.csv` — broker positions enriched with campaign
   metadata where MT5 deal order tickets match locally journalled order tickets.
 - `GET /api/journal/progress` — counts unique broker position identifiers,
-  fully closed positions, unresolved campaign links, and realized net P/L.
+  fully closed positions, unresolved campaign links, and realized net P/L; also
+  returns descriptive win rate, profit factor, average/median outcomes, holding
+  duration and symbol/direction/regime breakdowns. These are descriptive DEMO
+  statistics only and are not evidence of a validated trading edge.
 
 The 500-trade research target counts **unique, fully closed broker positions**,
 not individual deal rows or partial exits. Reversal/ambiguous broker histories
