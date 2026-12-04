@@ -4,9 +4,20 @@ from bisect import bisect_right
 from datetime import UTC, datetime
 from math import isfinite
 from statistics import fmean, median
-from typing import Any
+from typing import Any, TypedDict
 
 from kvr_rapid_fire.intelligence import validate_ohlc_history
+
+
+class _OutcomeAggregate(TypedDict):
+    net: list[float]
+    gross: list[float]
+    mfe: list[float]
+    mae: list[float]
+    positive: int
+    negative: int
+    flat: int
+    count: int
 
 
 def _timestamp(value: Any) -> int:
@@ -110,7 +121,7 @@ def evaluate_scenario_outcomes(
         if previous is None or observed_time > previous[0]:
             latest_by_source[key] = (observed_time, snapshot)
 
-    grouped: dict[tuple[str, str, str, int], dict[str, list[float] | int]] = {}
+    grouped: dict[tuple[str, str, str, int], _OutcomeAggregate] = {}
     evaluated_count = 0
     incomplete_count = 0
     missing_cost_count = 0
@@ -186,25 +197,17 @@ def evaluate_scenario_outcomes(
                     "flat": 0,
                     "count": 0,
                 })
-                net_values = aggregate["net"]
-                gross_values = aggregate["gross"]
-                mfe_values = aggregate["mfe"]
-                mae_values = aggregate["mae"]
-                assert isinstance(net_values, list)
-                assert isinstance(gross_values, list)
-                assert isinstance(mfe_values, list)
-                assert isinstance(mae_values, list)
-                net_values.append(net_bps)
-                gross_values.append(gross_bps)
-                mfe_values.append(mfe_bps)
-                mae_values.append(mae_bps)
-                aggregate["count"] = int(aggregate["count"]) + 1
+                aggregate["net"].append(net_bps)
+                aggregate["gross"].append(gross_bps)
+                aggregate["mfe"].append(mfe_bps)
+                aggregate["mae"].append(mae_bps)
+                aggregate["count"] += 1
                 if net_bps > 0:
-                    aggregate["positive"] = int(aggregate["positive"]) + 1
+                    aggregate["positive"] += 1
                 elif net_bps < 0:
-                    aggregate["negative"] = int(aggregate["negative"]) + 1
+                    aggregate["negative"] += 1
                 else:
-                    aggregate["flat"] = int(aggregate["flat"]) + 1
+                    aggregate["flat"] += 1
                 evaluated_count += 1
 
     metrics: list[dict[str, Any]] = []
@@ -213,20 +216,18 @@ def evaluate_scenario_outcomes(
         gross = values["gross"]
         mfe = values["mfe"]
         mae = values["mae"]
-        assert isinstance(net, list) and isinstance(gross, list)
-        assert isinstance(mfe, list) and isinstance(mae, list)
-        count = int(values["count"])
+        count = values["count"]
         metrics.append({
             "symbol": symbol,
             "scenario": scenario,
             "scenario_status": scenario_status,
             "horizon_m1_bars": horizon,
             "observation_count": count,
-            "positive_net_follow_through_count": int(values["positive"]),
-            "negative_net_follow_through_count": int(values["negative"]),
-            "flat_after_costs_count": int(values["flat"]),
+            "positive_net_follow_through_count": values["positive"],
+            "negative_net_follow_through_count": values["negative"],
+            "flat_after_costs_count": values["flat"],
             "positive_net_follow_through_rate": (
-                int(values["positive"]) / count if count else None
+                values["positive"] / count if count else None
             ),
             "mean_gross_directional_return_bps": fmean(gross),
             "mean_net_directional_return_bps": fmean(net),
