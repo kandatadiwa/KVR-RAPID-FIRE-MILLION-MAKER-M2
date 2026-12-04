@@ -25,6 +25,7 @@ class FakeAdapter:
     def __init__(self, mode="DEMO", bars=None):
         self.mode = mode
         self.bars = bars if bars is not None else make_bars()
+        self.rate_requests = []
 
     def account_snapshot(self):
         return {"trade_mode": self.mode}
@@ -50,6 +51,10 @@ class FakeAdapter:
 
     def m1_rates(self, symbol, count):
         return self.bars
+
+    def rates(self, symbol, timeframe, count):
+        self.rate_requests.append((symbol, timeframe, count))
+        return make_bars(count)
 
 
 def test_scanner_includes_per_symbol_history_quality():
@@ -89,3 +94,26 @@ def test_scanner_keeps_symbol_assessment_when_ema_quote_inputs_are_unavailable(m
     assert report["ranked"][0]["eligible"] is False
     assert report["ranked"][0]["ema_interactions"] is None
     assert report["ema_journal_errors"] == []
+
+
+def test_scanner_exposes_m15_m5_m1_context_without_changing_entry_setup():
+    adapter = FakeAdapter()
+    report = MarketScanner(adapter).scan()
+    row = report["ranked"][0]
+    context = row["multi_timeframe_context"]
+    assert context["status"] == "READY"
+    assert context["m15_ema_bias"] == "BULLISH"
+    assert context["m1_ema_bias"] == row["direction"]
+    assert context["alignment"] in {
+        "FULLY_ALIGNED", "LOWER_TIMEFRAME_ALIGNED", "MIXED", "CONFLICTING"
+    }
+    assert adapter.rate_requests == [("TEST", "M5", 200), ("TEST", "M15", 200)]
+
+
+def test_scanner_caches_context_timeframes_but_refreshes_m1_scan():
+    adapter = FakeAdapter()
+    scanner = MarketScanner(adapter)
+    scanner.scan()
+    first_context_requests = list(adapter.rate_requests)
+    scanner.scan()
+    assert adapter.rate_requests == first_context_requests
