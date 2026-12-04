@@ -834,3 +834,27 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(
     assert "position_id" in raw_csv
     assert "campaign_link_status" in campaign_csv
     assert "KVR-XAUUSD-BUY-100" in campaign_csv
+
+
+def test_account_identity_mismatch_latches_execution_and_management_off(monkeypatch):
+    updates = {}
+    monkeypatch.setattr(api, "update_state", lambda **values: updates.update(values))
+
+    api._latch_account_identity_mismatch(
+        RuntimeError("MT5 DEMO account identity changed after startup")
+    )
+
+    assert updates["connection"] == "ERROR"
+    assert updates["execution_active"] is False
+    assert "account identity changed" in updates["last_error"]
+    assert "account identity changed" in updates["basket_monitor_error"]
+    assert "account identity changed" in updates["broker_archive_last_error"]
+
+
+def test_unrelated_errors_do_not_latch_account_identity_state(monkeypatch):
+    updates = {}
+    monkeypatch.setattr(api, "update_state", lambda **values: updates.update(values))
+
+    api._latch_account_identity_mismatch(RuntimeError("temporary tick timeout"))
+
+    assert updates == {}
