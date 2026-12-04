@@ -14,7 +14,7 @@ type Status = {
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
-  last_error: string | null; scan_interval_seconds: number; ema_journal_errors?: {symbol:string;error:string}[]; timeframe_context_errors?: {symbol:string;error:string}[];
+  last_error: string | null; scan_interval_seconds: number; ema_journal_errors?: {symbol:string;error:string}[]; timeframe_context_errors?: {symbol:string;error:string}[]; scenario_journal_errors?: {symbol:string;error:string}[];
   basket_management?: { basket_floating_pnl?: number; owned_positions?: number; entries_blocked?: boolean; basket_harvest?: { complete: boolean; reason?: string; remaining_tickets?: number[] } } | null;
   basket_monitor_error?: string | null;
 };
@@ -928,12 +928,12 @@ export default function App() {
       </> : <p className="muted">Waiting for the local DEMO broker archive to initialize. No trade count is assumed before MT5 history is captured.</p>}
     </section>
 
-    {(controlMessage || message || data.last_error || data.basket_monitor_error || data.ema_journal_errors?.length || data.timeframe_context_errors?.length) && <div className="notice">{controlMessage || data.basket_monitor_error || data.last_error || (data.ema_journal_errors?.length ? `EMA evidence journal write errors: ${data.ema_journal_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.timeframe_context_errors?.length ? `M5/M15 context errors: ${data.timeframe_context_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || message}</div>}
+    {(controlMessage || message || data.last_error || data.basket_monitor_error || data.ema_journal_errors?.length || data.timeframe_context_errors?.length || data.scenario_journal_errors?.length) && <div className="notice">{controlMessage || data.basket_monitor_error || data.last_error || (data.ema_journal_errors?.length ? `EMA evidence journal write errors: ${data.ema_journal_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.timeframe_context_errors?.length ? `M5/M15 context errors: ${data.timeframe_context_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.scenario_journal_errors?.length ? `Scenario journal errors: ${data.scenario_journal_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || message}</div>}
     <section className="panel table-panel">
       <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Sorted by eligibility and transparent 0–100 score</p></div>
-        <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
+        <div className="actions"><button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/scenarios.csv", "KVR_RAPID_FIRE_scenario_hypotheses.csv")} disabled={!connected}>DOWNLOAD SCENARIO EVIDENCE</button><select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
           <option value="ALL">All instruments</option><option value="ELIGIBLE">Eligible only</option><option value="BUY">BUY bias</option><option value="SELL">SELL bias</option><option value="NEUTRAL">Neutral</option>
-        </select></div>
+        </select></div></div>
       <div className="table-wrap"><table><thead><tr><th>#</th><th>Instrument</th><th>Status</th><th>Trigger</th><th>Bias</th><th>Regime</th><th>Score</th><th>Close</th><th>ATR(14)</th><th>Spread/ATR</th><th>EMA live interaction</th><th>MTF context</th><th>Scenario view</th><th>Data gaps</th><th>Max gap (s)</th><th>Bad OHLC</th><th>Assessment</th></tr></thead>
         <tbody>{visible.map((row,index) => <tr key={row.symbol}><td>{index+1}</td><td className="symbol">{row.symbol}</td>
           <td><span className={`pill ${row.eligible ? "eligible" : "rejected"}`}>{row.eligible ? "TREND" : "FILTERED"}</span></td>
