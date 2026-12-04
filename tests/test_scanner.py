@@ -236,3 +236,34 @@ def test_scanner_falls_back_to_latest_quote_and_reports_tick_history_error():
     assert "tick history offline" in feed["error"]
     assert feed["ticks_processed"] == 1
     assert report["ema_tick_history_errors"][0]["symbol"] == "TEST"
+
+
+def test_scanner_attaches_quote_dynamics_from_broker_tick_sequence():
+    adapter = FakeAdapter()
+    scanner = MarketScanner(adapter)
+
+    baseline = scanner.scan()
+    first_dynamics = baseline["ranked"][0]["tick_dynamics"]
+    assert first_dynamics["status"] == "WARMING_UP"
+    assert first_dynamics["sample_count"] == 1
+
+    base_time = adapter.tick_snapshot["time_msc"]
+    adapter.tick_rows = [
+        _tick_row(base_time + 500, 108.01, 108.02),
+        _tick_row(base_time + 1000, 108.03, 108.04),
+    ]
+    adapter.tick_snapshot = _tick_row(base_time + 1000, 108.03, 108.04)
+
+    report = scanner.scan()
+    dynamics = report["ranked"][0]["tick_dynamics"]
+
+    assert dynamics["status"] == "READY"
+    assert dynamics["sample_count"] == 3
+    assert dynamics["quote_direction"] == "UP"
+    assert dynamics["tick_rate_per_second"] == pytest.approx(2.0)
+    assert dynamics["mid_velocity_bps_per_second"] > 0
+    assert dynamics["measurement"] == (
+        "QUOTE_MIDPOINT_DYNAMICS_NOT_AGGRESSOR_SIDE_ORDER_FLOW"
+    )
+    # Tick dynamics remain telemetry only: the existing entry setup is unchanged.
+    assert report["ranked"][0]["setup"] is False
