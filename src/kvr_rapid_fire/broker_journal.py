@@ -100,15 +100,29 @@ def reconcile_broker_deals(deals: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 
+_CAMPAIGN_CONTEXT_FIELDS = (
+    "signal_reference_price",
+    "signal_stop_loss",
+    "signal_take_profit",
+    "signal_trigger_price",
+    "signal_atr",
+    "signal_score",
+    "signal_regime",
+    "signal_spread",
+    "signal_spread_atr_fraction",
+)
+
+
 def attach_campaign_metadata(
     positions: list[dict[str, Any]],
     deals: list[dict[str, Any]],
     execution_events: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
-    """Link reconciled broker positions to submitted-order campaign metadata.
+    """Link broker positions to submitted-order campaigns and original signal context.
 
     MT5 deal.order is matched to ORDER_SUBMITTED.ticket. A position is only
     marked MATCHED when every associated KVR order resolves to one campaign.
+    Signal context is marked COMPLETE only when every linked order agrees.
     """
     orders_by_ticket: dict[int, dict[str, Any]] = {}
     for event in execution_events:
@@ -137,10 +151,27 @@ def attach_campaign_metadata(
         ]
         campaigns = {str(event["campaign_id"]) for event in events}
         item["campaign_order_tickets"] = order_tickets
+        item["campaign_order_count"] = len(order_tickets)
         fully_resolved = bool(order_tickets) and len(events) == len(order_tickets)
-        item["campaign_id"] = (
-            next(iter(campaigns)) if fully_resolved and len(campaigns) == 1 else None
-        )
+        matched = fully_resolved and len(campaigns) == 1
+        item["campaign_id"] = next(iter(campaigns)) if matched else None
+
+        context_conflict = False
+        context_partial = False
+        for field in _CAMPAIGN_CONTEXT_FIELDS:
+            values = [event.get(field) for event in events]
+            present = [value for value in values if value is not None]
+            distinct = {str(value) for value in present}
+            if len(distinct) > 1:
+                context_conflict = True
+            if len(present) < len(events):
+                context_partial = True
+            item[field] = (
+                present[0]
+                if matched and len(present) == len(events) and len(distinct) == 1
+                else None
+            )
+
         signal_times = {
             int(event["signal_bar_time"])
             for event in events
@@ -148,12 +179,29 @@ def attach_campaign_metadata(
         }
         item["signal_bar_time"] = (
             next(iter(signal_times))
-            if fully_resolved and len(campaigns) == 1 and len(signal_times) == 1
+            if matched and len(signal_times) == 1
+            and all(event.get("signal_bar_time") is not None for event in events)
             else None
         )
+        requested_volumes = [event.get("requested_volume") for event in events]
+        item["requested_volume_total"] = (
+            round(sum(float(value) for value in requested_volumes), 8)
+            if matched and requested_volumes
+            and all(value is not None for value in requested_volumes)
+            else None
+        )
+        if not matched:
+            item["signal_context_status"] = "UNAVAILABLE"
+        elif context_conflict or len(signal_times) > 1:
+            item["signal_context_status"] = "CONFLICT"
+        elif context_partial or item["signal_bar_time"] is None:
+            item["signal_context_status"] = "PARTIAL"
+        else:
+            item["signal_context_status"] = "COMPLETE"
+
         if len(campaigns) > 1:
             item["campaign_link_status"] = "MULTIPLE_CAMPAIGNS_REVIEW"
-        elif fully_resolved and len(campaigns) == 1:
+        elif matched:
             item["campaign_link_status"] = "MATCHED"
         elif campaigns:
             item["campaign_link_status"] = "PARTIAL_MATCH"
