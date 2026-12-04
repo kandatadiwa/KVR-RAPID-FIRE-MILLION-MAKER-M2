@@ -81,7 +81,7 @@ def evaluate_scenario_outcomes(
             })
             continue
         if any(value <= 0 for value in times) or any(
-            current <= previous for previous, current in zip(times, times[1:])
+            current <= previous for previous, current in zip(times, times[1:], strict=False)
         ):
             invalid_history_symbols.append({
                 "symbol": symbol,
