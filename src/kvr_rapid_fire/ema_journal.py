@@ -14,6 +14,62 @@ class EMAInteractionJournal:
     def __init__(self, path: str | Path = "data/ema_interactions.jsonl") -> None:
         self.path = Path(path)
         self._lock = Lock()
+        self._last_by_symbol_ema: dict[tuple[str, str], tuple[int, set[str]]] = {}
+        self._restore_error: str | None = None
+        try:
+            self._restore_last_tick_index()
+        except OSError as exc:
+            self._restore_error = f"{type(exc).__name__}: {exc}"
+
+    @staticmethod
+    def _dedupe_identity(
+        record: dict[str, Any],
+    ) -> tuple[tuple[str, str], int, str] | None:
+        symbol = str(record.get("symbol") or "")
+        ema = str(record.get("ema") or "")
+        try:
+            tick_time_msc = int(record.get("tick_time_msc") or 0)
+            canonical = json.dumps(
+                {
+                    "tick_time_msc": tick_time_msc,
+                    "m1_bar_time": int(record.get("m1_bar_time") or 0),
+                    "price_mid": record.get("price_mid"),
+                    "ema_level": record.get("ema_level"),
+                    "atr": record.get("atr"),
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if not symbol or not ema or tick_time_msc <= 0:
+            return None
+        return (symbol, ema), tick_time_msc, canonical
+
+    def _restore_last_tick_index(self) -> None:
+        """Restore each symbol/EMA's latest tick signatures with bounded memory."""
+        if not self.path.exists():
+            return
+        restored: dict[tuple[str, str], tuple[int, set[str]]] = {}
+        with self.path.open("r", encoding="utf-8") as handle:
+            for line in handle:
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(record, dict):
+                    continue
+                identity = self._dedupe_identity(record)
+                if identity is None:
+                    continue
+                key, tick_time_msc, signature = identity
+                previous = restored.get(key)
+                if previous is None or tick_time_msc > previous[0]:
+                    restored[key] = (tick_time_msc, {signature})
+                elif tick_time_msc == previous[0]:
+                    previous[1].add(signature)
+        self._last_by_symbol_ema = restored
 
     def append(
         self, *, symbol: str, observed_at: str, tick_time_msc: int,
@@ -83,13 +139,51 @@ class EMAInteractionJournal:
                 })
         if not records:
             return 0
+        if self._restore_error is not None:
+            raise OSError(f"EMA_JOURNAL_RESTORE_FAILED: {self._restore_error}")
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self._lock, self.path.open("a", encoding="utf-8") as handle:
+        with self._lock:
+            working = {
+                key: (tick_time_msc, set(signatures))
+                for key, (tick_time_msc, signatures) in self._last_by_symbol_ema.items()
+            }
+            new_records: list[dict[str, Any]] = []
             for record in records:
-                handle.write(
-                    json.dumps(record, ensure_ascii=True, allow_nan=False) + "\n"
-                )
-        return len(records)
+                identity = self._dedupe_identity(record)
+                if identity is None:
+                    continue
+                key, tick_time_msc, signature = identity
+                previous = working.get(key)
+                if previous is not None:
+                    if tick_time_msc < previous[0]:
+                        continue
+                    if tick_time_msc == previous[0] and signature in previous[1]:
+                        continue
+                    if tick_time_msc == previous[0]:
+                        previous[1].add(signature)
+                    else:
+                        working[key] = (tick_time_msc, {signature})
+                else:
+                    working[key] = (tick_time_msc, {signature})
+                new_records.append(record)
+            if not new_records:
+                return 0
+            try:
+                with self.path.open("a", encoding="utf-8") as handle:
+                    handle.writelines(
+                        json.dumps(record, ensure_ascii=True, allow_nan=False) + "\n"
+                        for record in new_records
+                    )
+            except OSError:
+                try:
+                    self._restore_last_tick_index()
+                except OSError as restore_exc:
+                    self._restore_error = (
+                        f"{type(restore_exc).__name__}: {restore_exc}"
+                    )
+                raise
+            self._last_by_symbol_ema = working
+        return len(new_records)
 
     def read_records(self) -> list[dict[str, Any]]:
         if not self.path.exists():
