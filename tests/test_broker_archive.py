@@ -34,7 +34,6 @@ def test_archive_persists_only_new_kvr_deal_tickets_and_survives_reload(tmp_path
 
 def test_archive_ignores_malformed_lines_and_non_kvr_records(tmp_path):
     path = tmp_path / "broker_deals.jsonl"
-    archive = BrokerDealArchive(path, magic=26112901)
     record = '{"event":"BROKER_DEAL_CAPTURED","deal":{"ticket":9,"magic":26112901}}'
     path.write_text(
         record + "\n" + record + "\n" + "not-json\n" + "[]\n",
