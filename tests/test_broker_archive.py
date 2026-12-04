@@ -1,4 +1,7 @@
-from kvr_rapid_fire.broker_archive import BrokerDealArchive
+from kvr_rapid_fire.broker_archive import (
+    BrokerDealArchive,
+    account_scoped_archive_path,
+)
 
 
 def broker_deal(ticket, *, magic=26112901, profit=0.0):
@@ -43,3 +46,16 @@ def test_archive_ignores_malformed_lines_and_non_kvr_records(tmp_path):
     assert reloaded.archived_ticket_count == 1
     assert [deal["ticket"] for deal in reloaded.read_deals()] == [9]
     assert reloaded.append([broker_deal(9), broker_deal(10, magic=123)]) == 0
+
+
+def test_archive_path_is_stable_and_isolated_per_broker_account(tmp_path):
+    journal = tmp_path / "execution_journal.jsonl"
+    account_a = {"login": 12345, "server": "Deriv-Demo"}
+    account_b = {"login": 67890, "server": "Deriv-Demo"}
+
+    path_a = account_scoped_archive_path(journal, account_a)
+    assert path_a == account_scoped_archive_path(journal, account_a)
+    assert path_a != account_scoped_archive_path(journal, account_b)
+    assert path_a.parent == journal.parent
+    assert "12345" not in path_a.name
+    assert "Deriv" not in path_a.name
