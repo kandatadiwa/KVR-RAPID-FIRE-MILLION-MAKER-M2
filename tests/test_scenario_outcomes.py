@@ -75,6 +75,20 @@ def test_replay_uses_only_whole_m1_bars_opened_after_observation():
     assert bearish["mean_gross_directional_return_bps"] == -200.0
     assert bearish["mean_net_directional_return_bps"] == -210.0
     assert report["diagnostics"]["skipped_non_directional_count"] == 1
+    assert len(report["observations"]) == 2
+    bullish_observation = next(
+        item for item in report["observations"]
+        if item["scenario"] == "BULLISH_CONTINUATION"
+    )
+    assert bullish_observation["quote_midpoint_reference"] == 100.0
+    assert bullish_observation["future_window_start_time"] == epoch(
+        "2026-12-04T12:01:00+00:00"
+    )
+    assert bullish_observation["future_window_end_time"] == epoch(
+        "2026-12-04T12:03:00+00:00"
+    )
+    assert bullish_observation["outcome_label"] == "POSITIVE_NET_FOLLOW_THROUGH"
+    assert bullish_observation["net_directional_return_bps"] == 190.0
     assert report["calibration_status"] == (
         "DESCRIPTIVE_OUTCOME_AUDIT_NOT_PROBABILITY_CALIBRATION"
     )
@@ -206,3 +220,7 @@ def test_replay_excludes_overlapping_forward_windows_per_symbol_and_horizon():
     assert bullish["observation_count"] == 2
     assert bearish["observation_count"] == 2
     assert report["diagnostics"]["evaluated_hypothesis_count"] == 4
+    assert len(report["observations"]) == 4
+    assert all(item["sampling_rule"] == (
+        "NON_OVERLAPPING_FUTURE_M1_WINDOWS_PER_SYMBOL_AND_HORIZON"
+    ) for item in report["observations"])
