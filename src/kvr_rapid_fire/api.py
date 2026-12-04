@@ -417,7 +417,7 @@ async def download_execution_journal() -> StreamingResponse:
                 writer.writerow([
                     datetime.fromtimestamp(int(deal["time"]), UTC).isoformat(), "BROKER_DEAL",
                     deal.get("symbol"), "", deal.get("volume"), deal.get("ticket"),
-                    "", "", "", "", "", "", "", "", "", "", "", "", "",
+                    "", "", "", "", "", "", "", "", "", "", "", "",
                     deal.get("type"), deal.get("entry"), deal.get("profit"),
                     deal.get("commission"), deal.get("swap"), deal.get("fee"),
                     deal.get("position_id"), deal.get("comment"),
