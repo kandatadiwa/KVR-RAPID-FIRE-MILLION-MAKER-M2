@@ -81,6 +81,12 @@ def test_replay_uses_only_whole_m1_bars_opened_after_observation():
         if item["scenario"] == "BULLISH_CONTINUATION"
     )
     assert bullish_observation["quote_midpoint_reference"] == 100.0
+    assert bullish_observation["m1_source_bar_time"] == snapshot()["m1_bar_time"]
+    assert bullish_observation["scenario_status"] == "CANDIDATE"
+    assert bullish_observation["direction"] == "BULLISH"
+    assert bullish_observation["support_points"] is None
+    assert bullish_observation["opposing_evidence"] == []
+    assert bullish_observation["future_window_bar_count"] == 3
     assert bullish_observation["future_window_start_time"] == epoch(
         "2026-12-04T12:01:00+00:00"
     )
