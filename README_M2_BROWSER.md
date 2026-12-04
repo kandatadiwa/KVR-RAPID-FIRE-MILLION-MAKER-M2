@@ -389,6 +389,13 @@ The evaluator combines per-scan scenario snapshots with individual EMA tick-jour
 
 This is not a broker fill simulation, executable trade record, calibrated probability, or profitability claim. Results across different EMAs and horizons remain dependent, and a captured midpoint is not a fill price. The evidence is for research only and does not alter order-entry conditions, lot sizing, stops, targets, basket management or execution permissions.
 
+
+### Short-horizon quote dynamics
+
+The EMA tick monitor also maintains a bounded rolling quote-midpoint window per instrument (30 seconds / 2,000 samples by default). It reports net midpoint movement and high-low range in basis points, mean/maximum absolute tick move, midpoint velocity (bps/second), midpoint acceleration (bps/second squared), observed tick rate, and current spread versus the window median. The dashboard labels each instrument WARMING_UP until at least three samples span one second; only then is the summary READY.
+
+These are descriptive quote-derived measurements. They do not reveal aggressor-side buying/selling, resting liquidity, order-book depth, hidden orders or institutional intent. Tick rate is observed quote updates per second, not trade count. Spread expansion is a cost/liquidity warning, not a directional signal. The monitor is observational only and does not alter opportunity ranking, entry eligibility, order sizing, stops, targets or execution permissions. Rolling sample count is capped to bound memory.
+
 ## Multi-timeframe market-structure context (M15 / M5 / M1)
 
 The scanner now requests closed M5 and M15 bars in addition to the existing closed M1 history. M5 and M15 histories are cached per symbol (5-second and 15-second refresh windows respectively) so the one-second M1 scan does not issue three full history requests for every instrument on every cycle.
