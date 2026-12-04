@@ -568,6 +568,11 @@ class DemoExecutionEngine:
                         "volume": chosen,
                         "estimated_stop_risk": round(new_risk, 2),
                         "ticket": result.get("ticket"),
+                        "partial_fill": bool(result.get("partial_fill")),
+                        "filled_volume": result.get("filled_volume"),
+                        "fill_price": result.get("fill_price"),
+                        "broker_retcode": result.get("retcode"),
+                        "broker_comment": result.get("comment"),
                         "setup_batch_position": batch_index + 1,
                         "setup_batch_size": self.positions_per_setup,
                     }
