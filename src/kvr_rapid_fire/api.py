@@ -20,6 +20,7 @@ from kvr_rapid_fire.broker_archive import (
 from kvr_rapid_fire.broker_journal import (
     attach_campaign_metadata,
     reconcile_broker_deals,
+    summarize_closed_positions,
 )
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
@@ -567,6 +568,7 @@ def broker_journal_progress() -> dict[str, Any]:
         "realized_net_pnl": round(
             sum(item["realized_net_pnl"] for item in completed), 8
         ),
+        "descriptive_performance": summarize_closed_positions(positions),
         "last_sync": snapshot().get("broker_archive_last_sync"),
         "last_sync_error": snapshot().get("broker_archive_last_error"),
     }
