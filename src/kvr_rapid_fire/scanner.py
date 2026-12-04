@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -7,6 +8,7 @@ from typing import Any
 from kvr_rapid_fire.ema_journal import EMAInteractionJournal
 from kvr_rapid_fire.ema_monitor import EMATouchMonitor
 from kvr_rapid_fire.intelligence import MarketAssessment, assess_symbol, rank_assessments
+from kvr_rapid_fire.market_structure import analyze_market_structure, combine_multi_timeframe_context
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import audit_ohlc_history
 
@@ -26,6 +28,18 @@ class MarketScanner:
         self.min_tick_age_seconds = min_tick_age_seconds
         self.ema_touch_monitor = EMATouchMonitor()
         self.ema_journal = EMAInteractionJournal()
+        self._context_rates_cache: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
+
+    def _context_rates(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
+        ttl = 5.0 if timeframe == "M5" else 15.0
+        key = (symbol, timeframe)
+        now = time.monotonic()
+        cached = self._context_rates_cache.get(key)
+        if cached is not None and now - cached[0] < ttl:
+            return cached[1]
+        bars = self.adapter.rates(symbol, timeframe, 200)
+        self._context_rates_cache[key] = (now, bars)
+        return bars
 
     def scan(self) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
@@ -36,6 +50,7 @@ class MarketScanner:
         errors: list[dict[str, str]] = []
         history_quality: dict[str, dict[str, Any]] = {}
         ema_journal_errors: list[dict[str, str]] = []
+        context_errors: list[dict[str, str]] = []
         observed_at = datetime.now(UTC).isoformat()
         for symbol in symbols:
             try:
@@ -70,6 +85,20 @@ class MarketScanner:
                             "symbol": symbol,
                             "error": f"EMA_JOURNAL_WRITE_FAILED: {journal_exc}",
                         })
+                try:
+                    m5_bars = self._context_rates(symbol, "M5")
+                    m15_bars = self._context_rates(symbol, "M15")
+                    m5_structure = analyze_market_structure(m5_bars, timeframe="M5")
+                    m15_context = analyze_market_structure(m15_bars, timeframe="M15")
+                    mtf_context = combine_multi_timeframe_context(
+                        m15_context, m5_structure, assessment.direction,
+                    )
+                    assessment = replace(assessment, multi_timeframe_context=mtf_context)
+                except Exception as context_exc:
+                    context_errors.append({
+                        "symbol": symbol,
+                        "error": f"TIMEFRAME_CONTEXT_UNAVAILABLE: {context_exc}",
+                    })
                 assessments.append(assessment)
             except Exception as exc:  # isolate a bad symbol; continue scanning the universe
                 errors.append({"symbol": symbol, "error": str(exc)})
@@ -85,5 +114,6 @@ class MarketScanner:
             "errors": errors,
             "history_quality": history_quality,
             "ema_journal_errors": ema_journal_errors,
+            "timeframe_context_errors": context_errors,
             "ranked": [item.to_dict() for item in ranked],
         }
