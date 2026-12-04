@@ -757,7 +757,9 @@ def test_execution_journal_csv_keeps_broker_deal_columns_aligned(monkeypatch, tm
 
 
 
-def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(tmp_path, monkeypatch):
+def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(
+    tmp_path, monkeypatch
+):
     from kvr_rapid_fire.broker_archive import BrokerDealArchive
 
     archive = BrokerDealArchive(tmp_path / "broker_deals.jsonl", magic=26112901)
