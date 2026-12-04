@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from math import isfinite
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -187,6 +188,30 @@ class MarketScanner:
         }
         return interactions, feed, tick_dynamics, journal_errors, observations
 
+
+    @staticmethod
+    def _scenario_quote_observation(
+        tick: dict[str, Any] | None,
+    ) -> tuple[str, float] | None:
+        """Bind a scenario snapshot to the timestamp of its actual broker quote."""
+        if tick is None:
+            return None
+        try:
+            time_msc = int(tick.get("time_msc") or 0)
+            bid = float(tick.get("bid") or 0.0)
+            ask = float(tick.get("ask") or 0.0)
+        except (TypeError, ValueError, OverflowError):
+            return None
+        if (
+            time_msc <= 0 or not isfinite(bid) or not isfinite(ask)
+            or bid <= 0 or ask <= bid
+        ):
+            return None
+        observed_at = datetime.fromtimestamp(
+            time_msc / 1000.0, tz=UTC,
+        ).isoformat()
+        return observed_at, (bid + ask) / 2.0
+
     def scan(self) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
@@ -199,11 +224,11 @@ class MarketScanner:
         ema_tick_history_errors: list[dict[str, str]] = []
         context_errors: list[dict[str, str]] = []
         scenario_journal_errors: list[dict[str, str]] = []
-        observed_at = datetime.now(UTC).isoformat()
         for symbol in symbols:
             try:
                 info = self.adapter.symbol_info(symbol)
                 tick = self.adapter.tick(symbol)
+                quote_observation = self._scenario_quote_observation(tick)
                 history = self.adapter.m1_rates(symbol, self.bars)
                 history_quality[symbol] = audit_ohlc_history(history)
                 assessment = assess_symbol(
@@ -249,16 +274,16 @@ class MarketScanner:
                             m5_bars and m15_bars
                             and scenario_analysis.get("status") == "OBSERVATION_ONLY"
                             and assessment.signal_bar_time > 0
+                            and quote_observation is not None
                         ):
                             self.scenario_journal.append_snapshot(
                                 symbol=symbol,
-                                observed_at=observed_at,
+                                observed_at=quote_observation[0],
                                 m1_bar_time=assessment.signal_bar_time,
                                 m5_bar_time=int(m5_bars[-1].get("time") or 0),
                                 m15_bar_time=int(m15_bars[-1].get("time") or 0),
                                 m1_close=assessment.close,
-                                quote_mid=(float(tick["bid"]) + float(tick["ask"])) / 2.0
-                                if tick is not None else None,
+                                quote_mid=quote_observation[1],
                                 multi_timeframe_context=mtf_context,
                                 scenario_analysis=scenario_analysis,
                                 ema_interactions=assessment.ema_interactions,
