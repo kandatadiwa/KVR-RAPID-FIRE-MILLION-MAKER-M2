@@ -81,3 +81,39 @@ def test_journal_keeps_final_confirmation_after_price_leaves_ema_band(tmp_path):
     )
     assert count == 1
     assert journal.read_records()[0]["reaction_state"] == "REJECTION_CONFIRMED"
+
+
+def test_journal_batches_tick_reaction_records_and_preserves_source_order(tmp_path):
+    journal = EMAInteractionJournal(tmp_path / "ema.jsonl")
+    base = {
+        "ema": "EMA9", "event": "TOUCH", "reaction_state": "PENDING",
+        "reaction_phase": "WATCHING", "reaction_direction": "NONE",
+        "origin_side": "ABOVE", "touch_count": 1, "confirmation_count": 0,
+        "price_mid": 100.0, "level": 100.0, "distance": 0.0,
+        "distance_atr": 0.0, "absorption_assessment": "UNAVAILABLE_QUOTE_ONLY",
+    }
+    count = journal.append_many(
+        symbol="XAUUSD",
+        atr_value=2.0,
+        observations=[
+            {
+                "observed_at": "2026-12-04T12:00:00.100+00:00",
+                "tick_time_msc": 1_700_000_000_100,
+                "interactions": [base],
+                "source": "MT5_TICK_HISTORY",
+            },
+            {
+                "observed_at": "2026-12-04T12:00:00.200+00:00",
+                "tick_time_msc": 1_700_000_000_200,
+                "interactions": [{**base, "event": "CROSS_DOWN"}],
+                "source": "MT5_TICK_HISTORY",
+            },
+        ],
+    )
+
+    records = journal.read_records()
+    assert count == 2
+    assert [row["tick_time_msc"] for row in records] == [
+        1_700_000_000_100, 1_700_000_000_200,
+    ]
+    assert {row["source"] for row in records} == {"MT5_TICK_HISTORY"}
