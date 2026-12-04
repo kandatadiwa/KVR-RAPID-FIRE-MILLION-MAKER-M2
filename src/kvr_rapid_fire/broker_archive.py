@@ -28,7 +28,11 @@ class BrokerDealArchive:
                         record = json.loads(line)
                     except json.JSONDecodeError:
                         continue
+                    if not isinstance(record, dict):
+                        continue
                     deal = record.get("deal", {})
+                    if not isinstance(deal, dict):
+                        continue
                     ticket = int(deal.get("ticket") or 0)
                     if ticket > 0 and int(deal.get("magic") or 0) == self.magic:
                         self._tickets.add(ticket)
@@ -74,6 +78,8 @@ class BrokerDealArchive:
                         try:
                             record = json.loads(line)
                         except json.JSONDecodeError:
+                            continue
+                        if not isinstance(record, dict):
                             continue
                         deal = record.get("deal")
                         if (
