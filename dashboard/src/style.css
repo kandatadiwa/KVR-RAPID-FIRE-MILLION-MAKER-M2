@@ -4,3 +4,13 @@
 .research-panel{padding:20px}.research-heading{display:flex;justify-content:space-between;align-items:center;gap:14px;margin-bottom:16px}.research-heading h3{font-size:13px;margin:0 0 4px}.research-tag{font-size:9px;font-weight:800;letter-spacing:.8px;border:1px solid #376d5a;color:#83e0b6;border-radius:999px;padding:6px 9px}.research-controls{display:grid;grid-template-columns:repeat(4,minmax(130px,1fr)) auto;gap:12px;align-items:end;margin:16px 0}.research-controls label{display:flex;flex-direction:column;gap:7px;color:#8d9db4;font-size:10px}.research-controls input,.research-controls select{width:100%;min-width:0;border:1px solid #344760;border-radius:8px;background:#101c2e;color:#e8edf5;padding:10px;font:inherit}.research-controls button{min-height:36px;white-space:nowrap}.research-results{margin-top:18px}.research-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0 20px}.research-metrics .metric{padding:13px}.research-metrics .metric strong{font-size:18px}.research-disclaimer{color:#8b9bb3;font-size:10px;line-height:1.6;margin-top:13px}@media(max-width:1000px){.research-controls{grid-template-columns:repeat(2,minmax(0,1fr))}.research-controls button{width:100%}}@media(max-width:600px){.research-controls,.research-metrics{grid-template-columns:1fr 1fr}.research-heading{align-items:flex-start;flex-direction:column}}@media(max-width:420px){.research-controls,.research-metrics{grid-template-columns:1fr}}
 
 .control-panel{align-items:center;border-color:#35506d}.control-state{font-size:10px;font-weight:800;letter-spacing:1px;color:#ffbf79;margin:9px 0 0}.control-state.active{color:#70dfaa}.control-actions{flex-wrap:wrap;justify-content:flex-end}.control-actions .danger{background:#652a32;border-color:#a44b58;color:#ffe8ea}.control-actions .danger:hover{background:#7b303b}@media(max-width:850px){.control-actions{width:100%;justify-content:stretch}.control-actions button{flex:1}}
+
+
+/* Prominent realized P/L summary; sign follows broker-reconciled net result. */
+.metric.realized-total{grid-column:1/-1;display:flex;align-items:center;gap:20px;flex-wrap:wrap;border-color:#315f55;background:linear-gradient(120deg,#102a2b,#101c2b);padding:20px 22px}
+.metric.realized-total p{margin:0;min-width:150px;font-weight:800;letter-spacing:.8px}
+.metric.realized-total strong{font-size:clamp(30px,4vw,42px);letter-spacing:-1.2px}
+.metric.realized-total small{margin-left:auto;max-width:360px;text-align:right;line-height:1.5}
+.metric.realized-total.positive strong{color:#63dfaa}
+.metric.realized-total.negative strong{color:#ff8585}
+@media(max-width:700px){.metric.realized-total{align-items:flex-start;gap:8px;flex-direction:column}.metric.realized-total small{margin-left:0;text-align:left}}
