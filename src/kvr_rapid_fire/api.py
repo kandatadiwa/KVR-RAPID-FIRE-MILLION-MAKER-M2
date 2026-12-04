@@ -13,6 +13,7 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from kvr_rapid_fire.broker_archive import BrokerDealArchive
 from kvr_rapid_fire.broker_journal import reconcile_broker_deals
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
@@ -69,6 +70,8 @@ scanner: MarketScanner | None = None
 execution_engine: DemoExecutionEngine | None = None
 poll_task: asyncio.Task[None] | None = None
 manager_task: asyncio.Task[None] | None = None
+archive_task: asyncio.Task[None] | None = None
+broker_archive: BrokerDealArchive | None = None
 
 
 def snapshot() -> dict[str, Any]:
@@ -144,9 +147,39 @@ async def basket_monitor_loop() -> None:
         await asyncio.sleep(1)
 
 
+async def broker_archive_loop() -> None:
+    """Backfill DEMO broker history, then poll a rolling window for late deals."""
+    bootstrapped = False
+    while True:
+        try:
+            current_adapter = adapter
+            archive = broker_archive
+            engine = execution_engine
+            if current_adapter is not None and archive is not None and engine is not None:
+                account = await asyncio.to_thread(current_adapter.account_snapshot)
+                if account.get("trade_mode") != "DEMO":
+                    raise RuntimeError("Broker deal archival stopped: account is not DEMO.")
+                deals = await asyncio.to_thread(
+                    current_adapter.deal_history, 365 if not bootstrapped else 7
+                )
+                captured = await asyncio.to_thread(archive.append, deals)
+                bootstrapped = True
+                update_state(
+                    broker_archive_count=archive.archived_ticket_count,
+                    broker_archive_last_sync=datetime.now(UTC).isoformat(),
+                    broker_archive_last_error=None,
+                )
+                if captured:
+                    logger.info("Archived %s new KVR broker deals", captured)
+        except Exception as exc:
+            logger.exception("Broker deal archive sync failed")
+            update_state(broker_archive_last_error=str(exc))
+        await asyncio.sleep(15)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global adapter, scanner, execution_engine, poll_task, manager_task
+    global adapter, scanner, execution_engine, poll_task, manager_task, archive_task, broker_archive
     try:
         assert_read_only_demo(settings)
         adapter = MT5Adapter(terminal_path=settings.mt5_path or None)
@@ -172,6 +205,11 @@ async def lifespan(_: FastAPI):
             trailing_atr_multiple=settings.trailing_atr_multiple,
             basket_profit_target_usd=settings.basket_profit_target_usd,
         )
+        broker_archive = BrokerDealArchive(
+            execution_engine.journal_path.with_name("broker_deals.jsonl"),
+            magic=execution_engine.magic,
+        )
+        update_state(broker_archive_count=broker_archive.archived_ticket_count)
         # Auto-arm only after the broker connection is positively identified as DEMO.
         auto_armed = settings.trading_enabled and settings.execution_armed
         update_state(execution_active=auto_armed)
@@ -186,13 +224,14 @@ async def lifespan(_: FastAPI):
         )
         poll_task = asyncio.create_task(scan_loop())
         manager_task = asyncio.create_task(basket_monitor_loop())
+        archive_task = asyncio.create_task(broker_archive_loop())
     except Exception as exc:
         logger.exception("M2 startup connection failed")
         update_state(connection="ERROR", last_error=str(exc))
     try:
         yield
     finally:
-        for task in (poll_task, manager_task):
+        for task in (poll_task, manager_task, archive_task):
             if task:
                 task.cancel()
                 with suppress(asyncio.CancelledError):
@@ -366,6 +405,63 @@ async def download_reconciled_trade_journal(
         media_type="text/csv",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+@app.get("/api/journal/archive.csv")
+def download_archived_broker_journal() -> StreamingResponse:
+    """Export the durable local archive of broker-confirmed KVR DEMO deals."""
+    if broker_archive is None:
+        raise HTTPException(status_code=503, detail="Broker deal archive is not initialized.")
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=[
+        "ticket", "order", "position_id", "time", "time_msc", "symbol",
+        "type_name", "entry_name", "volume", "price", "profit", "commission",
+        "swap", "fee", "magic", "comment",
+    ])
+    writer.writeheader()
+    for deal in broker_archive.read_deals():
+        writer.writerow({key: deal.get(key) for key in writer.fieldnames})
+    output.seek(0)
+    filename = f"KVR_RAPID_FIRE_broker_archive_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/journal/progress")
+def broker_journal_progress() -> dict[str, Any]:
+    """Report broker-confirmed completed position count toward the 500-trade study."""
+    if broker_archive is None:
+        raise HTTPException(status_code=503, detail="Broker deal archive is not initialized.")
+    deals = broker_archive.read_deals()
+    positions = reconcile_broker_deals(deals)
+    completed = [
+        item for item in positions
+        if item["status"] == "CLOSED" and not item["requires_review"]
+    ]
+    return {
+        "source": "DURABLE_MT5_BROKER_DEAL_ARCHIVE",
+        "account_mode_required": "DEMO",
+        "archived_deal_count": broker_archive.archived_ticket_count,
+        "position_count": len(positions),
+        "completed_position_count": len(completed),
+        "target_completed_positions": 500,
+        "remaining_to_target": max(0, 500 - len(completed)),
+        "open_position_count": sum(item["status"] == "OPEN" for item in positions),
+        "partially_closed_position_count": sum(
+            item["status"] == "PARTIALLY_CLOSED" for item in positions
+        ),
+        "review_required_position_count": sum(
+            item["requires_review"] for item in positions
+        ),
+        "realized_net_pnl": round(
+            sum(item["realized_net_pnl"] for item in completed), 8
+        ),
+        "last_sync": snapshot().get("broker_archive_last_sync"),
+        "last_sync_error": snapshot().get("broker_archive_last_error"),
+    }
 
 
 @app.get("/api/journal.csv")
