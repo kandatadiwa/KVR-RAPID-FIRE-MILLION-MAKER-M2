@@ -217,7 +217,7 @@ def health() -> dict[str, Any]:
     active = bool(snapshot().get("execution_active"))
     if active:
         mode = "DEMO_AUTO"
-    elif settings.trading_enabled:
+    elif snapshot().get("connection") == "CONNECTED" and execution_engine is not None:
         mode = "DEMO_MANAGEMENT_ONLY"
     else:
         mode = "READ_ONLY"
