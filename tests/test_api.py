@@ -755,3 +755,43 @@ def test_execution_journal_csv_keeps_broker_deal_columns_aligned(monkeypatch, tm
     assert rows[0]["commission"] == "-0.1"
     assert rows[0]["position_id"] == "7001"
 
+
+
+def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(tmp_path, monkeypatch):
+    from kvr_rapid_fire.broker_archive import BrokerDealArchive
+
+    archive = BrokerDealArchive(tmp_path / "broker_deals.jsonl", magic=26112901)
+    archive.append([
+        {
+            "ticket": 1, "order": 101, "position_id": 7001, "time": 100,
+            "time_msc": 100000, "type_name": "BUY", "entry_name": "IN",
+            "magic": 26112901, "symbol": "XAUUSD", "volume": 0.1,
+            "price": 2000.0, "profit": 0.0, "commission": -0.1,
+            "swap": 0.0, "fee": 0.0,
+        },
+        {
+            "ticket": 2, "order": 102, "position_id": 7001, "time": 110,
+            "time_msc": 110000, "type_name": "SELL", "entry_name": "OUT",
+            "magic": 26112901, "symbol": "XAUUSD", "volume": 0.1,
+            "price": 2001.0, "profit": 10.0, "commission": -0.1,
+            "swap": 0.0, "fee": 0.0,
+        },
+        {
+            "ticket": 3, "order": 103, "position_id": 7002, "time": 120,
+            "time_msc": 120000, "type_name": "BUY", "entry_name": "IN",
+            "magic": 26112901, "symbol": "XAUUSD", "volume": 0.1,
+            "price": 2002.0, "profit": 0.0, "commission": -0.1,
+            "swap": 0.0, "fee": 0.0,
+        },
+    ])
+    monkeypatch.setattr(api, "broker_archive", archive)
+
+    report = api.broker_journal_progress()
+
+    assert report["source"] == "DURABLE_MT5_BROKER_DEAL_ARCHIVE"
+    assert report["archived_deal_count"] == 3
+    assert report["position_count"] == 2
+    assert report["completed_position_count"] == 1
+    assert report["remaining_to_target"] == 499
+    assert report["open_position_count"] == 1
+    assert report["realized_net_pnl"] == 9.8
