@@ -212,3 +212,18 @@ def test_market_order_partial_fill_is_reported_as_accepted_not_retried():
     assert result["filled_volume"] == 0.005
     assert result["fill_price"] == 2.01
     assert result["retcode"] == FakeMT5.TRADE_RETCODE_DONE_PARTIAL
+
+
+def test_adapter_rejects_switch_to_a_different_demo_account_after_startup():
+    adapter = make_adapter()
+    initial = adapter.account_snapshot()
+    assert initial["login"] == 1
+    assert initial["server"] == "Deriv-Demo"
+
+    adapter._mt5.account_info = lambda: SimpleNamespace(
+        login=2, server="Deriv-Demo", company="Deriv", currency="USD",
+        balance=100.0, equity=100.0, trade_mode=FakeMT5.ACCOUNT_TRADE_MODE_DEMO,
+    )
+
+    with pytest.raises(RuntimeError, match="account identity changed"):
+        adapter.account_snapshot()
