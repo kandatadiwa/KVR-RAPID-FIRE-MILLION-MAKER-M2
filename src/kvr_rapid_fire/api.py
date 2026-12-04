@@ -564,6 +564,9 @@ def replay_ema_reaction_outcomes(
             detail="EMA reaction replay requires a verified DEMO account.",
         )
     snapshots = scanner_instance.scenario_journal.read_records()
+    ema_journal = getattr(scanner_instance, "ema_journal", None)
+    if ema_journal is not None:
+        snapshots.extend(ema_journal.read_records())
     if not snapshots:
         result = evaluate_ema_reaction_outcomes([], {}, round_trip_cost_bps)
         result["history_errors"] = []
