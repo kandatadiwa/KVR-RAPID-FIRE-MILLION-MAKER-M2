@@ -62,6 +62,20 @@ type MultiAssetReport = {
   failed_count: number; results: MultiAssetItem[]; interpretation: string;
 };
 type CostInputs = { spread: string; commission: string; slippage: string };
+type PerformanceGroup = {
+  key: string;
+  position_count: number;
+  win_count: number;
+  loss_count: number;
+  breakeven_count: number;
+  win_rate: number | null;
+  gross_profit: number;
+  gross_loss: number;
+  profit_factor: number | null;
+  average_net_pnl: number | null;
+  median_net_pnl: number | null;
+  median_holding_seconds: number | null;
+};
 type BrokerJournalProgress = {
   archived_deal_count: number;
   position_count: number;
@@ -86,6 +100,9 @@ type BrokerJournalProgress = {
     profit_factor: number | null;
     average_net_pnl: number | null;
     median_holding_seconds: number | null;
+    by_symbol: PerformanceGroup[];
+    by_direction: PerformanceGroup[];
+    by_signal_regime: PerformanceGroup[];
     interpretation: string;
   };
   last_sync: string | null;
@@ -815,6 +832,22 @@ export default function App() {
   const accountIdentityFault = (data.last_error ?? "")
     .toLowerCase()
     .includes("account identity changed");
+  const performanceBreakdownRows = journalProgress
+    ? [
+        ...journalProgress.descriptive_performance.by_symbol.map((item) => ({
+          dimension: "Symbol",
+          ...item,
+        })),
+        ...journalProgress.descriptive_performance.by_direction.map((item) => ({
+          dimension: "Direction",
+          ...item,
+        })),
+        ...journalProgress.descriptive_performance.by_signal_regime.map((item) => ({
+          dimension: "Signal regime",
+          ...item,
+        })),
+      ]
+    : [];
   return <main className="shell">
     <header className="topbar">
       <div><p className="eyebrow">KANDA DEVOPS · TRADING SYSTEMS</p>
@@ -870,6 +903,17 @@ export default function App() {
         </div>
         <p className="muted">Descriptive DEMO sample: {journalProgress.descriptive_performance.position_count} closed positions · win rate {journalProgress.descriptive_performance.win_rate == null ? "—" : `${(journalProgress.descriptive_performance.win_rate * 100).toFixed(1)}%`} · profit factor {journalProgress.descriptive_performance.profit_factor == null ? "—" : fmt(journalProgress.descriptive_performance.profit_factor, 2)} · average net {journalProgress.descriptive_performance.average_net_pnl == null ? "—" : fmt(journalProgress.descriptive_performance.average_net_pnl, 2)} {data.currency ?? ""} · median hold {journalProgress.descriptive_performance.median_holding_seconds == null ? "—" : `${journalProgress.descriptive_performance.median_holding_seconds}s`}</p>
         <p className="muted">{journalProgress.descriptive_performance.interpretation}</p>
+        {performanceBreakdownRows.length > 0 && <div className="table-wrap">
+          <table>
+            <thead><tr><th>Dimension</th><th>Group</th><th>Trades</th><th>Win rate</th><th>Profit factor</th><th>Average net P/L</th></tr></thead>
+            <tbody>{performanceBreakdownRows.map((item) => <tr key={`${item.dimension}-${item.key}`}>
+              <td>{item.dimension}</td><td>{item.key}</td><td>{item.position_count}</td>
+              <td>{item.win_rate == null ? "—" : `${(item.win_rate * 100).toFixed(1)}%`}</td>
+              <td>{item.profit_factor == null ? "—" : fmt(item.profit_factor, 2)}</td>
+              <td>{item.average_net_pnl == null ? "—" : fmt(item.average_net_pnl, 2)} {data.currency ?? ""}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
         <p className="muted">Signal context: {journalProgress.signal_context_complete_count} complete · {journalProgress.signal_context_partial_count} partial · {journalProgress.signal_context_conflict_count} conflicting</p>
         <p className="muted">Open: {journalProgress.open_position_count} · Partial: {journalProgress.partially_closed_position_count} · Review required: {journalProgress.review_required_position_count} · Partial campaign links: {journalProgress.campaign_partial_match_position_count} · Unmatched: {journalProgress.campaign_unmatched_position_count} · Multiple campaigns: {journalProgress.campaign_multiple_match_review_count}</p>
         <p className="muted">Last archive sync: {journalProgress.last_sync ? new Date(journalProgress.last_sync).toLocaleString() : "Waiting for first broker-history sync"}{journalProgress.last_sync_error ? ` · Sync warning: ${journalProgress.last_sync_error}` : ""}</p>
