@@ -177,10 +177,11 @@ def build_scenario_hypotheses(
 
     if displacement == "BULLISH":
         add("BULLISH_CONTINUATION", "support", 2, "M5 printed a bullish displacement candle")
-        add(
-            "BULLISH_REVERSAL", "support", 2,
-            "M5 printed bullish displacement in reversal context",
-        )
+        if event == "MSS_BULLISH" or sweep == "SELL_SIDE_LIQUIDITY_SWEPT":
+            add(
+                "BULLISH_REVERSAL", "support", 2,
+                "Bullish displacement follows a bullish MSS or sell-side sweep",
+            )
         add(
             "BEARISH_CONTINUATION", "opposition", 2,
             "Bullish displacement opposes bearish continuation",
@@ -188,10 +189,11 @@ def build_scenario_hypotheses(
         add("BEARISH_REVERSAL", "opposition", 2, "Bullish displacement opposes bearish reversal")
     elif displacement == "BEARISH":
         add("BEARISH_CONTINUATION", "support", 2, "M5 printed a bearish displacement candle")
-        add(
-            "BEARISH_REVERSAL", "support", 2,
-            "M5 printed bearish displacement in reversal context",
-        )
+        if event == "MSS_BEARISH" or sweep == "BUY_SIDE_LIQUIDITY_SWEPT":
+            add(
+                "BEARISH_REVERSAL", "support", 2,
+                "Bearish displacement follows a bearish MSS or buy-side sweep",
+            )
         add(
             "BULLISH_CONTINUATION", "opposition", 2,
             "Bearish displacement opposes bullish continuation",
