@@ -1010,3 +1010,98 @@ def test_scenario_outcome_replay_requires_explicit_costs(monkeypatch, tmp_path):
     body = response.json()
     assert body["diagnostics"]["missing_cost_count"] == 1
     assert body["metrics"] == []
+
+
+def test_ema_reaction_outcome_endpoint_is_demo_only_and_replays_confirmed_events(
+    monkeypatch, tmp_path
+):
+    from types import SimpleNamespace
+
+    from kvr_rapid_fire.scenario_journal import ScenarioHypothesisJournal
+
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    fake.m1_rates = lambda symbol, count=300: _scenario_test_bars()[-count:]
+    journal = ScenarioHypothesisJournal(tmp_path / "ema_reaction_scenarios.jsonl")
+    journal.append_snapshot(
+        symbol="XAUUSD",
+        observed_at="2026-12-04T12:00:30+00:00",
+        m1_bar_time=1_796_385_600,
+        m5_bar_time=1_796_385_300,
+        m15_bar_time=1_796_384_700,
+        m1_close=100.0,
+        quote_mid=100.0,
+        multi_timeframe_context={"status": "READY"},
+        scenario_analysis={"status": "OBSERVATION_ONLY", "scenarios": []},
+        ema_interactions=[{
+            "ema": "EMA9", "event": "TOUCH",
+            "reaction_state": "REJECTION_CONFIRMED",
+            "reaction_direction": "UP", "origin_side": "BELOW",
+            "touch_count": 1, "distance_atr": 0.1,
+        }],
+    )
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        monkeypatch.setattr(api, "scanner", SimpleNamespace(scenario_journal=journal))
+        response = client.post(
+            "/api/research/ema-reaction-outcomes",
+            json={"XAUUSD": 10.0},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["account_mode"] == "DEMO"
+    assert body["horizons_m1_bars"] == [1, 2, 3, 5]
+    assert body["measurement"] == (
+        "DIRECTIONAL_FOLLOW_THROUGH_AFTER_CONFIRMED_EMA_REACTION"
+    )
+    assert body["diagnostics"]["confirmed_reaction_count"] == 1
+
+
+def test_ema_reaction_outcome_endpoint_rejects_real_account(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter("REAL")
+    scanner_stub = SimpleNamespace(
+        scenario_journal=SimpleNamespace(read_records=lambda: [])
+    )
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        monkeypatch.setattr(api, "scanner", scanner_stub)
+        response = client.post(
+            "/api/research/ema-reaction-outcomes",
+            json={"XAUUSD": 10.0},
+        )
+    assert response.status_code == 403
+
+
+def test_ema_reaction_outcome_endpoint_requires_explicit_costs(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    snapshot = {
+        "symbol": "XAUUSD",
+        "observed_at": "2026-12-04T12:00:30+00:00",
+        "m1_bar_time": 1_700_000_000,
+        "quote_mid": 100.0,
+        "ema_interactions": [{
+            "ema": "EMA21", "event": "CROSS_DOWN",
+            "reaction_state": "PENETRATION_CONFIRMED", "reaction_direction": "DOWN",
+        }],
+    }
+    scanner_stub = SimpleNamespace(
+        scenario_journal=SimpleNamespace(read_records=lambda: [snapshot])
+    )
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        monkeypatch.setattr(api, "scanner", scanner_stub)
+        response = client.post(
+            "/api/research/ema-reaction-outcomes",
+            json={},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["diagnostics"]["missing_cost_count"] == 1
+    assert body["metrics"] == []
