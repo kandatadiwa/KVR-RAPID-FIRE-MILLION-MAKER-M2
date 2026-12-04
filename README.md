@@ -582,7 +582,7 @@ a REAL account.
 
 The M2 service maintains an append-only local broker-deal archive at
 `data/broker_deals_<account-fingerprint>.jsonl`. On startup it backfills up to 365 days of MT5 deal
-history, then polls a rolling seven-day window every 15 seconds. Deal tickets
+history, then polls a rolling seven-day window every 15 seconds. A failed sync resets the backfill state, so the next successful cycle retries the 365-day recovery window. Deal tickets
 are deduplicated across polls and restarts, and only records carrying the KVR
 execution magic number are retained. Archive writes are flushed to disk.
 
