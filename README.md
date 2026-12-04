@@ -5,7 +5,7 @@ Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execut
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
 - Execution is disabled by default; automatic orders require both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
-- Orders are DEMO-only and risk-capped. Automated position modification and closure are not implemented.
+- Order entry, stop modification, and basket closure are DEMO-only and guarded. ATR trailing is opt-in; global basket harvesting and manual KVR-only close are implemented.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## M2 scope
@@ -77,13 +77,12 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 ## M2 limitations / next hardening
 - The first scoring model is deliberately transparent and rule-based; it is not statistically validated.
 - Broker-specific session calendars, tick-value currency conversion, margin estimates, and volume-aware hypothetical risk sizing require further work before virtual trade sizing is enabled.
-- The dashboard is connected to the local scanner and read-only historical research API.
-- The application is read-only and must remain so throughout M2.
+- The scanner and historical research endpoints are read-only. A separate, opt-in DEMO execution subsystem can submit risk-capped market orders, tighten KVR-owned stops when ATR trailing is enabled, and close KVR-owned positions through basket harvesting or the dashboard.
 
 
 ## M2 Browser Control Center
 
-See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. The service remains read-only.
+See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. New order entry remains disabled until both local DEMO execution gates are explicitly enabled.
 
 
 ## Multi-asset historical research
@@ -222,7 +221,7 @@ Execution is disabled by default. To enable the DEMO-only order path locally, se
 
 Initial fixed-dollar guardrails (in the MT5 account currency) are RISK_PER_TRADE=4.00 maximum stop risk per position, MAX_TOTAL_OPEN_RISK=15.00 maximum combined open stop risk across the account, and MAX_POSITIONS_PER_ASSET=3. These are stop-loss exposure ceilings, not early-close thresholds: normal adverse price movement does not itself close a position. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. It allows up to three open positions per symbol, checks the broker order_check result, and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
 
-This is experimental DEMO execution, not a validated profitable strategy. It does not modify or close positions, and it never executes on REAL, CONTEST, or unknown account modes. Verify broker symbol specifications, contract sizing, and DEMO behaviour before arming.
+This is experimental DEMO execution, not a validated profitable strategy. Basket harvesting closes KVR-magic positions when their aggregate floating profit reaches the configured +5.00 account-currency target; the independent manager reconciles broker positions and retries unresolved closes. ATR trailing can modify KVR-owned stops only when explicitly enabled. Manual and foreign-magic positions are excluded from these management actions. REAL, CONTEST, and unknown account modes are rejected. Verify broker symbol specifications, contract sizing, close behaviour, and DEMO execution before arming.
 
 ## Causal M1 feature dataset export
 
@@ -545,7 +544,7 @@ TRAILING_ATR_MULTIPLE=1.5
 The manager only considers positions with the KVR M2 magic number. It waits for a
 favorable move of at least 1R, proposes a volatility-scaled stop, preserves the existing
 take-profit, and rejects stop changes that widen risk or violate the current broker
-quote/stops-distance checks. It never closes positions. A successful modification must
+quote/stops-distance checks. The trailing-stop routine itself never closes positions; global basket harvesting is a separate close path. A successful modification must
 still be confirmed from the broker's returned position snapshot.
 
 Keep `TRAILING_ENABLED=false` until supervised DEMO validation confirms the broker's
@@ -565,7 +564,7 @@ fresh broker position snapshot. Manual and foreign-magic positions are excluded.
 
 The Download Journal control exports the local persistent JSONL execution event journal
 as CSV. It includes control actions, submitted/blocked entries, and basket harvest
-trigger/retry/completion events. The +8.00 trigger is based on broker position profit plus
+trigger/retry/completion events. The +5.00 trigger is based on broker position profit plus
 swap; separately booked commission, fees and close slippage can change realized net P/L.
 Do not enable unattended DEMO execution until all automated checks and supervised broker
 close/reconciliation tests pass. Never arm this system on a REAL account.
