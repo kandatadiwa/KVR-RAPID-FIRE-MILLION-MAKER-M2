@@ -488,6 +488,9 @@ def download_campaign_reconciliation() -> StreamingResponse:
 @app.get("/api/journal/progress")
 def broker_journal_progress() -> dict[str, Any]:
     """Report broker-confirmed completed position count toward the 500-trade study."""
+    archive = broker_archive
+    if archive is None:
+        raise HTTPException(status_code=503, detail="Broker deal archive is not initialized.")
     positions = _archived_campaign_positions()
     completed = [
         item for item in positions
@@ -496,7 +499,7 @@ def broker_journal_progress() -> dict[str, Any]:
     return {
         "source": "DURABLE_MT5_BROKER_DEAL_ARCHIVE",
         "account_mode_required": "DEMO",
-        "archived_deal_count": broker_archive.archived_ticket_count,
+        "archived_deal_count": archive.archived_ticket_count,
         "position_count": len(positions),
         "completed_position_count": len(completed),
         "target_completed_positions": 500,
