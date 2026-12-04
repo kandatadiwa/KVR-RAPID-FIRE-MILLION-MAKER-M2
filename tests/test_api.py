@@ -628,3 +628,54 @@ def test_predictive_walk_forward_all_rejects_real_accounts_and_short_embargo(mon
             json={},
         )
         assert overlap.status_code == 422
+
+
+
+def test_reconciled_journal_endpoint_exports_kvr_positions_only(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    fake.deal_history = lambda days: [
+        {
+            "ticket": 1, "position_id": 7001, "entry_name": "IN",
+            "type_name": "BUY", "magic": 26112901, "symbol": "XAUUSD",
+            "volume": 0.1, "price": 2000.0, "time": 100, "time_msc": 100000,
+            "profit": 0.0, "commission": -0.2, "swap": 0.0, "fee": 0.0,
+        },
+        {
+            "ticket": 2, "position_id": 7001, "entry_name": "OUT",
+            "type_name": "SELL", "magic": 26112901, "symbol": "XAUUSD",
+            "volume": 0.1, "price": 2001.0, "time": 110, "time_msc": 110000,
+            "profit": 10.0, "commission": -0.2, "swap": 0.0, "fee": 0.0,
+        },
+        {
+            "ticket": 3, "position_id": 8001, "entry_name": "IN",
+            "type_name": "BUY", "magic": 999, "symbol": "XAUUSD",
+            "volume": 0.1, "price": 2000.0, "time": 100, "time_msc": 100000,
+            "profit": 0.0, "commission": 0.0, "swap": 0.0, "fee": 0.0,
+        },
+    ]
+    engine = type("FakeEngine", (), {"magic": 26112901})()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        monkeypatch.setattr(api, "execution_engine", engine)
+        api.update_state(connection="CONNECTED")
+        response = client.get("/api/journal/reconciled.csv", params={"days": 30})
+
+    assert response.status_code == 200
+    assert "position_id,symbol,direction,status" in response.text
+    assert "7001,XAUUSD,BUY,CLOSED" in response.text
+    assert "8001" not in response.text
+    assert "9.6" in response.text
+
+
+def test_reconciled_journal_endpoint_rejects_non_demo_account(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter("REAL")
+    engine = type("FakeEngine", (), {"magic": 26112901})()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        monkeypatch.setattr(api, "execution_engine", engine)
+        api.update_state(connection="CONNECTED")
+        response = client.get("/api/journal/reconciled.csv")
+
+    assert response.status_code == 403
