@@ -1,4 +1,4 @@
-﻿from functools import lru_cache
+from functools import lru_cache
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -10,8 +10,8 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
     account_mode: str = "DEMO"
-    trading_enabled: bool = False
-    execution_armed: bool = False
+    trading_enabled: bool = True
+    execution_armed: bool = True
     risk_per_trade: float = Field(default=4.0, gt=0, le=10)
     positions_per_setup: int = Field(default=2, ge=1, le=2)
     max_total_open_risk: float = Field(default=15.0, gt=0, le=20)
