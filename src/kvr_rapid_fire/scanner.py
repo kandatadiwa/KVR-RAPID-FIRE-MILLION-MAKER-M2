@@ -35,6 +35,10 @@ class MarketScanner:
         self.ema_journal = EMAInteractionJournal()
         self._context_rates_cache: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
         self.scenario_journal = ScenarioHypothesisJournal()
+        self.ema_tick_batch_size = 5000
+        self._ema_tick_cursor_msc: dict[str, int] = {}
+        self._ema_tick_seen_at_cursor: dict[str, set[tuple[int, float, float, float, float, float]]] = {}
+        self._ema_last_interactions: dict[str, list[dict[str, Any]]] = {}
 
     def _context_rates(self, symbol: str, timeframe: str) -> list[dict[str, Any]]:
         ttl = 5.0 if timeframe == "M5" else 15.0
@@ -47,6 +51,129 @@ class MarketScanner:
         self._context_rates_cache[key] = (now, bars)
         return bars
 
+
+    @staticmethod
+    def _tick_signature(tick: dict[str, Any]) -> tuple[int, float, float, float, float, float]:
+        return (
+            int(tick.get("time_msc") or 0),
+            float(tick.get("bid") or 0.0),
+            float(tick.get("ask") or 0.0),
+            float(tick.get("last") or 0.0),
+            float(tick.get("volume") or 0.0),
+            float(tick.get("volume_real") or 0.0),
+        )
+
+    def _accept_ema_tick(self, symbol: str, tick: dict[str, Any]) -> bool:
+        signature = self._tick_signature(tick)
+        time_msc = signature[0]
+        if time_msc <= 0:
+            return False
+        cursor = self._ema_tick_cursor_msc.get(symbol, 0)
+        if time_msc < cursor:
+            return False
+        if time_msc > cursor:
+            self._ema_tick_cursor_msc[symbol] = time_msc
+            self._ema_tick_seen_at_cursor[symbol] = set()
+        seen = self._ema_tick_seen_at_cursor.setdefault(symbol, set())
+        if signature in seen:
+            return False
+        seen.add(signature)
+        return True
+
+    def _observe_ema_tick_batch(
+        self, symbol: str, info: dict[str, Any], latest_tick: dict[str, Any],
+        assessment: MarketAssessment,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
+        """Process ordered MT5 tick history, with a quote fallback when unavailable."""
+        history_reader = getattr(self.adapter, "ticks_from", None)
+        cursor = self._ema_tick_cursor_msc.get(symbol)
+        received = 0
+        truncated = False
+        history_error: str | None = None
+        status = "BASELINED_LATEST_QUOTE" if cursor is None else "LATEST_QUOTE_FALLBACK"
+        observations: list[dict[str, Any]] = []
+        journal_errors: list[dict[str, Any]] = []
+        candidates: list[tuple[dict[str, Any], str]] = []
+
+        if cursor is not None and callable(history_reader):
+            try:
+                history_rows = list(
+                    history_reader(symbol, cursor, count=self.ema_tick_batch_size)
+                )
+                received = len(history_rows)
+                truncated = received >= self.ema_tick_batch_size
+                history_rows.sort(key=lambda item: int(item.get("time_msc") or 0))
+                candidates.extend((item, "MT5_TICK_HISTORY") for item in history_rows)
+                status = (
+                    "MT5_TICK_HISTORY_BATCH_LIMIT_REACHED" if truncated
+                    else "MT5_TICK_HISTORY"
+                )
+            except Exception as exc:
+                history_error = f"{type(exc).__name__}: {exc}"
+                status = "LATEST_QUOTE_FALLBACK"
+        elif cursor is not None and callable(history_reader) is False:
+            history_error = "ADAPTER_TICK_HISTORY_UNAVAILABLE"
+
+        # The current quote seeds the monitor on startup and catches any tick
+        # that arrived after the history request completed.
+        candidates.append((
+            latest_tick,
+            "MT5_LATEST_QUOTE_BASELINE" if cursor is None
+            else "MT5_LATEST_QUOTE_FALLBACK" if history_error or not callable(history_reader)
+            else "MT5_LATEST_QUOTE_CATCHUP",
+        ))
+
+        interactions = self._ema_last_interactions.get(symbol, [])
+        processed = 0
+        ema_values = {
+            "ema9": assessment.ema9,
+            "ema21": assessment.ema21,
+            "ema50": assessment.ema50,
+        }
+        for item, source in candidates:
+            if not self._accept_ema_tick(symbol, item):
+                continue
+            time_msc = int(item.get("time_msc") or 0)
+            current = self.ema_touch_monitor.update(
+                symbol, item, ema_values, assessment.atr, float(info.get("tick_size") or 0),
+            )
+            if not current:
+                continue
+            processed += 1
+            interactions = current
+            observations.append({
+                "observed_at": datetime.fromtimestamp(
+                    time_msc / 1000.0, tz=UTC,
+                ).isoformat(),
+                "tick_time_msc": time_msc,
+                "interactions": current,
+                "source": source,
+            })
+        if interactions:
+            self._ema_last_interactions[symbol] = interactions
+        if observations:
+            try:
+                self.ema_journal.append_many(
+                    symbol=symbol,
+                    atr_value=assessment.atr,
+                    observations=observations,
+                )
+            except OSError as exc:
+                journal_errors.append({
+                    "symbol": symbol,
+                    "error": f"EMA_JOURNAL_WRITE_FAILED: {exc}",
+                })
+
+        feed = {
+            "status": status,
+            "ticks_received": received,
+            "ticks_processed": processed,
+            "batch_limit_reached": truncated,
+            "last_tick_time_msc": self._ema_tick_cursor_msc.get(symbol),
+            "error": history_error,
+        }
+        return interactions, feed, journal_errors, observations
+
     def scan(self) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
@@ -56,6 +183,7 @@ class MarketScanner:
         errors: list[dict[str, str]] = []
         history_quality: dict[str, dict[str, Any]] = {}
         ema_journal_errors: list[dict[str, str]] = []
+        ema_tick_history_errors: list[dict[str, str]] = []
         context_errors: list[dict[str, str]] = []
         scenario_journal_errors: list[dict[str, str]] = []
         observed_at = datetime.now(UTC).isoformat()
@@ -72,25 +200,17 @@ class MarketScanner:
                 )
                 if (info is not None and tick is not None
                         and assessment.atr > 0 and assessment.ema9 > 0):
-                    interactions = self.ema_touch_monitor.update(
-                        symbol, tick,
-                        {"ema9": assessment.ema9, "ema21": assessment.ema21,
-                         "ema50": assessment.ema50},
-                        assessment.atr, float(info.get("tick_size") or 0),
+                    interactions, tick_feed, journal_errors, _ = self._observe_ema_tick_batch(
+                        symbol, info, tick, assessment,
                     )
-                    assessment = replace(assessment, ema_interactions=interactions)
-                    try:
-                        self.ema_journal.append(
-                            symbol=symbol,
-                            observed_at=observed_at,
-                            tick_time_msc=int(tick.get("time_msc") or 0),
-                            atr_value=assessment.atr,
-                            interactions=interactions,
-                        )
-                    except OSError as journal_exc:
-                        ema_journal_errors.append({
+                    assessment = replace(
+                        assessment, ema_interactions=interactions, ema_tick_feed=tick_feed,
+                    )
+                    ema_journal_errors.extend(journal_errors)
+                    if tick_feed.get("error"):
+                        ema_tick_history_errors.append({
                             "symbol": symbol,
-                            "error": f"EMA_JOURNAL_WRITE_FAILED: {journal_exc}",
+                            "error": str(tick_feed["error"]),
                         })
                 try:
                     m5_bars = self._context_rates(symbol, "M5")
@@ -152,6 +272,7 @@ class MarketScanner:
             "errors": errors,
             "history_quality": history_quality,
             "ema_journal_errors": ema_journal_errors,
+            "ema_tick_history_errors": ema_tick_history_errors,
             "timeframe_context_errors": context_errors,
             "scenario_journal_errors": scenario_journal_errors,
             "ranked": [item.to_dict() for item in ranked],
