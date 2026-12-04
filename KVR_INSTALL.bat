@@ -26,11 +26,19 @@ if not exist ".venv\Scripts\python.exe" (
 ) else (
   echo [1/5] Python environment already exists.
 )
+".venv\Scripts\python.exe" -c "import struct,sys; sys.exit(0 if struct.calcsize('P') == 8 else 1)"
+if errorlevel 1 (
+  echo ERROR: KVR requires 64-bit Python 3.13 for the MetaTrader 5 bridge.
+  pause
+  exit /b 1
+)
 echo [2/5] Updating pip...
 ".venv\Scripts\python.exe" -m pip install --upgrade pip
 if errorlevel 1 goto failed
 echo [3/5] Installing KVR backend, MT5 bridge and test tools...
 ".venv\Scripts\python.exe" -m pip install -e ".[dev,mt5]"
+if errorlevel 1 goto failed
+".venv\Scripts\python.exe" -c "import MetaTrader5; print('MetaTrader5 bridge:', MetaTrader5.__version__)"
 if errorlevel 1 goto failed
 if not exist ".env" (
   echo [4/5] Creating local configuration...
