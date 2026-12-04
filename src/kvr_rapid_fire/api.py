@@ -14,7 +14,7 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from kvr_rapid_fire.broker_archive import BrokerDealArchive
-from kvr_rapid_fire.broker_journal import reconcile_broker_deals
+from kvr_rapid_fire.broker_journal import (\n    attach_campaign_metadata,\n    reconcile_broker_deals,\n)
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
@@ -430,13 +430,59 @@ def download_archived_broker_journal() -> StreamingResponse:
     )
 
 
-@app.get("/api/journal/progress")
-def broker_journal_progress() -> dict[str, Any]:
-    """Report broker-confirmed completed position count toward the 500-trade study."""
+def _archived_campaign_positions() -> list[dict[str, Any]]:
     if broker_archive is None:
         raise HTTPException(status_code=503, detail="Broker deal archive is not initialized.")
     deals = broker_archive.read_deals()
     positions = reconcile_broker_deals(deals)
+    events: list[dict[str, Any]] = []
+    if execution_engine is not None and execution_engine.journal_path.exists():
+        try:
+            with execution_engine.journal_path.open("r", encoding="utf-8") as handle:
+                for line in handle:
+                    try:
+                        event = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if isinstance(event, dict):
+                        events.append(event)
+        except OSError as exc:
+            logger.warning("Could not read execution journal for campaign linking: %s", exc)
+    return attach_campaign_metadata(positions, deals, events)
+
+
+@app.get("/api/journal/campaigns.csv")
+def download_campaign_reconciliation() -> StreamingResponse:
+    """Export broker positions enriched with execution campaign context."""
+    positions = _archived_campaign_positions()
+    columns = [
+        "position_id", "symbol", "direction", "status", "campaign_id",
+        "campaign_link_status", "signal_bar_time", "campaign_order_tickets",
+        "entry_time", "close_time", "entry_volume", "closed_volume",
+        "open_volume", "average_entry_price", "average_exit_price", "deal_count",
+        "realized_profit", "commission", "swap", "fee", "realized_net_pnl",
+        "requires_review",
+    ]
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=columns)
+    writer.writeheader()
+    for position in positions:
+        row = dict(position)
+        row["campaign_order_tickets"] = json.dumps(row.get("campaign_order_tickets", []))
+        writer.writerow({key: row.get(key) for key in columns})
+    output.seek(0)
+    filename = f"KVR_RAPID_FIRE_campaign_reconciliation_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.get("/api/journal/progress")
+def broker_journal_progress() -> dict[str, Any]:
+    """Report broker-confirmed completed position count toward the 500-trade study."""
+    positions = _archived_campaign_positions()
     completed = [
         item for item in positions
         if item["status"] == "CLOSED" and not item["requires_review"]
@@ -449,6 +495,22 @@ def broker_journal_progress() -> dict[str, Any]:
         "completed_position_count": len(completed),
         "target_completed_positions": 500,
         "remaining_to_target": max(0, 500 - len(completed)),
+        "campaign_linked_position_count": sum(
+            item["campaign_link_status"] == "MATCHED" for item in positions
+        ),
+        "campaign_unmatched_position_count": sum(
+            item["campaign_link_status"] == "UNMATCHED" for item in positions
+        ),
+        "campaign_multiple_match_review_count": sum(
+            item["campaign_link_status"] == "MULTIPLE_CAMPAIGNS_REVIEW"
+            for item in positions
+        ),
+        "completed_campaign_linked_count": sum(
+            item["status"] == "CLOSED"
+            and not item["requires_review"]
+            and item["campaign_link_status"] == "MATCHED"
+            for item in positions
+        ),
         "open_position_count": sum(item["status"] == "OPEN" for item in positions),
         "partially_closed_position_count": sum(
             item["status"] == "PARTIALLY_CLOSED" for item in positions
