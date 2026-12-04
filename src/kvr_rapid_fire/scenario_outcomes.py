@@ -139,7 +139,11 @@ def evaluate_scenario_outcomes(
         # Strictly later bar-open timestamps avoid including a candle that was
         # already forming at the time the hypothesis was recorded.
         start_index = bisect_right(times, observed_time)
-        scenarios = snapshot.get("scenario_analysis", {}).get("scenarios", [])
+        analysis = snapshot.get("scenario_analysis")
+        if not isinstance(analysis, dict):
+            invalid_snapshots += 1
+            continue
+        scenarios = analysis.get("scenarios", [])
         if not isinstance(scenarios, list):
             invalid_snapshots += 1
             continue
@@ -165,11 +169,11 @@ def evaluate_scenario_outcomes(
                 minimum_low = min(float(row["low"]) for row in window)
                 gross_bps = sign * (exit_price - entry) / entry * 10000.0
                 if direction == "BULLISH":
-                    mfe_bps = (maximum_high - entry) / entry * 10000.0
-                    mae_bps = (entry - minimum_low) / entry * 10000.0
+                    mfe_bps = max(0.0, (maximum_high - entry) / entry * 10000.0)
+                    mae_bps = max(0.0, (entry - minimum_low) / entry * 10000.0)
                 else:
-                    mfe_bps = (entry - minimum_low) / entry * 10000.0
-                    mae_bps = (maximum_high - entry) / entry * 10000.0
+                    mfe_bps = max(0.0, (entry - minimum_low) / entry * 10000.0)
+                    mae_bps = max(0.0, (maximum_high - entry) / entry * 10000.0)
                 net_bps = gross_bps - cost
                 group_key = (symbol, scenario_name, scenario_status, horizon)
                 aggregate = grouped.setdefault(group_key, {
