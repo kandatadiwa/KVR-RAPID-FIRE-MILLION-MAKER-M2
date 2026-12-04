@@ -14,6 +14,7 @@ from kvr_rapid_fire.market_structure import (
 )
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import audit_ohlc_history
+from kvr_rapid_fire.scenario_engine import build_scenario_hypotheses
 
 
 class MarketScanner:
@@ -96,7 +97,14 @@ class MarketScanner:
                     mtf_context = combine_multi_timeframe_context(
                         m15_context, m5_structure, assessment.direction,
                     )
-                    assessment = replace(assessment, multi_timeframe_context=mtf_context)
+                    scenario_analysis = build_scenario_hypotheses(
+                        mtf_context, assessment.ema_interactions or [],
+                    )
+                    assessment = replace(
+                        assessment,
+                        multi_timeframe_context=mtf_context,
+                        scenario_analysis=scenario_analysis,
+                    )
                 except Exception as context_exc:
                     context_errors.append({
                         "symbol": symbol,
