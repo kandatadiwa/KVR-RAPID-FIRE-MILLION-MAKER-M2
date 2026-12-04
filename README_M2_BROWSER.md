@@ -440,3 +440,14 @@ The outcome replay processes scenario snapshots chronologically and, separately 
 The scenario outcome replay also returns the accepted observation-level rows, not only summary metrics. Each row preserves the observed-at timestamp, M1/M5/M15 source-bar timestamps, scenario name and candidate/watch class, support/opposition points, confirmation/invalidation text, quote-midpoint reference, accepted future-window start/end, exit close, gross and net directional returns, explicit round-trip cost assumption, MFE/MAE and an after-cost outcome label. The dashboard can download these rows as a CSV for chronological model research and later probability-calibration work.
 
 Rows are produced only for accepted non-overlapping windows. Bullish and bearish alternatives from one timestamp share the same future window and therefore form paired scenario comparisons; they are not independent trades. Outcome labels refer to directional follow-through from a quote midpoint, not verified MT5 position P/L or actual fills. The data remains NOT_CALIBRATED until a separate chronological train/calibration/held-out-test evaluation demonstrates calibration and out-of-sample reliability.
+
+
+### Tick-time M1 reference integrity
+
+Historical MT5 ticks are evaluated against the EMA 9/21/50 and ATR values of the latest M1 candle whose close timestamp is less than or equal to that tick's broker timestamp. Indicator contexts are precomputed from the same completed M1 history used by the scanner; the forming candle is never used. Each EMA journal row stores the matched M1 source-bar timestamp and that bar's ATR. Ticks that predate the available history, fall into an unrepresented gap, or have no valid closed-bar context are skipped and counted in `ticks_skipped_no_m1_context`; they are not silently evaluated using the latest scan-wide EMA/ATR.
+
+At an M1 boundary, a material EMA reference-level change greater than half a broker tick is labelled `EMA_LEVEL_UPDATE`. That sample resets the previous reaction episode and does not count as a price cross, touch or confirmation. Subsequent ticks are evaluated against the stable new reference. This prevents an EMA moving across an unchanged quote from being misclassified as a price crossing.
+
+Scenario snapshots are separately guarded: the broker quote timestamp must be at or after the close time of the M1, M5 and M15 candles used to construct the hypothesis. If any source candle had not yet closed at quote time, the snapshot is not journaled. This preserves point-in-time causality across the multi-timeframe evidence record.
+
+These are safeguards for research telemetry only; they do not change order-entry or risk-management rules.
