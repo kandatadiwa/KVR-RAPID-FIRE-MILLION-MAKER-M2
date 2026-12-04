@@ -679,3 +679,39 @@ def test_reconciled_journal_endpoint_rejects_non_demo_account(monkeypatch):
         response = client.get("/api/journal/reconciled.csv")
 
     assert response.status_code == 403
+
+
+def test_execution_journal_csv_exports_campaign_and_signal_fields(monkeypatch, tmp_path):
+    import json
+
+    journal = tmp_path / "execution_journal.jsonl"
+    event = {
+        "timestamp": "2026-12-04T10:00:00+00:00",
+        "event": "ORDER_SUBMITTED",
+        "symbol": "XAUUSD",
+        "direction": "BUY",
+        "volume": 0.01,
+        "ticket": 1234,
+        "campaign_id": "KVR-XAUUSD-BUY-1796378400",
+        "signal_bar_time": 1796378400,
+        "requested_volume": 0.01,
+        "signal_reference_price": 2650.0,
+        "fill_price": 2650.2,
+        "signal_stop_loss": 2648.0,
+        "signal_take_profit": 2654.2,
+    }
+    journal.write_text(json.dumps(event) + "\\n", encoding="utf-8")
+    engine = type("FakeEngine", (), {"magic": 26112901, "journal_path": journal})()
+
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "execution_engine", engine)
+        monkeypatch.setattr(api, "adapter", None)
+        response = client.get("/api/journal.csv")
+
+    assert response.status_code == 200
+    assert "campaign_id" in response.text
+    assert "signal_bar_time" in response.text
+    assert "signal_reference_price" in response.text
+    assert "KVR-XAUUSD-BUY-1796378400" in response.text
+    assert "2650.2" in response.text
+
