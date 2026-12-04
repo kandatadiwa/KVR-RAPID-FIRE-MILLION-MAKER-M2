@@ -297,6 +297,7 @@ def test_adapter_ticks_from_returns_normalized_chronological_ticks_with_utc_curs
     assert symbol == "XAUUSD"
     assert date_from.tzinfo is not None and date_from.utcoffset().total_seconds() == 0
     assert int(date_from.timestamp()) == 1_700_000_001
+    assert date_from.microsecond == 987_000
     assert count == 500
     assert flags == FakeMT5.COPY_TICKS_ALL
     assert [item["time_msc"] for item in ticks] == [
