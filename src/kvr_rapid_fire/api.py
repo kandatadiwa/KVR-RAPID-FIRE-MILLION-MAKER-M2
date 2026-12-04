@@ -43,6 +43,7 @@ from kvr_rapid_fire.research import (
 )
 from kvr_rapid_fire.safety import assert_read_only_demo
 from kvr_rapid_fire.scanner import MarketScanner
+from kvr_rapid_fire.scenario_outcomes import evaluate_scenario_outcomes
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -542,6 +543,42 @@ def download_ema_interaction_journal() -> StreamingResponse:
         media_type="text/csv",
         headers={"Content-Disposition": "attachment; filename=" + filename},
     )
+
+@app.post("/api/research/scenario-outcomes")
+def replay_scenario_outcomes(
+    round_trip_cost_bps: Annotated[dict[str, float], Body()],
+) -> dict[str, Any]:
+    """Compare journaled scenarios with future closed M1 candles on DEMO history."""
+    current_adapter = adapter
+    scanner_instance = scanner
+    if current_adapter is None or scanner_instance is None:
+        raise HTTPException(status_code=503, detail="DEMO MT5 scanner is not initialized.")
+    account = current_adapter.account_snapshot()
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="Scenario replay requires a verified DEMO account.")
+    snapshots = scanner_instance.scenario_journal.read_records()
+    if not snapshots:
+        return evaluate_scenario_outcomes([], {}, round_trip_cost_bps)
+    symbols = sorted({
+        str(item.get("symbol")) for item in snapshots if item.get("symbol")
+    })
+    market_data: dict[str, list[dict[str, Any]]] = {}
+    history_errors: list[dict[str, str]] = []
+    for symbol in symbols:
+        try:
+            market_data[symbol] = current_adapter.m1_rates(symbol, 100_000)
+        except Exception as exc:
+            history_errors.append({
+                "symbol": symbol,
+                "error": f"{type(exc).__name__}: {exc}",
+            })
+    result = evaluate_scenario_outcomes(
+        snapshots, market_data, round_trip_cost_bps, horizons=(3, 5, 10),
+    )
+    result["history_errors"] = history_errors
+    result["account_mode"] = "DEMO"
+    result["history_bars_requested_per_symbol"] = 100_000
+    return result
 
 @app.get("/api/journal/scenarios.csv")
 def download_scenario_hypothesis_journal() -> StreamingResponse:
