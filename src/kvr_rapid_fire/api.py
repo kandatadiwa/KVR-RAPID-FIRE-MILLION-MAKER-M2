@@ -13,7 +13,7 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
-from kvr_rapid_fire.broker_archive import BrokerDealArchive
+from kvr_rapid_fire.broker_archive import (\n    BrokerDealArchive,\n    account_scoped_archive_path,\n)
 from kvr_rapid_fire.broker_journal import (
     attach_campaign_metadata,
     reconcile_broker_deals,
@@ -209,7 +209,7 @@ async def lifespan(_: FastAPI):
             basket_profit_target_usd=settings.basket_profit_target_usd,
         )
         broker_archive = BrokerDealArchive(
-            execution_engine.journal_path.with_name("broker_deals.jsonl"),
+            account_scoped_archive_path(execution_engine.journal_path, account),
             magic=execution_engine.magic,
         )
         update_state(broker_archive_count=broker_archive.archived_ticket_count)
