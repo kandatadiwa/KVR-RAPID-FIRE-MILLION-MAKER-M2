@@ -61,3 +61,23 @@ def test_journal_skips_clear_idle_observations(tmp_path):
     )
     assert count == 0
     assert journal.read_records() == []
+
+
+def test_journal_keeps_final_confirmation_after_price_leaves_ema_band(tmp_path):
+    journal = EMAInteractionJournal(tmp_path / "ema.jsonl")
+    count = journal.append(
+        symbol="XAUUSD",
+        observed_at="2026-12-04T12:00:03+00:00",
+        tick_time_msc=1_700_000_003_123,
+        atr_value=1.0,
+        interactions=[{
+            "ema": "EMA9", "event": "CLEAR",
+            "reaction_state": "REJECTION_CONFIRMED", "reaction_phase": "RESOLVED",
+            "reaction_direction": "UP", "origin_side": "ABOVE",
+            "touch_count": 1, "confirmation_count": 0,
+            "price_mid": 100.2, "level": 100.0, "distance": 0.2,
+            "distance_atr": 0.2, "absorption_assessment": "UNAVAILABLE_QUOTE_ONLY",
+        }],
+    )
+    assert count == 1
+    assert journal.read_records()[0]["reaction_state"] == "REJECTION_CONFIRMED"
