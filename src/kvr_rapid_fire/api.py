@@ -477,7 +477,8 @@ def download_campaign_reconciliation() -> StreamingResponse:
         row["campaign_order_tickets"] = json.dumps(row.get("campaign_order_tickets", []))
         writer.writerow({key: row.get(key) for key in columns})
     output.seek(0)
-    filename = f"KVR_RAPID_FIRE_campaign_reconciliation_{datetime.now(UTC).strftime('%Y%m%d_%H%M%S')}.csv"
+    timestamp = datetime.now(UTC).strftime("%Y%m%d_%H%M%S")
+    filename = f"KVR_RAPID_FIRE_campaign_reconciliation_{timestamp}.csv"
     return StreamingResponse(
         iter([output.getvalue()]),
         media_type="text/csv",
