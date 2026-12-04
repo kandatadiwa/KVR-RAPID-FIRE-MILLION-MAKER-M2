@@ -715,3 +715,43 @@ def test_execution_journal_csv_exports_campaign_and_signal_fields(monkeypatch, t
     assert "KVR-XAUUSD-BUY-1796378400" in response.text
     assert "2650.2" in response.text
 
+
+
+def test_execution_journal_csv_keeps_broker_deal_columns_aligned(monkeypatch, tmp_path):
+    import csv
+    import io
+
+    class FakeDealAdapter(FakeResearchAdapter):
+        def deal_history(self, days):
+            return [{
+                "ticket": 501,
+                "position_id": 7001,
+                "time": 1796378400,
+                "magic": 26112901,
+                "symbol": "XAUUSD",
+                "volume": 0.01,
+                "type": 0,
+                "entry": 0,
+                "profit": 0.0,
+                "commission": -0.1,
+                "swap": 0.0,
+                "fee": 0.0,
+            }]
+
+    journal = tmp_path / "empty_execution_journal.jsonl"
+    engine = type("FakeEngine", (), {"magic": 26112901, "journal_path": journal})()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "execution_engine", engine)
+        monkeypatch.setattr(api, "adapter", FakeDealAdapter())
+        api.update_state(connection="CONNECTED")
+        response = client.get("/api/journal.csv")
+
+    assert response.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(response.text)))
+    assert len(rows) == 1
+    assert rows[0]["deal_type"] == "0"
+    assert rows[0]["deal_entry"] == "0"
+    assert rows[0]["profit"] == "0.0"
+    assert rows[0]["commission"] == "-0.1"
+    assert rows[0]["position_id"] == "7001"
+
