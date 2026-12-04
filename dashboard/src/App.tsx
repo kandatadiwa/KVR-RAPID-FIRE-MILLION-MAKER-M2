@@ -355,6 +355,32 @@ export default function App() {
     }
   };
 
+  const downloadReconciledJournal = async () => {
+    setControlBusy(true);
+    setControlMessage("Reconciling broker deals by position identifier…");
+    try {
+      const response = await fetch("/api/journal/reconciled.csv", { cache: "no-store" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Reconciled journal failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `KVR_RAPID_FIRE_reconciled_positions_${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setControlMessage("Reconciled broker position journal downloaded.");
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Reconciled journal download failed");
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
   const runBacktest = async () => {
     const symbol = researchSymbol || data.ranked[0]?.symbol;
     if (!symbol) return;
@@ -747,6 +773,7 @@ export default function App() {
         <button className="secondary" onClick={() => void runControl("stop")} disabled={controlBusy || !Boolean(data.execution_active)}>STOP</button>
         <button className="danger" onClick={() => void runControl("close")} disabled={controlBusy || !connected}>CLOSE KVR POSITIONS</button>
         <button className="secondary" onClick={() => void downloadJournal()} disabled={controlBusy}>DOWNLOAD JOURNAL</button>
+        <button className="secondary" onClick={() => void downloadReconciledJournal()} disabled={controlBusy || !connected}>DOWNLOAD RECONCILED TRADES</button>
       </div>
     </section>
 
