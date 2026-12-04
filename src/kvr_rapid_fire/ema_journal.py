@@ -78,7 +78,7 @@ class EMAInteractionJournal:
         with self._lock, self.path.open("a", encoding="utf-8") as handle:
             for record in records:
                 handle.write(
-                    json.dumps(record, ensure_ascii=True, allow_nan=False) + "\\n"
+                    json.dumps(record, ensure_ascii=True, allow_nan=False) + "\n"
                 )
         return len(records)
 
