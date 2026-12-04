@@ -28,6 +28,7 @@ class MT5Adapter:
         self.terminal_path = terminal_path
         self._mt5: Any = None
         self._connected = False
+        self._account_identity: tuple[int, str] | None = None
 
     def connect(self) -> None:
         try:
@@ -38,6 +39,7 @@ class MT5Adapter:
             ) from exc
 
         self._mt5 = mt5
+        self._account_identity = None
         kwargs = {"path": self.terminal_path} if self.terminal_path else {}
         if not mt5.initialize(**kwargs):
             raise RuntimeError(f"MT5 initialize failed: {mt5.last_error()}")
@@ -57,14 +59,26 @@ class MT5Adapter:
             getattr(self._mt5, "ACCOUNT_TRADE_MODE_REAL", object()): "REAL",
             getattr(self._mt5, "ACCOUNT_TRADE_MODE_CONTEST", object()): "CONTEST",
         }
+        login = int(account.login)
+        server = str(account.server)
+        trade_mode = mode_map.get(account.trade_mode, "UNKNOWN")
+        if trade_mode == "DEMO":
+            identity = (login, server)
+            if self._account_identity is None:
+                self._account_identity = identity
+            elif identity != self._account_identity:
+                raise RuntimeError(
+                    "MT5 DEMO account identity changed after startup; restart KVR "
+                    "to establish a new account-scoped session."
+                )
         return {
-            "login": int(account.login),
-            "server": str(account.server),
+            "login": login,
+            "server": server,
             "company": str(account.company),
             "currency": str(account.currency),
             "balance": float(account.balance),
             "equity": float(account.equity),
-            "trade_mode": mode_map.get(account.trade_mode, "UNKNOWN"),
+            "trade_mode": trade_mode,
         }
 
     def market_watch_symbols(self) -> list[str]:
