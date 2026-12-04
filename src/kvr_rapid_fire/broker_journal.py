@@ -130,7 +130,11 @@ def attach_campaign_metadata(
     for position in positions:
         item = dict(position)
         order_tickets = sorted(orders_by_position.get(int(item["position_id"]), set()))
-        events = [orders_by_ticket[ticket] for ticket in order_tickets if ticket in orders_by_ticket]
+        events = [
+            orders_by_ticket[ticket]
+            for ticket in order_tickets
+            if ticket in orders_by_ticket
+        ]
         campaigns = {str(event["campaign_id"]) for event in events}
         item["campaign_order_tickets"] = order_tickets
         fully_resolved = bool(order_tickets) and len(events) == len(order_tickets)
