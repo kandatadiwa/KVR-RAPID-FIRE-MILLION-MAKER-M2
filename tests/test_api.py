@@ -882,3 +882,118 @@ def test_unrelated_errors_do_not_latch_account_identity_state(monkeypatch):
     api._latch_account_identity_mismatch(RuntimeError("temporary tick timeout"))
 
     assert updates == {}
+
+
+def _scenario_test_journal(tmp_path):
+    from kvr_rapid_fire.scenario_journal import ScenarioHypothesisJournal
+
+    journal = ScenarioHypothesisJournal(tmp_path / "scenario_hypotheses.jsonl")
+    journal.append_snapshot(
+        symbol="XAUUSD",
+        observed_at="2026-12-04T12:00:30+00:00",
+        m1_bar_time=1_796_400_000,
+        m5_bar_time=1_796_399_700,
+        m15_bar_time=1_796_399_100,
+        m1_close=100.0,
+        quote_mid=100.0,
+        multi_timeframe_context={
+            "status": "READY", "alignment": "FULLY_ALIGNED",
+            "directional_bias": "BULLISH", "m15_ema_bias": "BULLISH",
+            "m5_structure_bias": "BULLISH", "m1_ema_bias": "BULLISH",
+            "m5_structure_event": "BOS_BULLISH", "m5_liquidity_sweep": "NONE",
+        },
+        scenario_analysis={
+            "status": "OBSERVATION_ONLY",
+            "favored_scenario": "BULLISH_CONTINUATION",
+            "scenarios": [{
+                "scenario": "BULLISH_CONTINUATION",
+                "direction": "BULLISH", "status": "CANDIDATE",
+                "support_points": 8, "opposition_points": 1,
+                "net_evidence_points": 7,
+            }],
+        },
+    )
+    return journal
+
+
+def _scenario_test_bars():
+    from datetime import UTC, datetime
+
+    start = int(datetime.fromisoformat(
+        "2026-12-04T12:00:00+00:00"
+    ).astimezone(UTC).timestamp())
+    closes = [100.0, 100.0, 101.0, 102.0, 103.0]
+    rows = []
+    for index, close in enumerate(closes):
+        previous = closes[index - 1] if index else close
+        rows.append({
+            "time": start + index * 60,
+            "open": previous,
+            "high": max(previous, close) + 0.1,
+            "low": min(previous, close) - 0.1,
+            "close": close,
+        })
+    return rows
+
+
+def test_scenario_outcome_replay_endpoint_is_demo_only_and_uses_future_closed_bars(
+    monkeypatch, tmp_path
+):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    fake.m1_rates = lambda symbol, count=300: _scenario_test_bars()[-count:]
+    journal = _scenario_test_journal(tmp_path)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        monkeypatch.setattr(api, "scanner", SimpleNamespace(scenario_journal=journal))
+        response = client.post(
+            "/api/research/scenario-outcomes",
+            json={"XAUUSD": 10.0},
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["account_mode"] == "DEMO"
+    assert body["horizons_m1_bars"] == [3, 5, 10]
+    assert body["snapshot_selection"] == (
+        "LATEST_OBSERVATION_PER_SYMBOL_AND_M1_SOURCE_BAR"
+    )
+    assert body["diagnostics"]["evaluated_hypothesis_count"] >= 1
+
+
+def test_scenario_outcome_replay_rejects_real_account(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter("REAL")
+    journal = _scenario_test_journal(tmp_path)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        monkeypatch.setattr(api, "scanner", SimpleNamespace(scenario_journal=journal))
+        response = client.post(
+            "/api/research/scenario-outcomes",
+            json={"XAUUSD": 10.0},
+        )
+    assert response.status_code == 403
+
+
+def test_scenario_outcome_replay_requires_explicit_costs(monkeypatch, tmp_path):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    fake.m1_rates = lambda symbol, count=300: _scenario_test_bars()[-count:]
+    journal = _scenario_test_journal(tmp_path)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        monkeypatch.setattr(api, "scanner", SimpleNamespace(scenario_journal=journal))
+        response = client.post(
+            "/api/research/scenario-outcomes",
+            json={},
+        )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["diagnostics"]["missing_cost_count"] == 1
+    assert body["metrics"] == []
