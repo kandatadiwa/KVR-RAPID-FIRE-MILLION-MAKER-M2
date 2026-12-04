@@ -846,6 +846,8 @@ def test_account_identity_mismatch_latches_execution_and_management_off(monkeypa
 
     assert updates["connection"] == "ERROR"
     assert updates["execution_active"] is False
+    assert updates["execution_mode"] == "READ_ONLY"
+    assert updates["basket_management"] is None
     assert "account identity changed" in updates["last_error"]
     assert "account identity changed" in updates["basket_monitor_error"]
     assert "account identity changed" in updates["broker_archive_last_error"]
