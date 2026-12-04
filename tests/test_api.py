@@ -844,7 +844,10 @@ def test_broker_journal_progress_counts_only_broker_confirmed_closed_positions(
     campaign_csv = asyncio.run(collect(api.download_campaign_reconciliation()))
     assert "position_id" in raw_csv
     assert "campaign_link_status" in campaign_csv
+    assert "signal_context_status" in campaign_csv
+    assert "signal_reference_price" in campaign_csv
     assert "KVR-XAUUSD-BUY-100" in campaign_csv
+    assert "2000.0" in campaign_csv
 
 
 def test_account_identity_mismatch_latches_execution_and_management_off(monkeypatch):
