@@ -120,3 +120,15 @@ def test_scanner_caches_context_timeframes_but_refreshes_m1_scan():
     first_context_requests = list(adapter.rate_requests)
     scanner.scan()
     assert adapter.rate_requests == first_context_requests
+
+
+def test_scanner_attaches_observation_only_scenario_analysis_without_changing_setup():
+    report = MarketScanner(FakeAdapter()).scan()
+    row = report["ranked"][0]
+    scenario = row["scenario_analysis"]
+
+    assert scenario["status"] == "OBSERVATION_ONLY"
+    assert scenario["calibration_status"] == "NOT_CALIBRATED"
+    assert scenario["ranking_method"] == "UNWEIGHTED_EVIDENCE_POINTS_NOT_PROBABILITY"
+    assert len(scenario["scenarios"]) == 5
+    assert row["setup"] is False
