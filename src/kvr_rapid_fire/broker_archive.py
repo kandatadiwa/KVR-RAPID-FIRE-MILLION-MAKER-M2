@@ -54,7 +54,7 @@ class BrokerDealArchive:
                         "event": "BROKER_DEAL_CAPTURED",
                         "deal": deal,
                     }
-                    handle.write(json.dumps(record, default=str) + "\\n")
+                    handle.write(json.dumps(record, default=str) + "\n")
                     self._tickets.add(ticket)
                     appended += 1
                 if appended:
