@@ -72,6 +72,7 @@ class BrokerDealArchive:
         if not self.path.exists():
             return []
         deals: list[dict[str, Any]] = []
+        seen_tickets: set[int] = set()
         with self._lock:
             try:
                 with self.path.open("r", encoding="utf-8") as handle:
@@ -83,12 +84,16 @@ class BrokerDealArchive:
                         if not isinstance(record, dict):
                             continue
                         deal = record.get("deal")
+                        if not isinstance(deal, dict):
+                            continue
+                        ticket = int(deal.get("ticket") or 0)
                         if (
-                            isinstance(deal, dict)
+                            ticket > 0
+                            and ticket not in seen_tickets
                             and int(deal.get("magic") or 0) == self.magic
-                            and int(deal.get("ticket") or 0) > 0
                         ):
                             deals.append(deal)
+                            seen_tickets.add(ticket)
             except OSError:
                 return []
         return deals
