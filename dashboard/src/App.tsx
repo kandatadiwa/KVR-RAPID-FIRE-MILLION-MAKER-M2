@@ -1269,7 +1269,7 @@ export default function App() {
         <div><h2>Historical M1 Research Backtest</h2><p className="muted">DEMO MT5 history · next-bar-open entries · fixed holding horizon · no execution</p></div>
         <span className="research-tag">READ ONLY</span>
       </div>
-      <div className="research-controls">
+      <nav className="research-subnav" aria-label="Research workspaces">\n        <a href="#research-backtest">Single-symbol backtest</a>\n        <a href="#research-market">Market Watch validation</a>\n        <a href="#research-ema">EMA reaction audit</a>\n        <a href="#research-walkforward">Walk-forward</a>\n        <a href="#research-modelbatch">Predictive portfolio</a>\n        <a href="#research-journal">Trade journal</a>\n      </nav>\n      <div id="research-backtest" className="research-controls">
         <label>Market Watch symbol
           <select value={researchSymbol || data.ranked[0]?.symbol || ""} onChange={e => setResearchSymbol(e.target.value)} disabled={!data.ranked.length}>
             {data.ranked.map(row => <option key={row.symbol} value={row.symbol}>{row.symbol}</option>)}
@@ -1320,7 +1320,7 @@ export default function App() {
         <p className="research-disclaimer">{modelReport.report.interpretation}</p>
       </div>}
       <p className="muted">Feature export creates time-aligned predictors from current and earlier completed candles, plus a future close-to-close target. Target columns are labels only, never live inputs.</p>
-      <div className="multi-research">
+      <div id="research-market" className="multi-research">
         <h3>Full Market Watch empirical validation</h3>
         <p className="muted">Set costs independently for each instrument. Instruments without all three assumptions are skipped; no Gold assumptions are copied to other markets. Scenario replay uses spread RT + commission RT + 2 × slippage per side as its round-trip cost assumption.</p>
         <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Spread RT (bps)</th><th>Commission RT (bps)</th><th>Slippage / side (bps)</th></tr></thead>
@@ -1381,7 +1381,7 @@ export default function App() {
           </div> : null}
         </>}
 
-        <div className="panel research-panel">
+        <div id="research-ema" className="panel research-panel">
           <div><h3>EMA Touch / Reaction Outcome Audit</h3>
             <p className="muted">Confirmed EMA rejection, penetration and reclaim episodes · future closed M1 candles · explicit costs</p>
           </div>
@@ -1430,7 +1430,7 @@ export default function App() {
           </>}
         </div>
 
-        {walkForwardMessage && <div className="notice">{walkForwardMessage}</div>}
+        <div id="research-walkforward" className="research-anchor" />\n        {walkForwardMessage && <div className="notice">{walkForwardMessage}</div>}
         {walkForwardReport && <>
           <div className="research-metrics">
             <Metric label="Universe" value={String(walkForwardReport.universe_count)} sub="Visible Market Watch instruments" />
@@ -1532,7 +1532,7 @@ export default function App() {
             </table></div>
           </div>)}
         </>}
-        {modelBatchMessage && <div className="notice">{modelBatchMessage}</div>}
+        <div id="research-modelbatch" className="research-anchor" />\n        {modelBatchMessage && <div className="notice">{modelBatchMessage}</div>}
         {modelBatchReport && <>
           <div className="research-metrics">
             <Metric label="Universe" value={String(modelBatchReport.universe_count)} sub="Visible Market Watch instruments" />
@@ -1599,7 +1599,7 @@ export default function App() {
         <p className="research-disclaimer">{multiReport.interpretation}</p></>}
       </div>
 
-      {backtestMessage && <div className="notice">{backtestMessage}</div>}
+      <div id="research-journal" className="research-anchor" />\n      {backtestMessage && <div className="notice">{backtestMessage}</div>}
       {backtest && <div className="research-results">
         <div className="research-metrics">
           <Metric label="Symbol" value={backtest.symbol} sub={`${backtest.trade_count} non-overlapping trades`} />
