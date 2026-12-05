@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import threading
+from pathlib import Path
 from contextlib import asynccontextmanager, suppress
 from datetime import UTC, datetime
 from typing import Annotated, Any
@@ -52,6 +53,9 @@ logger = logging.getLogger("kvr.api")
 
 state: dict[str, Any] = {
     "service": "KVR RAPID FIRE M2",
+    "bot_version_id": settings.bot_version_id,
+    "magic_number": settings.magic_number,
+    "version_trade_history_count": 0,
     "connection": "STARTING",
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
@@ -223,11 +227,14 @@ async def lifespan(_: FastAPI):
         account = await asyncio.to_thread(adapter.account_snapshot)
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Connected account is not DEMO. M2 refuses to scan this account.")
+        version_data_dir = Path("data") / settings.bot_version_id
         scanner = MarketScanner(
             adapter,
             bars=settings.m1_bars,
             max_spread_atr_fraction=settings.max_spread_atr_fraction,
             min_tick_age_seconds=settings.min_tick_age_seconds,
+            ema_journal_path=str(version_data_dir / "ema_interactions.jsonl"),
+            scenario_journal_path=str(version_data_dir / "scenario_hypotheses.jsonl"),
         )
         execution_engine = DemoExecutionEngine(
             adapter,
@@ -240,12 +247,19 @@ async def lifespan(_: FastAPI):
             trailing_activation_r=settings.trailing_activation_r,
             trailing_atr_multiple=settings.trailing_atr_multiple,
             basket_profit_target_usd=settings.basket_profit_target_usd,
+            magic=settings.magic_number,
+            journal_path=str(version_data_dir / "execution_journal.jsonl"),
         )
         broker_archive = BrokerDealArchive(
             account_scoped_archive_path(execution_engine.journal_path, account),
             magic=execution_engine.magic,
         )
-        update_state(broker_archive_count=broker_archive.archived_ticket_count)
+        update_state(
+            bot_version_id=settings.bot_version_id,
+            magic_number=execution_engine.magic,
+            version_trade_history_count=0,
+            broker_archive_count=broker_archive.archived_ticket_count,
+        )
         # Auto-arm only after the broker connection is positively identified as DEMO.
         auto_armed = settings.trading_enabled and settings.execution_armed
         update_state(execution_active=auto_armed)
@@ -712,8 +726,11 @@ def broker_journal_progress() -> dict[str, Any]:
     ]
     return {
         "source": "DURABLE_MT5_BROKER_DEAL_ARCHIVE",
+        "bot_version_id": settings.bot_version_id,
+        "magic_number": execution_engine.magic if execution_engine else settings.magic_number,
         "account_mode_required": "DEMO",
         "archived_deal_count": archive.archived_ticket_count,
+        "version_trade_history_count": len(positions),
         "position_count": len(positions),
         "completed_position_count": len(completed),
         "target_completed_positions": 500,
