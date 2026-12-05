@@ -50,17 +50,17 @@ def test_rejects_unapproved_symbols(symbol):
     ("Exponential Growth Index 1", "Exponential Growth Indices", "Moves by spot percentage"),
 ])
 def test_accepts_broker_catalogue_deriv_synthetic_families(symbol, path, description):
-    info = {"name": symbol, "path": f"{path}\\\\{symbol}", "description": description}
+    info = {"name": symbol, "path": f"{path}{chr(92)}{symbol}", "description": description}
     assert classify_tradable_symbol(symbol, info) == "DERIV_SYNTHETIC"
 
 
 def test_rejects_synthetic_looking_name_outside_approved_deriv_path():
-    info = {"name": "Volatility 75 Index", "path": "CFD\\\\Indices"}
+    info = {"name": "Volatility 75 Index", "path": f"CFD{chr(92)}Indices"}
     assert classify_tradable_symbol("Volatility 75 Index", info) is None
 
 
 def test_rejects_non_synthetic_instrument_inside_other_deriv_category():
-    info = {"name": "US 500", "path": "Stock Indices\\\\US 500"}
+    info = {"name": "US 500", "path": f"Stock Indices{chr(92)}US 500"}
     assert classify_tradable_symbol("US 500", info) is None
 
 
@@ -70,7 +70,7 @@ def test_filter_returns_allowed_classes_and_rejected_symbols():
         "XAUUSD": {"name": "XAUUSD"},
         "Volatility 75 Index": {
             "name": "Volatility 75 Index",
-            "path": "Volatility Indices\\\\Volatility 75 Index",
+            "path": f"Volatility Indices{chr(92)}Volatility 75 Index",
         },
         "XTZUSD": {"name": "XTZUSD"},
     }
