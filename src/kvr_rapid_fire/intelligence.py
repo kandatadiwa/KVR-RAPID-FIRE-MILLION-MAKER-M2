@@ -93,6 +93,7 @@ def assess_symbol(
     tick: dict[str, Any] | None,
     bars: list[dict[str, Any]],
     *,
+    higher_timeframe_bars: list[dict[str, Any]] | None = None,
     max_spread_atr_fraction: float = 0.15,
     min_tick_age_seconds: int = 120,
 ) -> MarketAssessment:
@@ -121,11 +122,17 @@ def assess_symbol(
     if bid <= 0 or ask <= bid:
         return rejected("INVALID_BID_ASK")
     if len(bars) < 60:
-        return rejected("INSUFFICIENT_M1_HISTORY", ask - bid)
+        return rejected("INSUFFICIENT_M5_HISTORY", ask - bid)
     history_error = validate_ohlc_history(bars)
     if history_error:
         return rejected(history_error, ask - bid)
+    if higher_timeframe_bars is None or len(higher_timeframe_bars) < 60:
+        return rejected("INSUFFICIENT_M15_HISTORY", ask - bid)
+    higher_history_error = validate_ohlc_history(higher_timeframe_bars)
+    if higher_history_error:
+        return rejected(f"M15_{higher_history_error}", ask - bid)
     closes = [float(row["close"]) for row in bars]
+    higher_closes = [float(row["close"]) for row in higher_timeframe_bars]
     atr_value = atr(bars, 14)
     spread = ask - bid
     spread_fraction = spread / atr_value if atr_value > 0 else float("inf")
@@ -133,22 +140,29 @@ def assess_symbol(
         return rejected("INVALID_ATR", spread, atr_value)
 
     e9, e21, e50 = ema(closes, 9), ema(closes, 21), ema(closes, 50)
+    m15_ema9, m15_ema21 = ema(higher_closes, 9), ema(higher_closes, 21)
     close = closes[-1]
-    # Simple M1 EMA-touch continuation: EMA9/EMA21 define direction; EMA50
-    # alignment, trend-regime classification and prior-candle breakout are not gates.
+    # M15 establishes directional permission; completed M5 EMA9/EMA21 sets entry direction.
     if e9 > e21:
         direction = "BUY"
     elif e9 < e21:
         direction = "SELL"
     else:
         direction = "NEUTRAL"
+    if m15_ema9 > m15_ema21:
+        higher_bias = "BUY"
+    elif m15_ema9 < m15_ema21:
+        higher_bias = "SELL"
+    else:
+        higher_bias = "NEUTRAL"
 
-    regime = "EMA_DIRECTION_ONLY"
+    regime = "M15_BIAS_M5_EMA_DIRECTION"
     direction_allowed = not (
         (info.get("trade_mode") == "LONG_ONLY" and direction == "SELL")
         or (info.get("trade_mode") == "SHORT_ONLY" and direction == "BUY")
     )
-    eligible = direction != "NEUTRAL" and direction_allowed
+    timeframe_aligned = direction != "NEUTRAL" and direction == higher_bias
+    eligible = timeframe_aligned and direction_allowed
     score = 100.0 if eligible else 0.0
     setup = eligible and int(bars[-1].get("time", 0)) > 0
     signal_time = int(bars[-1].get("time", 0))
@@ -162,11 +176,13 @@ def assess_symbol(
     )
     trigger_price = 0.0
     if setup:
-        reason = "M1_EMA_DIRECTION_ENTRY"
+        reason = "M5_EMA_ENTRY_M15_BIAS_ALIGNED"
     elif not direction_allowed:
         reason = "DIRECTION_NOT_PERMITTED_BY_BROKER"
+    elif direction == "NEUTRAL" or higher_bias == "NEUTRAL":
+        reason = "M5_OR_M15_EMA_NEUTRAL"
     else:
-        reason = "EMA9_EMA21_NEUTRAL"
+        reason = "M5_M15_BIAS_CONFLICT"
 
     return MarketAssessment(
         symbol=symbol, eligible=eligible, reason=reason, direction=direction,
