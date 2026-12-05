@@ -288,6 +288,8 @@ class MT5Adapter:
         tick = self._mt5.symbol_info_tick(symbol)
         if info is None or tick is None or not info.visible:
             return {"success": False, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
+        if direction not in {"BUY", "SELL"}:
+            return {"success": False, "error": "INVALID_POSITION_DIRECTION"}
         order_type = self._mt5.ORDER_TYPE_BUY if direction == "BUY" else self._mt5.ORDER_TYPE_SELL
         tick_size = float(info.trade_tick_size or info.point)
         digits = int(info.digits)
@@ -302,15 +304,13 @@ class MT5Adapter:
             filling = self._mt5.ORDER_FILLING_FOK
         else:
             filling = self._mt5.ORDER_FILLING_RETURN
-        # KVR stop-loss and dollar-risk enforcement intentionally disabled.
-        stop_loss = 0.0
         request = {
             "action": self._mt5.TRADE_ACTION_DEAL,
             "symbol": symbol,
             "volume": volume,
             "type": order_type,
             "price": price,
-            "sl": 0.0,
+            "sl": stop_loss,
             "tp": take_profit,
             "deviation": 20,
             "magic": magic,
