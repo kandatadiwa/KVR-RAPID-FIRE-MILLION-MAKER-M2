@@ -94,7 +94,7 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert all(event["signal_bar_time"] == 100 for event in submitted)
     assert all(event["requested_volume"] == event["volume"] for event in submitted)
     assert all(event["signal_reference_price"] > 0 for event in submitted)
-    assert all(event["signal_stop_loss"] > 0 for event in submitted)
+    assert all(event["signal_stop_loss"] == 0 for event in submitted)
 
 
 def test_stale_live_tick_block_includes_quote_age_and_timestamp_diagnostics():
@@ -141,21 +141,20 @@ def test_engine_blocks_real_account():
         engine.process([candidate("EURUSD")])
 
 
-def test_engine_rejects_minimum_volume_when_fixed_dollar_risk_is_exceeded():
+def test_engine_ignores_removed_fixed_dollar_risk_caps():
     adapter = FakeExecutionAdapter()
     engine = build_engine(adapter, risk_per_trade=0.01, max_total_open_risk=1.0)
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 0
-    assert report["blocked"][0]["reason"] == "BROKER_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK"
-    assert adapter.sent == []
+    assert report["submitted"] == 3
+    assert len(adapter.sent) == 3
 
 
 def test_same_direction_pyramid_adds_exactly_one_position():
     existing = [{
         "ticket": 700, "magic": 26112901,
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
-        "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+        "price_open": 100.0, "sl": 0.0, "tp": 0.0,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
     engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
@@ -165,16 +164,16 @@ def test_same_direction_pyramid_adds_exactly_one_position():
     assert all(order["symbol"] == "EURUSD" for order in report["orders"])
 
 
-def test_engine_blocks_account_with_unprotected_open_position():
+def test_engine_allows_open_positions_without_stop_loss():
     existing = [{
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
-        "price_open": 100.0, "sl": 0.0, "tp": 101.0,
+        "price_open": 100.0, "sl": 0.0, "tp": 0.0,
     }]
-    engine = build_engine(FakeExecutionAdapter(positions=existing))
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = build_engine(adapter)
     report = engine.process([candidate("XAUUSD")])
 
-    assert report["submitted"] == 0
-    assert report["blocked"][0]["reason"] == "OPEN_POSITION_HAS_NO_VERIFIABLE_STOP"
+    assert report["submitted"] == 3
 
 
 
@@ -200,7 +199,7 @@ def test_pending_orders_block_new_automated_entries():
     assert report["blocked"][0]["reason"] == "PENDING_ORDERS_PRESENT_UNASSESSED"
 
 
-def test_engine_rechecks_live_spread_before_order_submission():
+def test_engine_does_not_apply_removed_spread_threshold_before_order_submission():
     adapter = FakeExecutionAdapter()
     adapter.tick = lambda symbol: {
         "ask": 101.0, "bid": 100.0, "time_msc": int(time.time() * 1000)
@@ -208,12 +207,11 @@ def test_engine_rechecks_live_spread_before_order_submission():
     engine = build_engine(adapter, max_spread_atr_fraction=0.15)
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 0
-    assert report["blocked"][0]["reason"] == "LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR"
-    assert adapter.sent == []
+    assert report["submitted"] == 3
+    assert len(adapter.sent) == 3
 
 
-def test_optional_per_asset_cap_is_enforced_when_configured():
+def test_removed_per_asset_position_ceiling_does_not_block_entries():
     existing = [
         {
             "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
@@ -225,13 +223,9 @@ def test_optional_per_asset_cap_is_enforced_when_configured():
     engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
-    assert report["submitted"] == 2
-    assert all(order["symbol"] == "XAUUSD" for order in report["orders"])
-    assert any(
-        item["symbol"] == "EURUSD"
-        and item["reason"] == "INSUFFICIENT_ASSET_SLOTS_FOR_SETUP_BATCH"
-        for item in report["blocked"]
-    )
+    assert report["submitted"] == 5
+    assert sum(order["symbol"] == "EURUSD" for order in report["orders"]) == 3
+    assert sum(order["symbol"] == "XAUUSD" for order in report["orders"]) == 2
 
 
 def test_trailing_stop_activates_after_one_r_and_only_tightens_buy_stop():
@@ -292,7 +286,7 @@ def test_trailing_stop_activates_after_one_r_and_only_tightens_sell_stop():
     assert report["trailing_changes"][0]["success"] is True
 
 
-def test_engine_blocks_opposite_direction_kvr_position_on_same_symbol():
+def test_engine_allows_opposite_direction_kvr_position_on_same_symbol():
     existing = [{
         "ticket": 501, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 99.5, "tp": 101.0, "magic": 26112901,
@@ -302,11 +296,8 @@ def test_engine_blocks_opposite_direction_kvr_position_on_same_symbol():
 
     report = engine.process([candidate("EURUSD", "SELL")])
 
-    assert report["submitted"] == 0
-    assert adapter.sent == []
-    assert report["blocked"][0]["reason"] == (
-        "OPPOSITE_KVR_POSITION_ALREADY_OPEN_FOR_SYMBOL"
-    )
+    assert report["submitted"] == 1
+    assert len(adapter.sent) == 1
 
 
 def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
