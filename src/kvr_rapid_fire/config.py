@@ -1,4 +1,5 @@
 from functools import lru_cache
+import re
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,6 +13,8 @@ class Settings(BaseSettings):
     account_mode: str = "DEMO"
     trading_enabled: bool = True
     execution_armed: bool = True
+    bot_version_id: str = "M5M15_V1"
+    magic_number: int = Field(default=26120505, ge=1, le=2_147_483_647)
     risk_per_trade: float = Field(default=4.0, gt=0, le=10)
     positions_per_setup: int = Field(default=3, ge=1, le=3)
     max_total_open_risk: float = Field(default=15.0, gt=0, le=20)
@@ -28,6 +31,14 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8765, ge=1024, le=65535)
     scan_interval_seconds: int = Field(default=1, ge=1, le=300)
+
+    @field_validator("bot_version_id")
+    @classmethod
+    def normalize_bot_version_id(cls, value: str) -> str:
+        normalized = value.strip().upper()
+        if not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,31}", normalized):
+            raise ValueError("BOT_VERSION_ID must be 1-32 letters, digits, underscores or hyphens")
+        return normalized
 
     @field_validator("account_mode")
     @classmethod
