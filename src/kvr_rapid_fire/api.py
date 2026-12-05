@@ -57,7 +57,7 @@ state: dict[str, Any] = {
     "execution_mode": "READ_ONLY",
     "execution_report": None,
     "execution_active": False,
-    "entry_timeframe": "M1",
+    "entry_timeframe": "M5",
     "virtual_capital_usd": settings.virtual_capital_usd,
     "broker_balance": None,
     "server": None,
@@ -280,7 +280,7 @@ app = FastAPI(
     title="KVR RAPID FIRE M2 API",
     version="0.2.0",
     description=(
-        "DEMO-only full Market Watch M1 scanner with optional "
+        "DEMO-only full Market Watch M5 entry scanner with M15 bias with optional "
         "risk-capped automatic execution."
     ),
     lifespan=lifespan,
@@ -878,7 +878,7 @@ def safety() -> dict[str, Any]:
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
         "max_positions_per_asset": settings.max_positions_per_asset,
-        "entry_timeframe": "M1",
+        "entry_timeframe": "M5",
         "virtual_capital_usd": settings.virtual_capital_usd,
     }
 
