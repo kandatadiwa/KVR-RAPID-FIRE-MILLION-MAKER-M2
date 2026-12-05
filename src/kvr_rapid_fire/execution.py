@@ -19,7 +19,7 @@ class DemoExecutionEngine:
         max_spread_atr_fraction: float = 0.15, magic: int = 26112901,
         trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
         trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
-        basket_profit_target_usd: float = 30.0, journal_path: str = "data/execution_journal.jsonl",
+        basket_profit_target_usd: float = 10.0, journal_path: str = "data/execution_journal.jsonl",
     ) -> None:
         if (
             risk_per_trade <= 0
