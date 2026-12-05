@@ -3,6 +3,7 @@ import math
 from kvr_rapid_fire.market_structure import (
     analyze_market_structure,
     combine_multi_timeframe_context,
+    market_structure_sl_tp,
 )
 
 
@@ -101,3 +102,35 @@ def test_multi_timeframe_context_fails_closed_on_missing_timeframe_history():
     )
     assert result["alignment"] == "INSUFFICIENT_DATA"
     assert result["directional_bias"] == "NEUTRAL"
+
+
+
+def test_market_structure_sl_tp_uses_confirmed_swings_and_atr_buffer():
+    levels = {
+        "status": "READY", "atr": 1.0,
+        "last_swing_low": {"price": 99.0},
+        "last_swing_high": {"price": 103.0},
+    }
+    buy = market_structure_sl_tp(levels, direction="BUY", entry_price=101.0)
+    sell = market_structure_sl_tp(levels, direction="SELL", entry_price=101.0)
+    assert buy["stop_loss"] == 98.9
+    assert buy["take_profit"] == 103.0
+    assert sell["stop_loss"] == 103.1
+    assert sell["take_profit"] == 99.0
+
+
+def test_market_structure_sl_tp_uses_two_r_fallback_when_opposing_swing_is_not_ahead():
+    levels = {
+        "status": "READY", "atr": 1.0,
+        "last_swing_low": {"price": 99.0},
+        "last_swing_high": {"price": 100.5},
+    }
+    result = market_structure_sl_tp(levels, direction="BUY", entry_price=101.0)
+    assert result["take_profit"] == 105.2
+    assert result["reward_r"] == 2.0
+
+
+def test_market_structure_sl_tp_fails_closed_without_confirmed_structure():
+    import pytest
+    with pytest.raises(ValueError, match="MARKET_STRUCTURE_UNAVAILABLE"):
+        market_structure_sl_tp({"status": "INSUFFICIENT_HISTORY"}, direction="BUY", entry_price=100.0)
