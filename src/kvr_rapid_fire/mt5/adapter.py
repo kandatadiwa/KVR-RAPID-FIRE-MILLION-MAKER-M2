@@ -96,6 +96,8 @@ class MT5Adapter:
         trade_mode_disabled = getattr(self._mt5, "SYMBOL_TRADE_MODE_DISABLED", -999)
         return {
             "name": str(info.name),
+            "path": str(getattr(info, "path", "")),
+            "description": str(getattr(info, "description", "")),
             "visible": bool(info.visible),
             "trade_mode": self._trade_mode_name(info.trade_mode),
             "trade_mode_raw": int(info.trade_mode),
