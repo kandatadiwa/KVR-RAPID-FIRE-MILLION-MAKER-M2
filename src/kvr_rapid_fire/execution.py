@@ -466,7 +466,9 @@ class DemoExecutionEngine:
                     raise ValueError("OPPOSITE_KVR_POSITION_ALREADY_OPEN_FOR_SYMBOL")
                 # A fresh symbol setup opens the approved three-position batch.
                 # Each same-direction pyramid continuation adds exactly one.
-                batch_size = 1 if direction in existing_owned_directions else self.positions_per_setup
+                batch_size = (
+                    1 if direction in existing_owned_directions else self.positions_per_setup
+                )
                 available_slots = (
                     self.max_positions_per_asset - positions_by_symbol.get(symbol, 0)
                     if self.max_positions_per_asset > 0
