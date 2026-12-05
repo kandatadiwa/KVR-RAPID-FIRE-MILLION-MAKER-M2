@@ -222,6 +222,7 @@ def test_market_order_partial_fill_is_reported_as_accepted_not_retried():
 
     assert result["success"] is True
     assert result["partial_fill"] is True
+    assert adapter._mt5.sent[0]["sl"] == 1.90
     assert result["filled_volume"] == 0.005
     assert result["fill_price"] == 2.01
     assert result["retcode"] == FakeMT5.TRADE_RETCODE_DONE_PARTIAL
