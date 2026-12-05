@@ -2,6 +2,13 @@
 
 Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execution, with a React/TypeScript dashboard shell.
 
+
+## Current DEMO entry configuration (5 Dec 2026)
+
+The live scanner now evaluates completed **M5** candles for EMA9/EMA21 entry direction and requires the completed **M15** EMA9/EMA21 bias to agree. M1 history remains in use for observation/research only; it does not trigger orders. A neutral or conflicting M15 bias blocks the M5 setup. Each distinct completed M5 signal bar is one setup and can open no more than three KVR positions on that symbol. All three use the instrument's broker-reported `volume_min`; no shared fixed lot is used. The setup identifier is recorded in each MT5 order comment so the cap survives an application restart.
+
+This current entry configuration supersedes older strategy descriptions later in this README that refer to M1 entry, three-timeframe trend filters, structural stop placement, dollar-risk sizing, or opposite-direction blocking. KVR stop-loss and dollar-risk gates remain disabled as explicitly approved; broker take-profit remains enabled. DEMO account verification remains mandatory.
+
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
 - DEMO execution is armed by default after MT5 confirms a DEMO account; REAL, CONTEST, and unknown account modes are rejected.
