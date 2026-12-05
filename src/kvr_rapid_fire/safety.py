@@ -9,5 +9,3 @@ def assert_read_only_demo(settings: Settings) -> None:
         raise RuntimeError(
             "Trading is enabled but execution is not armed. Set EXECUTION_ARMED=true explicitly."
         )
-    if settings.trading_enabled and settings.max_total_open_risk < settings.risk_per_trade:
-        raise RuntimeError("MAX_TOTAL_OPEN_RISK must cover at least one RISK_PER_TRADE.")
