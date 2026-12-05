@@ -7,7 +7,7 @@ type Assessment = {
   ema_tick_feed?: {status:string;ticks_received:number;ticks_processed:number;ticks_skipped_no_m1_context?:number;batch_limit_reached:boolean;last_tick_time_msc:number|null;error:string|null};
   tick_dynamics?: {status:string;sample_count:number;window_seconds:number;quote_direction:string;price_change_bps:number;mid_range_bps:number;tick_rate_per_second:number;mid_velocity_bps_per_second:number|null;mid_acceleration_bps_per_second2:number|null;current_spread:number;median_spread:number;spread_expansion_ratio:number|null;measurement:string};
   ema_interactions?: {ema:string;event:string;side:string;distance_atr:number;reaction_state:string;reaction_direction:string;touch_count:number;absorption_assessment:string}[];
-  multi_timeframe_context?: {status:string;alignment:string;directional_bias:string;m15_ema_bias:string;m15_structure_bias:string;m15_structure_event:string;m15_liquidity_sweep:string;m5_structure_bias:string;m1_ema_bias:string;m1_entry_direction:string;m5_structure_event:string;m5_liquidity_sweep:string;m5_displacement:string;m5_equal_high_liquidity:boolean;m5_equal_low_liquidity:boolean};
+  multi_timeframe_context?: {status:string;alignment:string;directional_bias:string;m15_ema_bias:string;m15_structure_bias:string;m15_structure_event:string;m15_liquidity_sweep:string;m5_structure_bias:string;m5_ema_bias:string;m5_entry_direction:string;m1_ema_bias?:string;m1_entry_direction?:string;m5_structure_event:string;m5_liquidity_sweep:string;m5_displacement:string;m5_equal_high_liquidity:boolean;m5_equal_low_liquidity:boolean};
   scenario_analysis?: {status:string;favored_scenario:string;calibration_status:string;scenarios:{scenario:string;direction:string;status:string;support_points:number;opposition_points:number;net_evidence_points:number}[]};
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
@@ -392,7 +392,7 @@ type PredictiveWalkForwardBatchReport = {
 };
 const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
-  entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
+  entry_timeframe: "M5", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
 };
