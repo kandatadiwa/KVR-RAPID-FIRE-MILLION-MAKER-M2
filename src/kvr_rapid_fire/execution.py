@@ -452,6 +452,14 @@ class DemoExecutionEngine:
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
                 continue
+            # Preserve quote/trigger evidence whenever a candidate is blocked.
+            # These diagnostics do not relax any execution guard.
+            diagnostics: dict[str, Any] = {
+                "signal_bar_time": signal_time,
+                "direction": candidate.get("direction"),
+                "trigger_price": candidate.get("trigger_price"),
+                "signal_reference_price": candidate.get("entry_price"),
+            }
             try:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
@@ -488,16 +496,43 @@ class DemoExecutionEngine:
                 if not live_tick:
                     raise ValueError("LIVE_TICK_UNAVAILABLE")
                 tick_time_msc = int(live_tick.get("time_msc", 0))
-                tick_age = time.time() - tick_time_msc / 1000.0 if tick_time_msc else float("inf")
+                local_now_msc = int(time.time() * 1000)
+                tick_age = (
+                    (local_now_msc - tick_time_msc) / 1000.0
+                    if tick_time_msc else float("inf")
+                )
+                diagnostics.update({
+                    "quote_time_msc": tick_time_msc or None,
+                    "local_check_time_msc": local_now_msc,
+                    "tick_age_seconds": (
+                        round(tick_age, 3) if tick_time_msc else None
+                    ),
+                    "quote_bid": live_tick.get("bid"),
+                    "quote_ask": live_tick.get("ask"),
+                    "quote_last": live_tick.get("last"),
+                    "quote_age_limit_seconds": 120,
+                })
                 if tick_age > 120 or tick_age < -5:
                     raise ValueError("STALE_LIVE_TICK")
                 ask, bid = float(live_tick["ask"]), float(live_tick["bid"])
                 atr_value = float(candidate.get("atr") or 0.0)
+                diagnostics.update({
+                    "quote_spread": round(ask - bid, 10),
+                    "atr": atr_value,
+                })
                 if bid <= 0 or ask <= bid or atr_value <= 0:
                     raise ValueError("INVALID_LIVE_QUOTE_OR_ATR")
                 if (ask - bid) / atr_value > self.max_spread_atr_fraction:
                     raise ValueError("LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR")
                 entry = ask if direction == "BUY" else bid
+                trigger_distance = (
+                    entry - trigger if direction == "BUY" else trigger - entry
+                )
+                diagnostics.update({
+                    "execution_entry_quote": entry,
+                    "breakout_trigger_distance": round(trigger_distance, 10),
+                    "breakout_trigger_active": trigger_distance > 0,
+                })
                 if (direction == "BUY" and entry <= trigger) or (
                     direction == "SELL" and entry >= trigger
                 ):
@@ -603,7 +638,8 @@ class DemoExecutionEngine:
                     report["orders"].append(order_record)
                     self._journal("ORDER_SUBMITTED", **order_record)
             except Exception as exc:
-                report["blocked"].append({"symbol": symbol, "reason": str(exc)})
-                self._journal("ORDER_BLOCKED", symbol=symbol, reason=str(exc))
+                blocked = {"symbol": symbol, "reason": str(exc), **diagnostics}
+                report["blocked"].append(blocked)
+                self._journal("ORDER_BLOCKED", **blocked)
         report["open_risk_after_cycle"] = round(total_open_risk, 2)
         return report
