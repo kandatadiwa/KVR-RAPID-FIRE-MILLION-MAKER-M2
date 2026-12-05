@@ -383,10 +383,11 @@ class MarketScanner:
                             "error": str(tick_feed["error"]),
                         })
                 try:
+                    m1_structure = analyze_market_structure(history, timeframe="M1")
                     m5_structure = analyze_market_structure(m5_bars, timeframe="M5")
                     if assessment.setup:
                         structural_levels = market_structure_sl_tp(
-                            m5_structure,
+                            m1_structure,
                             direction=assessment.direction,
                             entry_price=assessment.entry_price,
                         )
