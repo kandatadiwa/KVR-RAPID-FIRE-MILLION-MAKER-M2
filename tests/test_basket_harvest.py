@@ -208,12 +208,15 @@ def test_position_reconciliation_exception_keeps_harvest_latched():
 
 
 
-def test_global_loss_limit_closes_all_kvr_positions_and_leaves_foreign_positions():
+def test_global_loss_limit_closes_all_kvr_positions_and_leaves_foreign_positions(tmp_path):
     adapter = FakeAdapter([
         pos(1, profit=-12.0), pos(2, profit=-8.0),
         pos(3, magic=77, profit=-100.0),
     ])
-    engine = DemoExecutionEngine(adapter, max_basket_loss_usd=20.0)
+    engine = DemoExecutionEngine(
+        adapter, max_basket_loss_usd=20.0,
+        journal_path=str(tmp_path / "loss_limit_monitor.jsonl"),
+    )
     report = engine.manage_positions([])
     assert report["basket_harvest"]["complete"] is True
     assert report["basket_harvest"]["reason"] == "GLOBAL_FLOAT_LOSS_LIMIT_REACHED"
