@@ -236,9 +236,12 @@ def test_global_loss_limit_triggers_from_entry_processing_too(tmp_path):
     assert adapter.open_positions == []
 
 
-def test_global_loss_limit_does_not_trigger_above_threshold():
+def test_global_loss_limit_does_not_trigger_above_threshold(tmp_path):
     adapter = FakeAdapter([pos(1, profit=-19.99)])
-    engine = DemoExecutionEngine(adapter, max_basket_loss_usd=20.0)
+    engine = DemoExecutionEngine(
+        adapter, max_basket_loss_usd=20.0,
+        journal_path=str(tmp_path / "above_loss_limit.jsonl"),
+    )
     report = engine.manage_positions([])
     assert "basket_harvest" not in report
     assert len(adapter.open_positions) == 1
