@@ -258,10 +258,11 @@ async def lifespan(_: FastAPI):
             account_scoped_archive_path(execution_engine.journal_path, account),
             magic=execution_engine.magic,
         )
+        initial_version_positions = reconcile_broker_deals(broker_archive.read_deals())
         update_state(
             bot_version_id=settings.bot_version_id,
             magic_number=execution_engine.magic,
-            version_trade_history_count=0,
+            version_trade_history_count=len(initial_version_positions),
             broker_archive_count=broker_archive.archived_ticket_count,
         )
         # Auto-arm only after the broker connection is positively identified as DEMO.
@@ -733,6 +734,8 @@ def broker_journal_progress() -> dict[str, Any]:
         "bot_version_id": settings.bot_version_id,
         "magic_number": execution_engine.magic if execution_engine else settings.magic_number,
         "account_mode_required": "DEMO",
+        "bot_version_id": settings.bot_version_id,
+        "magic_number": settings.magic_number,
         "archived_deal_count": archive.archived_ticket_count,
         "version_trade_history_count": len(positions),
         "position_count": len(positions),
