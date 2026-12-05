@@ -115,6 +115,7 @@ def test_engine_rejects_minimum_volume_when_fixed_dollar_risk_is_exceeded():
 
 def test_same_direction_pyramid_adds_exactly_one_position():
     existing = [{
+        "ticket": 700, "magic": 26112901,
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 99.5, "tp": 101.0,
     }]
