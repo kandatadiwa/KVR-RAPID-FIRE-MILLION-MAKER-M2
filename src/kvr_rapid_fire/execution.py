@@ -528,8 +528,6 @@ class DemoExecutionEngine:
                     raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
                 if max(0.0, -float(estimated)) > self.risk_per_trade:
                     raise ValueError("BROKER_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK")
-                if estimated is None:
-                    raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
                 new_risk = max(0.0, -float(estimated))
                 batch_risk = new_risk * batch_size
                 if total_open_risk + batch_risk > self.max_total_open_risk:
