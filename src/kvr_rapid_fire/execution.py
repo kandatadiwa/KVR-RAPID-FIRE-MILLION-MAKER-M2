@@ -26,7 +26,6 @@ class DemoExecutionEngine:
             or positions_per_setup < 1
             or positions_per_setup > 3
             or max_total_open_risk <= 0
-            or (max_positions_per_asset > 0 and max_positions_per_asset < positions_per_setup)
         ):
             raise ValueError("Invalid execution risk or position limits.")
         if trailing_activation_r <= 0 or trailing_atr_multiple <= 0:
