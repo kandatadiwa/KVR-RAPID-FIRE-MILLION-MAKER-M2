@@ -1,6 +1,6 @@
 # DEMO global basket profit harvesting
 
-The KVR-owned global floating-profit harvest threshold defaults to +$30 in the
+The KVR-owned global floating-profit harvest threshold defaults to +$10 in the
 connected MT5 DEMO account currency. The threshold is evaluated across all open
 positions whose magic number matches the KVR M2 strategy magic. Manual positions
 and positions owned by other strategies are excluded.
@@ -29,7 +29,7 @@ a re-entry floor. A newer completed M1 signal is required before trading resumes
 - Maximum estimated stop risk is $4 per position and $15 combined open risk.
 - A new position is rejected if broker-minimum volume exceeds the per-position
   risk limit or the combined open-risk ceiling would be exceeded.
-- The global KVR basket harvest threshold is +$30 account-currency floating P/L.
+- The global KVR basket harvest threshold is +$10 account-currency floating P/L.
 - ATR trailing remains disabled unless explicitly enabled.
 
 The $100 virtual allocation is a dashboard/research allocation and is not used
