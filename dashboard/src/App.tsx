@@ -914,6 +914,40 @@ export default function App() {
     URL.revokeObjectURL(url);
     setScenarioOutcomeMessage("Exported " + observations.length + " row-level scenario outcomes.");
   };
+  const downloadScenarioOutcomeSummary = () => {
+    const metrics = scenarioOutcomeReport?.metrics ?? [];
+    if (!metrics.length) {
+      setScenarioOutcomeMessage("There are no aggregate scenario metrics to export.");
+      return;
+    }
+    const columns = [
+      "symbol", "scenario", "scenario_status", "horizon_m1_bars",
+      "observation_count", "positive_net_follow_through_count",
+      "negative_net_follow_through_count", "flat_after_costs_count",
+      "positive_net_follow_through_rate", "mean_gross_directional_return_bps",
+      "mean_net_directional_return_bps", "median_net_directional_return_bps",
+      "mean_favourable_excursion_bps", "mean_adverse_excursion_bps",
+      "round_trip_cost_assumption_bps",
+    ] as const;
+    const lines = [
+      columns.join(","),
+      ...metrics.map(row => columns.map(key =>
+        JSON.stringify(row[key] ?? "")
+      ).join(",")),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "KVR_RAPID_FIRE_scenario_summary_" +
+      new Date().toISOString().replace(/[:.]/g, "-") + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setScenarioOutcomeMessage("Exported " + metrics.length + " aggregate scenario rows.");
+  };
+
   const runScenarioOutcomeReplay = async () => {
     const roundTripCosts: Record<string, number> = {};
     for (const row of data.ranked) {
@@ -1312,6 +1346,7 @@ export default function App() {
         </button>
         {scenarioOutcomeMessage && <div className="notice">{scenarioOutcomeMessage}</div>}
         {scenarioOutcomeReport && <>
+          <button className="secondary" onClick={downloadScenarioOutcomeSummary} disabled={!scenarioOutcomeReport.metrics.length}>DOWNLOAD AGGREGATE SUMMARY CSV ({scenarioOutcomeReport.metrics.length})</button>
           <button className="secondary" onClick={downloadScenarioOutcomeObservations} disabled={!scenarioOutcomeReport.observations.length}>
             DOWNLOAD ROW-LEVEL OUTCOME CSV ({scenarioOutcomeReport.observations.length})
           </button>
