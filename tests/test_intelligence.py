@@ -43,7 +43,7 @@ def test_strong_uptrend_is_eligible_buy():
     assert result.setup is True
     assert result.reason == "M1_EMA_DIRECTION_ENTRY"
     assert result.stop_loss == 0.0
-    assert result.take_profit == 0.0
+    assert result.take_profit > result.entry_price
 
 
 def test_wide_spread_is_no_longer_a_strategy_gate():
