@@ -19,6 +19,7 @@ from kvr_rapid_fire.intelligence import (
 from kvr_rapid_fire.market_structure import (
     analyze_market_structure,
     combine_multi_timeframe_context,
+    market_structure_sl_tp,
 )
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import audit_ohlc_history
@@ -383,6 +384,17 @@ class MarketScanner:
                         })
                 try:
                     m5_structure = analyze_market_structure(m5_bars, timeframe="M5")
+                    if assessment.setup:
+                        structural_levels = market_structure_sl_tp(
+                            m5_structure,
+                            direction=assessment.direction,
+                            entry_price=assessment.entry_price,
+                        )
+                        assessment = replace(
+                            assessment,
+                            stop_loss=float(structural_levels["stop_loss"]),
+                            take_profit=float(structural_levels["take_profit"]),
+                        )
                     m15_context = analyze_market_structure(m15_bars, timeframe="M15")
                     mtf_context = combine_multi_timeframe_context(
                         m15_context, m5_structure, assessment.direction,
