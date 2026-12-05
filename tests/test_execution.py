@@ -79,6 +79,16 @@ def candidate(symbol, direction="BUY", signal_time=100):
     }
 
 
+def test_engine_uses_explicit_version_magic_and_separate_journal(tmp_path):
+    adapter = FakeExecutionAdapter()
+    journal = tmp_path / "M5M15_V1" / "execution_journal.jsonl"
+    engine = DemoExecutionEngine(adapter, magic=26120505, journal_path=str(journal))
+
+    assert engine.magic == 26120505
+    assert engine.journal_path == journal
+    assert not journal.exists()
+
+
 def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets():
     adapter = FakeExecutionAdapter()
     engine = build_engine(adapter, risk_per_trade=1.0, max_total_open_risk=5.0)
