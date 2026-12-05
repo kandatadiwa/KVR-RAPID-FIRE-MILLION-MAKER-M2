@@ -300,7 +300,6 @@ class MT5Adapter:
             filling = self._mt5.ORDER_FILLING_RETURN
         # KVR stop-loss and dollar-risk enforcement intentionally disabled.
         stop_loss = 0.0
-        take_profit = 0.0
         request = {
             "action": self._mt5.TRADE_ACTION_DEAL,
             "symbol": symbol,
@@ -308,7 +307,7 @@ class MT5Adapter:
             "type": order_type,
             "price": price,
             "sl": 0.0,
-            "tp": 0.0,
+            "tp": take_profit,
             "deviation": 20,
             "magic": magic,
             "comment": "KVR-M2-DEMO",
