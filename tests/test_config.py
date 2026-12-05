@@ -30,7 +30,8 @@ def test_m5m15_release_has_its_own_validated_version_identity():
     settings = Settings(_env_file=None)
     assert settings.bot_version_id == "M5M15_V1"
     assert settings.magic_number == 26120505
-    assert Settings(_env_file=None, bot_version_id="rapid-fire-v2").bot_version_id == "RAPID-FIRE-V2"
+    versioned = Settings(_env_file=None, bot_version_id="rapid-fire-v2")
+    assert versioned.bot_version_id == "RAPID-FIRE-V2"
 
 
 def test_version_identity_rejects_path_traversal():
