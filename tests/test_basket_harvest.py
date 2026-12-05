@@ -224,9 +224,12 @@ def test_global_loss_limit_closes_all_kvr_positions_and_leaves_foreign_positions
     assert [item["ticket"] for item in adapter.open_positions] == [3]
 
 
-def test_global_loss_limit_triggers_from_entry_processing_too():
+def test_global_loss_limit_triggers_from_entry_processing_too(tmp_path):
     adapter = FakeAdapter([pos(1, profit=-20.0)])
-    engine = DemoExecutionEngine(adapter, max_basket_loss_usd=20.0)
+    engine = DemoExecutionEngine(
+        adapter, max_basket_loss_usd=20.0,
+        journal_path=str(tmp_path / "entry_processing_loss_limit.jsonl"),
+    )
     report = engine.process([])
     assert report["basket_harvest"]["complete"] is True
     assert report["basket_harvest"]["reason"] == "GLOBAL_FLOAT_LOSS_LIMIT_REACHED"
