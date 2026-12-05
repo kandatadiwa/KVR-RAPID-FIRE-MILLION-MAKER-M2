@@ -41,7 +41,7 @@ class DemoExecutionEngine:
         self.max_positions_per_asset = max_positions_per_asset
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.magic = magic
-        self.trailing_enabled = trailing_enabled
+        self.trailing_enabled = False  # stop management disabled with KVR stop-loss removal
         self.trailing_activation_r = trailing_activation_r
         self.trailing_atr_multiple = trailing_atr_multiple
         self.basket_harvest_enabled = basket_harvest_enabled
@@ -523,7 +523,6 @@ class DemoExecutionEngine:
                 # protected position and latch this signal against duplicate retry.
                 batch_submitted = 0
                 for batch_index in range(batch_size):
-                    remaining_risk = self.max_total_open_risk - total_open_risk
                     result = self.adapter.submit_market_order(
                         symbol=symbol, direction=direction, volume=chosen, stop_loss=stop,
                         take_profit=target, magic=self.magic,
@@ -560,8 +559,8 @@ class DemoExecutionEngine:
                         "requested_volume": chosen,
                         "volume": chosen,
                         "signal_reference_price": float(candidate.get("entry_price") or entry),
-                        "signal_stop_loss": float(candidate.get("stop_loss") or stop),
-                        "signal_take_profit": float(candidate.get("take_profit") or target),
+                        "signal_stop_loss": 0.0,
+                        "signal_take_profit": 0.0,
                         "signal_trigger_price": float(candidate.get("trigger_price") or 0.0),
                         "signal_atr": float(candidate.get("atr") or 0.0),
                         "signal_score": float(candidate.get("score") or 0.0),
@@ -570,7 +569,7 @@ class DemoExecutionEngine:
                         "signal_spread_atr_fraction": float(
                             candidate.get("spread_atr_fraction") or 0.0
                         ),
-                        "estimated_stop_risk": round(new_risk, 2),
+                        "estimated_stop_risk": 0.0,
                         "ticket": result.get("ticket"),
                         "partial_fill": bool(result.get("partial_fill")),
                         "filled_volume": result.get("filled_volume"),
