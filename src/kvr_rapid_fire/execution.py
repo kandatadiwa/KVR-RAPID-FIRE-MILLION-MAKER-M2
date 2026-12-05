@@ -15,7 +15,7 @@ class DemoExecutionEngine:
     def __init__(
         self, adapter: Any, *, risk_per_trade: float = 4.0,
         positions_per_setup: int = 3,
-        max_total_open_risk: float = 15.0, max_positions_per_asset: int = 3,
+        max_total_open_risk: float = 15.0, max_positions_per_asset: int = 0,
         max_spread_atr_fraction: float = 0.15, magic: int = 26112901,
         trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
         trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
@@ -26,7 +26,7 @@ class DemoExecutionEngine:
             or positions_per_setup < 1
             or positions_per_setup > 3
             or max_total_open_risk <= 0
-            or max_positions_per_asset < positions_per_setup
+            or (max_positions_per_asset > 0 and max_positions_per_asset < positions_per_setup)
         ):
             raise ValueError("Invalid execution risk or position limits.")
         if trailing_activation_r <= 0 or trailing_atr_multiple <= 0:
@@ -452,17 +452,6 @@ class DemoExecutionEngine:
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
                 continue
-            available_slots = (
-                self.max_positions_per_asset - positions_by_symbol.get(symbol, 0)
-            )
-            if available_slots < self.positions_per_setup:
-                report["blocked"].append({
-                    "symbol": symbol,
-                    "reason": "INSUFFICIENT_ASSET_SLOTS_FOR_SETUP_BATCH",
-                    "required_positions": self.positions_per_setup,
-                    "available_slots": max(0, available_slots),
-                })
-                continue
             try:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
@@ -475,6 +464,22 @@ class DemoExecutionEngine:
                 opposite_direction = "SELL" if direction == "BUY" else "BUY"
                 if opposite_direction in existing_owned_directions:
                     raise ValueError("OPPOSITE_KVR_POSITION_ALREADY_OPEN_FOR_SYMBOL")
+                # A fresh symbol setup opens the approved three-position batch.
+                # Each same-direction pyramid continuation adds exactly one.
+                batch_size = 1 if direction in existing_owned_directions else self.positions_per_setup
+                available_slots = (
+                    self.max_positions_per_asset - positions_by_symbol.get(symbol, 0)
+                    if self.max_positions_per_asset > 0
+                    else batch_size
+                )
+                if available_slots < batch_size:
+                    report["blocked"].append({
+                        "symbol": symbol,
+                        "reason": "INSUFFICIENT_ASSET_SLOTS_FOR_SETUP_BATCH",
+                        "required_positions": batch_size,
+                        "available_slots": max(0, available_slots),
+                    })
+                    continue
                 stop = float(candidate["stop_loss"])
                 trigger = float(candidate.get("trigger_price") or 0.0)
                 live_tick = self.adapter.tick(symbol)
@@ -526,7 +531,7 @@ class DemoExecutionEngine:
                 if estimated is None:
                     raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
                 new_risk = max(0.0, -float(estimated))
-                batch_risk = new_risk * self.positions_per_setup
+                batch_risk = new_risk * batch_size
                 if total_open_risk + batch_risk > self.max_total_open_risk:
                     raise ValueError("ACCOUNT_RISK_CAP_REACHED_FOR_SETUP_BATCH")
 
@@ -535,7 +540,7 @@ class DemoExecutionEngine:
                 # happens after order one is accepted, retain and report that
                 # protected position and latch this signal against duplicate retry.
                 batch_submitted = 0
-                for batch_index in range(self.positions_per_setup):
+                for batch_index in range(batch_size):
                     remaining_risk = self.max_total_open_risk - total_open_risk
                     result = self.adapter.submit_market_order(
                         symbol=symbol, direction=direction, volume=chosen, stop_loss=stop,
@@ -549,7 +554,7 @@ class DemoExecutionEngine:
                                 "symbol": symbol,
                                 "reason": "PARTIAL_SETUP_BATCH",
                                 "accepted_orders": batch_submitted,
-                                "required_orders": self.positions_per_setup,
+                                "required_orders": batch_size,
                                 "failed_order": batch_index + 1,
                                 "broker_error": reason,
                                 "signal_bar_time": signal_time,
@@ -593,7 +598,7 @@ class DemoExecutionEngine:
                         "broker_retcode": result.get("retcode"),
                         "broker_comment": result.get("comment"),
                         "setup_batch_position": batch_index + 1,
-                        "setup_batch_size": self.positions_per_setup,
+                        "setup_batch_size": batch_size,
                     }
                     report["orders"].append(order_record)
                     self._journal("ORDER_SUBMITTED", **order_record)
