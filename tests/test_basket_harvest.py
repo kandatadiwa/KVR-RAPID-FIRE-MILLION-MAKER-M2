@@ -19,10 +19,23 @@ class FakeMT5:
     TRADE_RETCODE_DONE = 10009
     TRADE_RETCODE_DONE_PARTIAL = 10010
     TRADE_RETCODE_PLACED = 10008
+    POSITION_TYPE_BUY = 0
+    POSITION_TYPE_SELL = 1
 
     def __init__(self, adapter, fail=False):
         self.adapter = adapter
         self.fail = fail
+
+    def positions_get(self, ticket):
+        rows = [p for p in self.adapter.open_positions if p["ticket"] == ticket]
+        return [
+            SimpleNamespace(
+                ticket=p["ticket"], magic=p["magic"], symbol=p["symbol"],
+                type=self.POSITION_TYPE_BUY if p["type"] == "BUY" else self.POSITION_TYPE_SELL,
+                volume=p["volume"],
+            )
+            for p in rows
+        ]
 
     def symbol_info(self, symbol):
         return SimpleNamespace(visible=True, trade_tick_size=0.01, point=0.01,
