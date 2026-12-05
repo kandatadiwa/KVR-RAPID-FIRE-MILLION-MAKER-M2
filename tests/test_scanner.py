@@ -123,11 +123,13 @@ def test_scanner_exposes_m15_m5_m1_context_without_changing_entry_setup():
     adapter = FakeAdapter()
     report = MarketScanner(adapter).scan()
     row = report["ranked"][0]
+    assert report["entry_timeframe"] == "M5"
+    assert report["higher_timeframe"] == "M15"
     context = row["multi_timeframe_context"]
     assert context["status"] == "READY"
     assert context["m15_ema_bias"] == "BULLISH"
-    assert context["m1_entry_direction"] == row["direction"]
-    assert context["m1_ema_bias"] == {"BUY": "BULLISH", "SELL": "BEARISH"}.get(
+    assert context["m5_entry_direction"] == row["direction"]
+    assert context["m5_ema_bias"] == {"BUY": "BULLISH", "SELL": "BEARISH"}.get(
         row["direction"], "NEUTRAL",
     )
     assert context["alignment"] in {
@@ -155,7 +157,7 @@ def test_scanner_attaches_observation_only_scenario_analysis_without_changing_se
     assert scenario["ranking_method"] == "UNWEIGHTED_EVIDENCE_POINTS_NOT_PROBABILITY"
     assert len(scenario["scenarios"]) == 5
     assert row["setup"] is True
-    assert row["reason"] == "M1_EMA_DIRECTION_ENTRY"
+    assert row["reason"] == "M5_EMA_ENTRY_M15_BIAS_ALIGNED"
 
 
 def test_scanner_persists_scenario_snapshots_only_when_context_is_ready(tmp_path):
@@ -327,7 +329,7 @@ def test_scanner_attaches_quote_dynamics_from_broker_tick_sequence():
     )
     # Tick dynamics remain telemetry only; direct EMA direction already qualifies.
     assert report["ranked"][0]["setup"] is True
-    assert report["ranked"][0]["reason"] == "M1_EMA_DIRECTION_ENTRY"
+    assert report["ranked"][0]["reason"] == "M5_EMA_ENTRY_M15_BIAS_ALIGNED"
 
 
 def test_m1_indicator_contexts_use_only_closed_candles_at_tick_time():
