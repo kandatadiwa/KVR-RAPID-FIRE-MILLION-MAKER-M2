@@ -52,6 +52,12 @@ class FakeExecutionAdapter:
 
     def submit_market_order(self, **kwargs):
         self.sent.append(kwargs)
+        self.open_positions.append({
+            "ticket": 1000 + len(self.sent), "symbol": kwargs["symbol"],
+            "magic": kwargs["magic"], "comment": kwargs.get("comment", ""),
+            "type": kwargs["direction"], "volume": kwargs["volume"],
+            "price_open": 100.0, "sl": kwargs["stop_loss"], "tp": kwargs["take_profit"],
+        })
         return {"success": True, "ticket": 1000 + len(self.sent)}
 
     def modify_position_stop(self, **kwargs):
@@ -153,17 +159,17 @@ def test_engine_ignores_removed_fixed_dollar_risk_caps():
     assert len(adapter.sent) == 3
 
 
-def test_same_direction_pyramid_adds_exactly_one_position():
+def test_new_m5_setup_opens_three_positions_even_when_asset_has_other_positions():
     existing = [{
         "ticket": 700, "magic": 26112901,
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 0.0, "tp": 0.0,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
+    engine = build_engine(adapter, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 1
+    assert report["submitted"] == 3
     assert all(order["symbol"] == "EURUSD" for order in report["orders"])
 
 
@@ -297,8 +303,8 @@ def test_engine_allows_opposite_direction_kvr_position_on_same_symbol():
 
     report = engine.process([candidate("EURUSD", "SELL")])
 
-    assert report["submitted"] == 1
-    assert len(adapter.sent) == 1
+    assert report["submitted"] == 3
+    assert len(adapter.sent) == 3
 
 
 def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
@@ -313,3 +319,16 @@ def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
 
     assert report["submitted"] == 1
     assert len(adapter.sent) == 1
+
+def test_setup_position_limit_is_three_for_same_symbol_and_m5_bar():
+    adapter = FakeExecutionAdapter()
+    engine = build_engine(adapter)
+    first = engine.process([candidate("EURUSD", signal_time=300)])
+    assert first["submitted"] == 3
+    restarted = build_engine(adapter)
+    repeated = restarted.process([candidate("EURUSD", signal_time=300)])
+    assert repeated["submitted"] == 0
+    assert repeated["blocked"][0]["reason"] == "SETUP_POSITION_LIMIT_REACHED"
+    next_setup = restarted.process([candidate("EURUSD", signal_time=600)])
+    assert next_setup["submitted"] == 3
+    assert all(order["volume"] == 0.01 for order in next_setup["orders"])
