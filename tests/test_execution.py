@@ -80,7 +80,8 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
 
     assert report["submitted"] == 6
     assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
-    assert len(adapter.sent) == 4
+    assert len(adapter.sent) == 6
+    assert {order["volume"] for order in adapter.sent} == {0.01}
 
     with open(engine.journal_path, encoding="utf-8") as handle:
         events = [json.loads(line) for line in handle]
@@ -112,7 +113,7 @@ def test_engine_rejects_minimum_volume_when_fixed_dollar_risk_is_exceeded():
     assert adapter.sent == []
 
 
-def test_engine_allows_multiple_positions_on_same_asset_below_per_asset_cap():
+def test_same_direction_pyramid_adds_exactly_one_position():
     existing = [{
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 99.5, "tp": 101.0,
@@ -121,7 +122,7 @@ def test_engine_allows_multiple_positions_on_same_asset_below_per_asset_cap():
     engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 2
+    assert report["submitted"] == 1
     assert all(order["symbol"] == "EURUSD" for order in report["orders"])
 
 
@@ -173,7 +174,7 @@ def test_engine_rechecks_live_spread_before_order_submission():
     assert adapter.sent == []
 
 
-def test_engine_caps_each_asset_at_three_open_positions_independently():
+def test_optional_per_asset_cap_is_enforced_when_configured():
     existing = [
         {
             "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
@@ -279,5 +280,5 @@ def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
 
     report = engine.process([candidate("EURUSD", "BUY")])
 
-    assert report["submitted"] == 2
-    assert len(adapter.sent) == 2
+    assert report["submitted"] == 1
+    assert len(adapter.sent) == 1
