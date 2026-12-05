@@ -456,3 +456,6 @@ These are safeguards for research telemetry only; they do not change order-entry
 ### EMA journal restart/idempotency contract
 
 The EMA interaction JSONL journal restores a compact last-tick index for each symbol/EMA pair at startup. A repeated broker observation is identified by symbol, EMA, broker millisecond timestamp, M1 source-bar time, midpoint, EMA level and ATR; the source label is deliberately excluded so a history/catch-up replay of the same quote does not create a duplicate. Distinct quote prices or distinct EMAs at the same millisecond remain separate records. Older timestamps than the last persisted sample for that symbol/EMA are rejected. The index retains only signatures at the latest timestamp per symbol/EMA, so memory usage does not grow with the full journal history.
+
+
+The scenario replay panel provides two separate exports: a compact aggregate summary CSV (one row per symbol/scenario/status/horizon) and a row-level outcome CSV preserving each observation's source bars, evidence, future window, reference midpoint, cost assumption, return, excursions and outcome label. The non-overlapping sampling rule is reported with the summary and each row; skipped overlapping snapshot/horizon windows are counted in diagnostics.
