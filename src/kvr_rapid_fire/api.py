@@ -734,8 +734,6 @@ def broker_journal_progress() -> dict[str, Any]:
         "bot_version_id": settings.bot_version_id,
         "magic_number": execution_engine.magic if execution_engine else settings.magic_number,
         "account_mode_required": "DEMO",
-        "bot_version_id": settings.bot_version_id,
-        "magic_number": settings.magic_number,
         "archived_deal_count": archive.archived_ticket_count,
         "version_trade_history_count": len(positions),
         "position_count": len(positions),
