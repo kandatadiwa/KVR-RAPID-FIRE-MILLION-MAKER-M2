@@ -251,6 +251,7 @@ async def lifespan(_: FastAPI):
             trailing_activation_r=settings.trailing_activation_r,
             trailing_atr_multiple=settings.trailing_atr_multiple,
             basket_profit_target_usd=settings.basket_profit_target_usd,
+            max_basket_loss_usd=settings.max_basket_loss_usd,
             magic=settings.magic_number,
             journal_path=str(version_data_dir / "execution_journal.jsonl"),
         )
