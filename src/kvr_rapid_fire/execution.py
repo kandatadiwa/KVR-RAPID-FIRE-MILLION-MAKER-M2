@@ -16,7 +16,7 @@ class DemoExecutionEngine:
         self, adapter: Any, *, risk_per_trade: float = 4.0,
         positions_per_setup: int = 3,
         max_total_open_risk: float = 15.0, max_positions_per_asset: int = 0,
-        max_spread_atr_fraction: float = 0.15, magic: int = 26112901,
+        max_spread_atr_fraction: float = 0.15,
         trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
         trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
         basket_profit_target_usd: float = 10.0, magic: int = 26112901,
