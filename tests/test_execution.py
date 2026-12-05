@@ -123,22 +123,16 @@ def test_stale_live_tick_block_includes_quote_age_and_timestamp_diagnostics():
     assert blocked_event["tick_age_seconds"] == pytest.approx(180, abs=0.1)
 
 
-def test_breakout_rejection_records_live_distance_from_trigger():
+def test_ema_touch_candidate_does_not_require_a_breakout_trigger():
     adapter = FakeExecutionAdapter()
-    adapter.tick = lambda symbol: {
-        "ask": 99.89, "bid": 99.88, "time_msc": int(time.time() * 1000),
-        "last": 99.885,
-    }
+    item = candidate("EURUSD")
+    item["trigger_price"] = 0.0
     engine = build_engine(adapter)
 
-    report = engine.process([candidate("EURUSD")])
+    report = engine.process([item])
 
-    blocked = report["blocked"][0]
-    assert blocked["reason"] == "BREAKOUT_NO_LONGER_ACTIVE"
-    assert blocked["breakout_trigger_active"] is False
-    assert blocked["execution_entry_quote"] == 99.89
-    assert blocked["breakout_trigger_distance"] == pytest.approx(-0.01)
-    assert adapter.sent == []
+    assert report["submitted"] == 3
+    assert len(adapter.sent) == 3
 
 
 def test_engine_blocks_real_account():
