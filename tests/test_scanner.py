@@ -79,6 +79,20 @@ class FakeAdapter:
         return make_bars(count, step_seconds=step, last_time=last_open)
 
 
+def test_scanner_accepts_version_scoped_research_journal_paths(tmp_path):
+    adapter = FakeAdapter()
+    version_dir = tmp_path / "M5M15_V1"
+    scanner = MarketScanner(
+        adapter,
+        ema_journal_path=str(version_dir / "ema_interactions.jsonl"),
+        scenario_journal_path=str(version_dir / "scenario_hypotheses.jsonl"),
+    )
+
+    assert scanner.ema_journal.path == version_dir / "ema_interactions.jsonl"
+    assert scanner.scenario_journal.path == version_dir / "scenario_hypotheses.jsonl"
+    assert not (tmp_path / "ema_interactions.jsonl").exists()
+
+
 def test_scanner_includes_per_symbol_history_quality():
     report = MarketScanner(FakeAdapter()).scan()
     assert report["history_quality"]["TEST"]["bar_count"] == 100
