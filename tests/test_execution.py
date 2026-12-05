@@ -98,7 +98,7 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
     assert len(adapter.sent) == 6
     assert {order["volume"] for order in adapter.sent} == {0.01}
-    assert all(order["stop_loss"] == 0.0 for order in adapter.sent)
+    assert all(order["stop_loss"] > 0.0 for order in adapter.sent)
     assert all(order["take_profit"] > 0.0 for order in adapter.sent)
 
     with open(engine.journal_path, encoding="utf-8") as handle:
@@ -112,7 +112,7 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert all(event["signal_bar_time"] == 100 for event in submitted)
     assert all(event["requested_volume"] == event["volume"] for event in submitted)
     assert all(event["signal_reference_price"] > 0 for event in submitted)
-    assert all(event["signal_stop_loss"] == 0 for event in submitted)
+    assert all(event["signal_stop_loss"] > 0 for event in submitted)
     assert all(event["signal_take_profit"] > 0 for event in submitted)
 
 
@@ -247,7 +247,7 @@ def test_removed_per_asset_position_ceiling_does_not_block_entries():
     assert sum(order["symbol"] == "XAUUSD" for order in report["orders"]) == 2
 
 
-def test_trailing_stop_remains_disabled_after_stop_loss_removal():
+def test_trailing_stop_remains_disabled_by_default():
     existing = [{
         "ticket": 77, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "price_current": 101.2, "sl": 99.0, "tp": 103.0,
