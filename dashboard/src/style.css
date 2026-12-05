@@ -14,3 +14,11 @@
 .metric.realized-total.positive strong{color:#63dfaa}
 .metric.realized-total.negative strong{color:#ff8585}
 @media(max-width:700px){.metric.realized-total{align-items:flex-start;gap:8px;flex-direction:column}.metric.realized-total small{margin-left:0;text-align:left}}
+
+
+/* Persistent section navigation: jump to any major workspace without page-long scrolling. */
+.section-nav{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:6px;overflow-x:auto;white-space:nowrap;margin:0 -8px 16px;padding:10px 8px;background:rgba(8,13,24,.94);backdrop-filter:blur(14px);border-bottom:1px solid #263750;scrollbar-width:thin}
+.section-nav a{display:inline-flex;align-items:center;padding:9px 13px;border:1px solid #2b3d56;border-radius:8px;background:#101b2c;color:#b9c9dc;text-decoration:none;font-size:11px;font-weight:750;transition:background .15s,border-color .15s,color .15s}
+.section-nav a:hover,.section-nav a:focus-visible{background:#174634;border-color:#4c9a78;color:#effff6;outline:none}
+#scanner,#execution,#evidence,#opportunities,#research,#diagnostics{scroll-margin-top:76px}
+@media(max-width:700px){.section-nav{margin:0 -13px 14px;padding:9px 13px}.section-nav a{padding:8px 11px}}
