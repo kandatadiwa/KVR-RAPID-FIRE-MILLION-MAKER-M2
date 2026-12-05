@@ -6,7 +6,7 @@ from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from threading import Lock, RLock
-from typing import Any
+from typing import Any, cast
 
 
 class DemoExecutionEngine:
@@ -142,8 +142,8 @@ class DemoExecutionEngine:
                     "error": f"POSITION_LOOKUP_FAILED: {mt5.last_error()}"}
         if len(rows) == 0:
             return {"accepted": True, "ticket": ticket, "already_closed": True}
-        live: Any = rows[0]
-        position_type: int = int(getattr(rows[0], "type"))
+        live = cast(Any, rows[0])
+        position_type = int(live.type)
         live_direction = (
             "BUY" if position_type == int(mt5.POSITION_TYPE_BUY)
             else "SELL" if position_type == int(mt5.POSITION_TYPE_SELL)
@@ -152,7 +152,7 @@ class DemoExecutionEngine:
         current = {
             "ticket": int(live.ticket), "magic": int(live.magic),
             "symbol": str(live.symbol), "type": live_direction,
-            "volume": float(getattr(rows[0], "volume")),
+            "volume": float(live.volume),
         }
         if int(current.get("magic") or 0) != self.magic:
             return {"accepted": False, "ticket": ticket, "error": "POSITION_OWNERSHIP_MISMATCH"}
