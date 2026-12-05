@@ -732,7 +732,7 @@ def broker_journal_progress() -> dict[str, Any]:
     return {
         "source": "DURABLE_MT5_BROKER_DEAL_ARCHIVE",
         "bot_version_id": settings.bot_version_id,
-        "magic_number": execution_engine.magic if execution_engine else settings.magic_number,
+        "magic_number": getattr(execution_engine, "magic", settings.magic_number),
         "account_mode_required": "DEMO",
         "archived_deal_count": archive.archived_ticket_count,
         "version_trade_history_count": len(positions),
