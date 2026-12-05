@@ -15,7 +15,7 @@ def test_demo_risk_budgets_default_to_four_per_position_and_fifteen_combined():
     assert settings.risk_per_trade == 4.0
     assert settings.positions_per_setup == 3
     assert settings.max_total_open_risk == 15.0
-    assert settings.max_positions_per_asset == 3
+    assert settings.max_positions_per_asset == 0
     assert settings.trading_enabled is True
     assert settings.execution_armed is True
 
