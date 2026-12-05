@@ -22,3 +22,12 @@
 .section-nav a:hover,.section-nav a:focus-visible{background:#174634;border-color:#4c9a78;color:#effff6;outline:none}
 #scanner,#execution,#evidence,#opportunities,#research,#diagnostics{scroll-margin-top:76px}
 @media(max-width:700px){.section-nav{margin:0 -13px 14px;padding:9px 13px}.section-nav a{padding:8px 11px}}
+
+
+/* Research lab sub-navigation: jump directly to individual analysis workspaces. */
+.research-subnav{position:sticky;top:54px;z-index:40;display:flex;gap:6px;overflow-x:auto;white-space:nowrap;margin:0 -4px 16px;padding:9px 4px;background:rgba(15,23,39,.96);backdrop-filter:blur(12px);border-bottom:1px solid #293a53;scrollbar-width:thin}
+.research-subnav a{flex:0 0 auto;padding:8px 11px;border:1px solid #30435d;border-radius:7px;background:#111d30;color:#aebfd4;text-decoration:none;font-size:10px;font-weight:750}
+.research-subnav a:hover,.research-subnav a:focus-visible{background:#174634;border-color:#4c9a78;color:#effff6;outline:none}
+#research-backtest,#research-market,#research-ema,#research-walkforward,#research-modelbatch,#research-journal{scroll-margin-top:116px}
+.research-anchor{height:1px;scroll-margin-top:116px}
+@media(max-width:700px){.research-subnav{top:52px;margin:0 -13px 14px;padding:8px 13px}}
