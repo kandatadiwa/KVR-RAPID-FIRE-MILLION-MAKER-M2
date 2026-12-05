@@ -63,6 +63,8 @@ state: dict[str, Any] = {
     "execution_active": False,
     "entry_timeframe": "M5",
     "virtual_capital_usd": settings.virtual_capital_usd,
+    "basket_profit_target_usd": settings.basket_profit_target_usd,
+    "basket_loss_limit_usd": settings.max_basket_loss_usd,
     "broker_balance": None,
     "server": None,
     "company": None,
