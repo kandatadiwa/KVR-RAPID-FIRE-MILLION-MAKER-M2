@@ -6,8 +6,8 @@ import io
 import json
 import logging
 import threading
-from pathlib import Path
 from contextlib import asynccontextmanager, suppress
+from pathlib import Path
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -199,9 +199,13 @@ async def broker_archive_loop() -> None:
                     current_adapter.deal_history, 365 if not bootstrapped else 7
                 )
                 captured = await asyncio.to_thread(archive.append, deals)
+                archived_positions = await asyncio.to_thread(
+                    reconcile_broker_deals, archive.read_deals()
+                )
                 bootstrapped = True
                 update_state(
                     broker_archive_count=archive.archived_ticket_count,
+                    version_trade_history_count=len(archived_positions),
                     broker_archive_last_sync=datetime.now(UTC).isoformat(),
                     broker_archive_last_error=None,
                 )
