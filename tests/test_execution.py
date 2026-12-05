@@ -97,6 +97,50 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert all(event["signal_stop_loss"] > 0 for event in submitted)
 
 
+def test_stale_live_tick_block_includes_quote_age_and_timestamp_diagnostics():
+    adapter = FakeExecutionAdapter()
+    stale_time_msc = int((time.time() - 180) * 1000)
+    adapter.tick = lambda symbol: {
+        "ask": 100.01, "bid": 100.00, "time_msc": stale_time_msc,
+        "last": 100.005,
+    }
+    engine = build_engine(adapter)
+
+    report = engine.process([candidate("EURUSD")])
+
+    blocked = report["blocked"][0]
+    assert blocked["reason"] == "STALE_LIVE_TICK"
+    assert blocked["tick_age_seconds"] == pytest.approx(180, abs=0.1)
+    assert blocked["quote_time_msc"] == stale_time_msc
+    assert blocked["local_check_time_msc"] > stale_time_msc
+    assert blocked["quote_bid"] == 100.00
+    assert blocked["quote_ask"] == 100.01
+    assert adapter.sent == []
+
+    with open(engine.journal_path, encoding="utf-8") as handle:
+        events = [json.loads(line) for line in handle]
+    blocked_event = next(item for item in events if item["event"] == "ORDER_BLOCKED")
+    assert blocked_event["tick_age_seconds"] == pytest.approx(180, abs=0.1)
+
+
+def test_breakout_rejection_records_live_distance_from_trigger():
+    adapter = FakeExecutionAdapter()
+    adapter.tick = lambda symbol: {
+        "ask": 99.89, "bid": 99.88, "time_msc": int(time.time() * 1000),
+        "last": 99.885,
+    }
+    engine = build_engine(adapter)
+
+    report = engine.process([candidate("EURUSD")])
+
+    blocked = report["blocked"][0]
+    assert blocked["reason"] == "BREAKOUT_NO_LONGER_ACTIVE"
+    assert blocked["breakout_trigger_active"] is False
+    assert blocked["execution_entry_quote"] == 99.89
+    assert blocked["breakout_trigger_distance"] == pytest.approx(-0.01)
+    assert adapter.sent == []
+
+
 def test_engine_blocks_real_account():
     engine = build_engine(FakeExecutionAdapter(mode="REAL"))
     with pytest.raises(RuntimeError, match="not DEMO"):
