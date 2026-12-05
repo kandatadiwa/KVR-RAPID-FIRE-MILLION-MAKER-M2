@@ -144,6 +144,8 @@ class DemoExecutionEngine:
             return {"accepted": True, "ticket": ticket, "already_closed": True}
         live = cast(Any, rows[0])
         position_type = int(live.type)
+        live_magic: int = int(live.magic)
+        live_volume: float = float(live.volume)
         live_direction = (
             "BUY" if position_type == int(mt5.POSITION_TYPE_BUY)
             else "SELL" if position_type == int(mt5.POSITION_TYPE_SELL)
@@ -154,7 +156,7 @@ class DemoExecutionEngine:
             "symbol": str(live.symbol), "type": live_direction,
             "volume": float(live.volume),
         }
-        if int(current.get("magic") or 0) != self.magic:
+        if live_magic != self.magic:
             return {"accepted": False, "ticket": ticket, "error": "POSITION_OWNERSHIP_MISMATCH"}
         if current["type"] == "UNKNOWN":
             return {"accepted": False, "ticket": ticket, "error": "POSITION_TYPE_UNSUPPORTED"}
@@ -168,7 +170,7 @@ class DemoExecutionEngine:
         tick_age = time.time() - tick_time_msc / 1000.0 if tick_time_msc else float("inf")
         if tick_age > 120 or tick_age < -5:
             return {"accepted": False, "ticket": ticket, "error": "STALE_CLOSE_QUOTE"}
-        volume = float(current["volume"])
+        volume = live_volume
         if volume <= 0:
             return {"accepted": False, "ticket": ticket, "error": "INVALID_POSITION_VOLUME"}
         close_type = mt5.ORDER_TYPE_SELL if direction == "BUY" else mt5.ORDER_TYPE_BUY
