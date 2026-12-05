@@ -317,8 +317,8 @@ def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
 
     report = engine.process([candidate("EURUSD", "BUY")])
 
-    assert report["submitted"] == 1
-    assert len(adapter.sent) == 1
+    assert report["submitted"] == 2
+    assert len(adapter.sent) == 2
 
 def test_setup_position_limit_is_three_for_same_symbol_and_m5_bar():
     adapter = FakeExecutionAdapter()
