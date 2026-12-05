@@ -46,7 +46,7 @@ class DemoExecutionEngine:
         if not isinstance(magic, int) or isinstance(magic, bool) or magic <= 0:
             raise ValueError("magic must be a positive integer")
         self.magic = magic
-        self.trailing_enabled = False  # stop management disabled with KVR stop-loss removal
+        self.trailing_enabled = trailing_enabled
         self.trailing_activation_r = trailing_activation_r
         self.trailing_atr_multiple = trailing_atr_multiple
         self.basket_harvest_enabled = basket_harvest_enabled
@@ -143,7 +143,7 @@ class DemoExecutionEngine:
         if len(rows) == 0:
             return {"accepted": True, "ticket": ticket, "already_closed": True}
         live: Any = rows[0]
-        position_type = int(live.type)
+        position_type = int(getattr(live, "type"))
         live_direction = (
             "BUY" if position_type == int(mt5.POSITION_TYPE_BUY)
             else "SELL" if position_type == int(mt5.POSITION_TYPE_SELL)
@@ -152,7 +152,7 @@ class DemoExecutionEngine:
         current = {
             "ticket": int(live.ticket), "magic": int(live.magic),
             "symbol": str(live.symbol), "type": live_direction,
-            "volume": float(live.volume),
+            "volume": float(getattr(live, "volume")),
         }
         if int(current.get("magic") or 0) != self.magic:
             return {"accepted": False, "ticket": ticket, "error": "POSITION_OWNERSHIP_MISMATCH"}
@@ -556,14 +556,14 @@ class DemoExecutionEngine:
                     or (direction == "SELL" and entry >= trigger)
                 ):
                     raise ValueError("BREAKOUT_NO_LONGER_ACTIVE")
-                # No KVR stop-loss or dollar-risk gate is applied; retain TP.
-                stop = 0.0
+                # Structural SL/TP are calculated from confirmed closed M5 swings.
+                # Fail closed if the levels are missing or invalid at the live quote.
+                stop = float(candidate.get("stop_loss") or 0.0)
                 target = float(candidate.get("take_profit") or 0.0)
-                if target <= 0:
-                    target = (
-                        entry + 2.0 * atr_value if direction == "BUY"
-                        else entry - 2.0 * atr_value
-                    )
+                if direction == "BUY" and not (0 < stop < entry < target):
+                    raise ValueError("INVALID_BUY_MARKET_STRUCTURE_SL_TP")
+                if direction == "SELL" and not (0 < target < entry < stop):
+                    raise ValueError("INVALID_SELL_MARKET_STRUCTURE_SL_TP")
                 info = self.adapter.symbol_info(symbol)
                 if not info or not info.get("visible") or not info.get("trade_allowed"):
                     raise ValueError("SYMBOL_NOT_TRADABLE")
@@ -618,7 +618,7 @@ class DemoExecutionEngine:
                         "requested_volume": chosen,
                         "volume": chosen,
                         "signal_reference_price": float(candidate.get("entry_price") or entry),
-                        "signal_stop_loss": 0.0,
+                        "signal_stop_loss": stop,
                         "signal_take_profit": target,
                         "signal_trigger_price": float(candidate.get("trigger_price") or 0.0),
                         "signal_atr": float(candidate.get("atr") or 0.0),
@@ -628,7 +628,7 @@ class DemoExecutionEngine:
                         "signal_spread_atr_fraction": float(
                             candidate.get("spread_atr_fraction") or 0.0
                         ),
-                        "estimated_stop_risk": 0.0,
+                        "estimated_stop_risk": None,
                         "ticket": result.get("ticket"),
                         "partial_fill": bool(result.get("partial_fill")),
                         "filled_volume": result.get("filled_volume"),
