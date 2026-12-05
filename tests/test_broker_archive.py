@@ -58,6 +58,7 @@ def test_archive_path_is_stable_and_isolated_per_broker_account(tmp_path):
     assert "12345" not in path_a.name
     assert "Deriv" not in path_a.name
 
+
 def test_archives_are_isolated_by_version_magic_and_start_at_zero(tmp_path):
     old_version = BrokerDealArchive(
         tmp_path / "V1" / "broker_deals.jsonl", magic=26112901,
