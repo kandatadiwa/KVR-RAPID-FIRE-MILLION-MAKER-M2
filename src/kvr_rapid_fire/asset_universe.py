@@ -14,7 +14,7 @@ _METALS_AND_CRYPTO = ("XAUUSD", "BTCUSD")
 # arbitrary CFDs merely because their names contain words such as "Index".
 _DERIV_SYNTHETIC_PATHS = frozenset({
     "VOLATILITY INDICES",
-    "HIGH FREQUENCY VOLATILITY INDICES",
+    "HIGH FREQUENCY VOL INDICES",
     "CRASH BOOM INDICES",
     "STEP INDICES",
     "JUMP INDICES",
