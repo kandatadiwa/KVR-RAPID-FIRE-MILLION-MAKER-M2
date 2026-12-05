@@ -208,6 +208,41 @@ def test_position_reconciliation_exception_keeps_harvest_latched():
 
 
 
+def test_global_loss_limit_closes_all_kvr_positions_and_leaves_foreign_positions():
+    adapter = FakeAdapter([
+        pos(1, profit=-12.0), pos(2, profit=-8.0),
+        pos(3, magic=77, profit=-100.0),
+    ])
+    engine = DemoExecutionEngine(adapter, max_basket_loss_usd=20.0)
+    report = engine.manage_positions([])
+    assert report["basket_harvest"]["complete"] is True
+    assert report["basket_harvest"]["reason"] == "GLOBAL_FLOAT_LOSS_LIMIT_REACHED"
+    assert report["basket_floating_pnl"] == -20.0
+    assert [item["ticket"] for item in adapter.open_positions] == [3]
+
+
+def test_global_loss_limit_triggers_from_entry_processing_too():
+    adapter = FakeAdapter([pos(1, profit=-20.0)])
+    engine = DemoExecutionEngine(adapter, max_basket_loss_usd=20.0)
+    report = engine.process([])
+    assert report["basket_harvest"]["complete"] is True
+    assert report["basket_harvest"]["reason"] == "GLOBAL_FLOAT_LOSS_LIMIT_REACHED"
+    assert adapter.open_positions == []
+
+
+def test_global_loss_limit_does_not_trigger_above_threshold():
+    adapter = FakeAdapter([pos(1, profit=-19.99)])
+    engine = DemoExecutionEngine(adapter, max_basket_loss_usd=20.0)
+    report = engine.manage_positions([])
+    assert "basket_harvest" not in report
+    assert len(adapter.open_positions) == 1
+
+
+def test_default_basket_loss_limit_is_twenty():
+    engine = DemoExecutionEngine(FakeAdapter())
+    assert engine.max_basket_loss_usd == 20.0
+
+
 def test_independent_monitor_harvests_at_thirty_without_scan_process(tmp_path):
     adapter = FakeAdapter([pos(1, profit=32.2), pos(2, magic=777, profit=50.0)])
     engine = DemoExecutionEngine(adapter, journal_path=str(tmp_path / "monitor.jsonl"))
