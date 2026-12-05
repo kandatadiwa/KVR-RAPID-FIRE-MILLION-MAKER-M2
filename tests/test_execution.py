@@ -82,6 +82,8 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
     assert len(adapter.sent) == 6
     assert {order["volume"] for order in adapter.sent} == {0.01}
+    assert all(order["stop_loss"] == 0.0 for order in adapter.sent)
+    assert all(order["take_profit"] == 0.0 for order in adapter.sent)
 
     with open(engine.journal_path, encoding="utf-8") as handle:
         events = [json.loads(line) for line in handle]
