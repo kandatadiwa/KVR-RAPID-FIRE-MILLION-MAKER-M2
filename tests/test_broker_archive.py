@@ -57,3 +57,16 @@ def test_archive_path_is_stable_and_isolated_per_broker_account(tmp_path):
     assert path_a.parent == journal.parent
     assert "12345" not in path_a.name
     assert "Deriv" not in path_a.name
+
+def test_archives_are_isolated_by_version_magic_and_start_at_zero(tmp_path):
+    old_version = BrokerDealArchive(tmp_path / "V1" / "broker_deals.jsonl", magic=26112901)
+    new_version = BrokerDealArchive(tmp_path / "M5M15_V1" / "broker_deals.jsonl", magic=26120505)
+    deals = [broker_deal(101, magic=26112901), broker_deal(202, magic=26120505)]
+
+    assert old_version.archived_ticket_count == 0
+    assert new_version.archived_ticket_count == 0
+    assert old_version.append(deals) == 1
+    assert new_version.append(deals) == 1
+    assert [deal["ticket"] for deal in old_version.read_deals()] == [101]
+    assert [deal["ticket"] for deal in new_version.read_deals()] == [202]
+    assert old_version.archived_ticket_count == new_version.archived_ticket_count == 1
