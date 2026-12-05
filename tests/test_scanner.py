@@ -50,7 +50,7 @@ class FakeAdapter:
         return {"trade_mode": self.mode}
 
     def market_watch_symbols(self):
-        return ["TEST"]
+        return ["EURUSD"]
 
     def symbol_info(self, symbol):
         return {
@@ -95,9 +95,9 @@ def test_scanner_accepts_version_scoped_research_journal_paths(tmp_path):
 
 def test_scanner_includes_per_symbol_history_quality():
     report = MarketScanner(FakeAdapter()).scan()
-    assert report["history_quality"]["TEST"]["bar_count"] == 100
-    assert report["history_quality"]["TEST"]["gap_count"] == 0
-    assert report["ranked"][0]["symbol"] == "TEST"
+    assert report["history_quality"]["EURUSD"]["bar_count"] == 100
+    assert report["history_quality"]["EURUSD"]["gap_count"] == 0
+    assert report["ranked"][0]["symbol"] == "EURUSD"
     interactions = report["ranked"][0]["ema_interactions"]
     assert [item["ema"] for item in interactions] == ["EMA9", "EMA21", "EMA50"]
     assert all(item["event"] in {
@@ -109,7 +109,7 @@ def test_scanner_reports_history_gaps_without_aborting_scan():
     bars = make_bars()
     bars[-1] = {**bars[-1], "time": bars[-2]["time"] + 600}
     report = MarketScanner(FakeAdapter(bars=bars)).scan()
-    assert report["history_quality"]["TEST"]["gap_count"] == 1
+    assert report["history_quality"]["EURUSD"]["gap_count"] == 1
 
 
 def test_scanner_refuses_non_demo_account():
@@ -149,7 +149,7 @@ def test_scanner_exposes_m15_m5_m1_context_without_changing_entry_setup():
     assert context["alignment"] in {
         "FULLY_ALIGNED", "LOWER_TIMEFRAME_ALIGNED", "MIXED", "CONFLICTING"
     }
-    assert adapter.rate_requests == [("TEST", "M5", 200), ("TEST", "M15", 200)]
+    assert adapter.rate_requests == [("EURUSD", "M5", 200), ("EURUSD", "M15", 200)]
 
 
 def test_scanner_caches_context_timeframes_but_refreshes_m1_scan():
@@ -237,7 +237,7 @@ def test_scanner_skips_scenario_journal_for_invalid_broker_quote(tmp_path, inval
 
 def _tick_row(time_msc, bid, ask):
     return {
-        "symbol": "TEST",
+        "symbol": "EURUSD",
         "time": time_msc // 1000,
         "time_msc": time_msc,
         "bid": bid,
@@ -268,7 +268,7 @@ def test_scanner_processes_ordered_tick_history_and_deduplicates_overlap():
     assert feed["ticks_received"] == 3
     assert feed["ticks_processed"] == 2
     assert feed["last_tick_time_msc"] == base_time + 100
-    assert adapter.tick_history_requests[-1] == ("TEST", base_time, 5000)
+    assert adapter.tick_history_requests[-1] == ("EURUSD", base_time, 5000)
 
     third = scanner.scan()
     repeated = third["ranked"][0]["ema_tick_feed"]
@@ -312,7 +312,7 @@ def test_scanner_falls_back_to_latest_quote_and_reports_tick_history_error():
     assert feed["status"] == "LATEST_QUOTE_FALLBACK"
     assert "tick history offline" in feed["error"]
     assert feed["ticks_processed"] == 1
-    assert report["ema_tick_history_errors"][0]["symbol"] == "TEST"
+    assert report["ema_tick_history_errors"][0]["symbol"] == "EURUSD"
 
 
 def test_scanner_attaches_quote_dynamics_from_broker_tick_sequence():
