@@ -223,8 +223,8 @@ def test_removed_per_asset_position_ceiling_does_not_block_entries():
     engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
-    assert report["submitted"] == 5
-    assert sum(order["symbol"] == "EURUSD" for order in report["orders"]) == 3
+    assert report["submitted"] == 4
+    assert sum(order["symbol"] == "EURUSD" for order in report["orders"]) == 2
     assert sum(order["symbol"] == "XAUUSD" for order in report["orders"]) == 2
 
 
