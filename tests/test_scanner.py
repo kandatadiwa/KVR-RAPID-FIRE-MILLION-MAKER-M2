@@ -154,7 +154,8 @@ def test_scanner_attaches_observation_only_scenario_analysis_without_changing_se
     assert scenario["calibration_status"] == "NOT_CALIBRATED"
     assert scenario["ranking_method"] == "UNWEIGHTED_EVIDENCE_POINTS_NOT_PROBABILITY"
     assert len(scenario["scenarios"]) == 5
-    assert row["setup"] is False
+    assert row["setup"] is True
+    assert row["reason"] == "M1_EMA_DIRECTION_ENTRY"
 
 
 def test_scanner_persists_scenario_snapshots_only_when_context_is_ready(tmp_path):
@@ -324,8 +325,9 @@ def test_scanner_attaches_quote_dynamics_from_broker_tick_sequence():
     assert dynamics["measurement"] == (
         "QUOTE_MIDPOINT_DYNAMICS_NOT_AGGRESSOR_SIDE_ORDER_FLOW"
     )
-    # Tick dynamics remain telemetry only: the existing entry setup is unchanged.
-    assert report["ranked"][0]["setup"] is False
+    # Tick dynamics remain telemetry only; direct EMA direction already qualifies.
+    assert report["ranked"][0]["setup"] is True
+    assert report["ranked"][0]["reason"] == "M1_EMA_DIRECTION_ENTRY"
 
 
 def test_m1_indicator_contexts_use_only_closed_candles_at_tick_time():
