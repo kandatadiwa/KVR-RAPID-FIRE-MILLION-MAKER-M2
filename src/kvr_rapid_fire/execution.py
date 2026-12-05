@@ -131,15 +131,33 @@ class DemoExecutionEngine:
     def _close_demo_position_locked(self, position: dict[str, Any]) -> dict[str, Any]:
         """Submit a ticket-specific close request. Caller must reconcile afterwards."""
         self.adapter._require_connection()
-        if self.adapter.account_snapshot().get("trade_mode") != "DEMO":
-            raise RuntimeError("Basket close blocked: MT5 account is not DEMO.")
+        # Account mode and identity are verified once at the start of the
+        # management cycle. Re-querying account_info and the full position list
+        # for every ticket needlessly serializes broker I/O during a basket close.
         mt5 = self.adapter._mt5
         ticket = int(position["ticket"])
-        current = next((p for p in self.adapter.positions() if int(p["ticket"]) == ticket), None)
-        if current is None:
+        rows = mt5.positions_get(ticket=ticket)
+        if rows is None:
+            return {"accepted": False, "ticket": ticket,
+                    "error": f"POSITION_LOOKUP_FAILED: {mt5.last_error()}"}
+        if len(rows) == 0:
             return {"accepted": True, "ticket": ticket, "already_closed": True}
+        live = rows[0]
+        position_type = int(live.type)
+        live_direction = (
+            "BUY" if position_type == int(mt5.POSITION_TYPE_BUY)
+            else "SELL" if position_type == int(mt5.POSITION_TYPE_SELL)
+            else "UNKNOWN"
+        )
+        current = {
+            "ticket": int(live.ticket), "magic": int(live.magic),
+            "symbol": str(live.symbol), "type": live_direction,
+            "volume": float(live.volume),
+        }
         if int(current.get("magic") or 0) != self.magic:
             return {"accepted": False, "ticket": ticket, "error": "POSITION_OWNERSHIP_MISMATCH"}
+        if current["type"] == "UNKNOWN":
+            return {"accepted": False, "ticket": ticket, "error": "POSITION_TYPE_UNSUPPORTED"}
         symbol = str(current["symbol"])
         direction = str(current["type"])
         info = mt5.symbol_info(symbol)
