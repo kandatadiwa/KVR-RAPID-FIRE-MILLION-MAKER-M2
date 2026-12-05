@@ -228,7 +228,7 @@ def test_removed_per_asset_position_ceiling_does_not_block_entries():
     assert sum(order["symbol"] == "XAUUSD" for order in report["orders"]) == 2
 
 
-def test_trailing_stop_activates_after_one_r_and_only_tightens_buy_stop():
+def test_trailing_stop_remains_disabled_after_stop_loss_removal():
     existing = [{
         "ticket": 77, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "price_current": 101.2, "sl": 99.0, "tp": 103.0,
@@ -238,9 +238,8 @@ def test_trailing_stop_activates_after_one_r_and_only_tightens_buy_stop():
     engine = build_engine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
     report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
 
-    assert len(adapter.modified) == 1
-    assert adapter.modified[0]["stop_loss"] > existing[0]["sl"]
-    assert report["trailing_changes"][0]["success"] is True
+    assert adapter.modified == []
+    assert report["trailing_changes"] == []
 
 
 def test_trailing_stop_does_not_touch_manual_or_foreign_magic_positions():
@@ -271,7 +270,7 @@ def test_trailing_stop_disabled_by_default():
 
 
 
-def test_trailing_stop_activates_after_one_r_and_only_tightens_sell_stop():
+def test_trailing_stop_does_not_modify_sell_stop_after_stop_loss_removal():
     existing = [{
         "ticket": 80, "symbol": "EURUSD", "type": "SELL", "volume": 0.01,
         "price_open": 100.0, "price_current": 98.8, "sl": 101.0, "tp": 97.0,
@@ -281,9 +280,8 @@ def test_trailing_stop_activates_after_one_r_and_only_tightens_sell_stop():
     engine = build_engine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
     report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
 
-    assert len(adapter.modified) == 1
-    assert adapter.modified[0]["stop_loss"] < existing[0]["sl"]
-    assert report["trailing_changes"][0]["success"] is True
+    assert adapter.modified == []
+    assert report["trailing_changes"] == []
 
 
 def test_engine_allows_opposite_direction_kvr_position_on_same_symbol():
