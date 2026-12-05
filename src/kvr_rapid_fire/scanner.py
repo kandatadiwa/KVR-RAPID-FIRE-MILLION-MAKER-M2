@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 from math import isfinite
 from typing import Any
 
+from kvr_rapid_fire.asset_universe import filter_tradable_symbols
 from kvr_rapid_fire.ema_journal import EMAInteractionJournal
 from kvr_rapid_fire.ema_monitor import EMATouchMonitor
 from kvr_rapid_fire.intelligence import (
@@ -335,7 +336,10 @@ class MarketScanner:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("M2 safety block: connected account is not DEMO.")
-        symbols = self.adapter.market_watch_symbols()
+        visible_symbols = self.adapter.market_watch_symbols()
+        symbols, asset_classes, rejected_symbols = filter_tradable_symbols(
+            visible_symbols, self.adapter.symbol_info,
+        )
         assessments: list[MarketAssessment] = []
         errors: list[dict[str, str]] = []
         history_quality: dict[str, dict[str, Any]] = {}
@@ -434,6 +438,9 @@ class MarketScanner:
             "entry_timeframe": "M5",
             "higher_timeframe": "M15",
             "universe_count": len(symbols),
+            "visible_symbol_count": len(visible_symbols),
+            "rejected_symbols": rejected_symbols,
+            "asset_classes": asset_classes,
             "assessed_count": len(assessments),
             "eligible_count": sum(item.eligible for item in assessments),
             "errors": errors,
