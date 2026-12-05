@@ -39,13 +39,17 @@ def test_strong_uptrend_is_eligible_buy():
     result = assess_symbol("TEST", INFO, TICK, make_bars())
     assert result.eligible is True
     assert result.direction == "BUY"
-    assert result.regime == "EMA_TOUCH_MODE"
+    assert result.regime == "EMA_DIRECTION_ONLY"
+    assert result.setup is True
+    assert result.reason == "M1_EMA_DIRECTION_ENTRY"
+    assert result.stop_loss == 0.0
+    assert result.take_profit == 0.0
 
 
-def test_spread_filter_rejects_expensive_symbol():
+def test_wide_spread_is_no_longer_a_strategy_gate():
     result = assess_symbol("WIDE", INFO, {**TICK, "ask": 120.0}, make_bars())
-    assert result.eligible is False
-    assert result.reason == "SPREAD_TOO_HIGH_RELATIVE_TO_ATR"
+    assert result.eligible is True
+    assert result.setup is True
 
 
 def test_disabled_symbol_is_rejected():
