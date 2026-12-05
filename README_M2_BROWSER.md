@@ -5,7 +5,9 @@
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
 - M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
 - All visible Market Watch instruments are discovered dynamically.
-- DEMO order entry is armed by default after MT5 confirms a DEMO account. REAL, CONTEST, and unknown account modes are always rejected. The independent manager can harvest the KVR-owned basket at the configured +5.00 account-currency floating target; ATR trailing can modify KVR-owned stops only when explicitly enabled.
+- DEMO order entry is armed by default after MT5 confirms a DEMO account. REAL, CONTEST, and unknown account modes are always rejected.
+- Initial entries are exactly three broker-minimum-volume positions per qualifying setup. The engine rejects the batch if any position exceeds $4 estimated stop risk or if combined open stop risk would exceed $15.
+- KVR-owned positions are harvested at +$30 account-currency floating P/L. ATR trailing remains disabled unless explicitly enabled.
 - The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
 
 ## One-time installation
