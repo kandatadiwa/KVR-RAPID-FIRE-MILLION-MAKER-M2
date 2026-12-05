@@ -619,3 +619,7 @@ before MT5 records it.
 The archive sync requires the local MT5 terminal to be connected to a positively
 identified DEMO account. No REAL or CONTEST account is accepted for M2 startup
 or execution.
+
+## Version-isolated trade and research history
+
+Every independently tracked KVR release must have a unique `BOT_VERSION_ID` and `MAGIC_NUMBER`. This M5-entry/M15-bias release defaults to `M5M15_V1` and MT5 magic `26120505`. Its execution journal, broker-deal archive, EMA interaction journal, and scenario journal are stored under `data/M5M15_V1/`; the progress endpoint counts only broker positions captured with this release magic. A fresh version therefore begins with zero version-owned archived deals and zero completed positions, without deleting or resetting any older version records. MT5 account history remains shared at broker level; KVR separates ownership by magic number and local version directory. Never reuse a magic number for another version, and never delete old version directories to reset counters.
