@@ -34,15 +34,17 @@ class MarketScanner:
         bars: int = 300,
         max_spread_atr_fraction: float = 0.15,
         min_tick_age_seconds: int = 120,
+        ema_journal_path: str = "data/ema_interactions.jsonl",
+        scenario_journal_path: str = "data/scenario_hypotheses.jsonl",
     ) -> None:
         self.adapter = adapter
         self.bars = bars
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.min_tick_age_seconds = min_tick_age_seconds
         self.ema_touch_monitor = EMATouchMonitor()
-        self.ema_journal = EMAInteractionJournal()
+        self.ema_journal = EMAInteractionJournal(ema_journal_path)
         self._context_rates_cache: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
-        self.scenario_journal = ScenarioHypothesisJournal()
+        self.scenario_journal = ScenarioHypothesisJournal(scenario_journal_path)
         self.ema_tick_batch_size = 5000
         self._ema_tick_cursor_msc: dict[str, int] = {}
         self._ema_tick_seen_at_cursor: dict[
