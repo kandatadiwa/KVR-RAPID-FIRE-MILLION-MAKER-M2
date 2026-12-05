@@ -65,7 +65,9 @@ def test_insufficient_history_is_rejected():
 
 def test_ranking_puts_eligible_opportunities_first():
     good = assess_symbol("GOOD", INFO, TICK, make_bars())
-    bad = assess_symbol("BAD", INFO, {**TICK, "ask": 120.0}, make_bars())
+    bad = assess_symbol(
+        "BAD", {**INFO, "trade_mode": "LONG_ONLY"}, TICK, make_bars(trend=-0.08)
+    )
     assert rank_assessments([bad, good])[0].symbol == "GOOD"
 
 
