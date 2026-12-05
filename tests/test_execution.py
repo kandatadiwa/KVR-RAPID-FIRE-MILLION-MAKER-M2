@@ -78,14 +78,14 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     engine = build_engine(adapter, risk_per_trade=1.0, max_total_open_risk=5.0)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD", "SELL")])
 
-    assert report["submitted"] == 4
+    assert report["submitted"] == 6
     assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
     assert len(adapter.sent) == 4
 
     with open(engine.journal_path, encoding="utf-8") as handle:
         events = [json.loads(line) for line in handle]
     submitted = [event for event in events if event["event"] == "ORDER_SUBMITTED"]
-    assert len(submitted) == 4
+    assert len(submitted) == 6
     assert {event["campaign_id"] for event in submitted} == {
         "KVR-EURUSD-BUY-100",
         "KVR-XAUUSD-SELL-100",
@@ -118,7 +118,7 @@ def test_engine_allows_multiple_positions_on_same_asset_below_per_asset_cap():
         "price_open": 100.0, "sl": 99.5, "tp": 101.0,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = build_engine(adapter, max_positions_per_asset=3)
+    engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD")])
 
     assert report["submitted"] == 2
@@ -140,7 +140,7 @@ def test_engine_blocks_account_with_unprotected_open_position():
 
 def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
     adapter = FakeExecutionAdapter(fail_tick_symbols={"BROKEN"})
-    engine = build_engine(adapter)
+    engine = build_engine(adapter, positions_per_setup=2)
     report = engine.process([candidate("BROKEN"), candidate("HEALTHY")])
 
     assert report["submitted"] == 2
@@ -182,7 +182,7 @@ def test_engine_caps_each_asset_at_three_open_positions_independently():
         for _ in range(3)
     ]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = build_engine(adapter, max_positions_per_asset=3)
+    engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
     assert report["submitted"] == 2
@@ -275,7 +275,7 @@ def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
         "price_open": 100.0, "sl": 99.5, "tp": 101.0, "magic": 26112901,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = build_engine(adapter, max_positions_per_asset=3)
+    engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
 
     report = engine.process([candidate("EURUSD", "BUY")])
 
