@@ -26,6 +26,7 @@ def test_basket_harvest_and_scan_defaults_match_one_second_ten_dollar_policy():
     assert settings.basket_profit_target_usd == 10.0
     assert settings.scan_interval_seconds == 1
 
+
 def test_m5m15_release_has_its_own_validated_version_identity():
     settings = Settings(_env_file=None)
     assert settings.bot_version_id == "M5M15_V1"
