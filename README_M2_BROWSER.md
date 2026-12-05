@@ -6,7 +6,8 @@
 - M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
 - All visible Market Watch instruments are discovered dynamically.
 - DEMO order entry is armed by default after MT5 confirms a DEMO account. REAL, CONTEST, and unknown account modes are always rejected.
-- Initial entries are exactly three broker-minimum-volume positions per qualifying setup. The engine rejects the batch if any position exceeds $4 estimated stop risk or if combined open stop risk would exceed $15.
+- A fresh symbol setup opens exactly three broker-minimum-volume positions. Same-direction pyramid continuations add exactly one position per new qualifying M1 signal; there is no fixed pyramid-level cap.
+- Each position is rejected if estimated stop risk exceeds $4. The account-wide combined open stop-risk ceiling remains $15, so new pyramid entries are blocked when the remaining risk budget is insufficient.
 - KVR-owned positions are harvested at +$30 account-currency floating P/L. ATR trailing remains disabled unless explicitly enabled.
 - The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
 
