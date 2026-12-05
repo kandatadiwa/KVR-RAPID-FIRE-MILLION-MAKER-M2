@@ -2,10 +2,17 @@
 
 Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execution, with a React/TypeScript dashboard shell.
 
+
+## Current DEMO entry configuration (5 Dec 2026)
+
+The live scanner now evaluates completed **M5** candles for EMA9/EMA21 entry direction and requires the completed **M15** EMA9/EMA21 bias to agree. M1 history remains in use for observation/research only; it does not trigger orders. A neutral or conflicting M15 bias blocks the M5 setup. Each distinct completed M5 signal bar is one setup and can open no more than three KVR positions on that symbol. All three use the instrument's broker-reported `volume_min`; no shared fixed lot is used. The setup identifier is recorded in each MT5 order comment so the cap survives an application restart.
+
+This current entry configuration supersedes older strategy descriptions later in this README that refer to M1 entry, three-timeframe trend filters, structural stop placement, dollar-risk sizing, or opposite-direction blocking. KVR stop-loss and dollar-risk gates remain disabled as explicitly approved; broker take-profit remains enabled. DEMO account verification remains mandatory.
+
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
-- Execution is disabled by default; automatic orders require both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
-- Orders are DEMO-only and risk-capped. Automated position modification and closure are not implemented.
+- DEMO execution is armed by default after MT5 confirms a DEMO account; REAL, CONTEST, and unknown account modes are rejected.
+- Order entry, stop modification, and basket closure are DEMO-only and guarded. ATR trailing is opt-in; global basket harvesting and manual KVR-only close are implemented.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## M2 scope
@@ -43,7 +50,7 @@ pytest
 
 ## M2 settings
 - `ACCOUNT_MODE=DEMO` (mandatory)
-- `TRADING_ENABLED=false` (mandatory)
+- `TRADING_ENABLED=true` and `EXECUTION_ARMED=true` by default for DEMO-only automatic execution.
 - `VIRTUAL_CAPITAL_USD=100.00` (displayed allocation only; not broker balance)
 - `M1_BARS=300` (closed M1 bars requested per symbol)
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
@@ -77,13 +84,12 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 ## M2 limitations / next hardening
 - The first scoring model is deliberately transparent and rule-based; it is not statistically validated.
 - Broker-specific session calendars, tick-value currency conversion, margin estimates, and volume-aware hypothetical risk sizing require further work before virtual trade sizing is enabled.
-- The dashboard is connected to the local scanner and read-only historical research API.
-- The application is read-only and must remain so throughout M2.
+- The scanner and historical research endpoints are read-only. A separate, opt-in DEMO execution subsystem can submit risk-capped market orders, tighten KVR-owned stops when ATR trailing is enabled, and close KVR-owned positions through basket harvesting or the dashboard.
 
 
 ## M2 Browser Control Center
 
-See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. The service remains read-only.
+See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. New order entry remains disabled until both local DEMO execution gates are explicitly enabled.
 
 
 ## Multi-asset historical research
@@ -218,11 +224,11 @@ data, alter production p-values, qualify a strategy, or authorize execution.
 
 The scanner evaluates every visible Market Watch instrument on each scan cycle. A trade candidate requires EMA 9/21/50 trend alignment, a prior closed-candle pullback to EMA9/EMA21, and a subsequent completed M1 candle breaking the prior candle extreme in the trend direction. Entry uses the current ask/bid; the structural stop is beyond the recent five-bar swing with an ATR buffer; the initial target is 2R. This is a heuristic setup definition and is not yet proven profitable by the historical research suite.
 
-Execution is disabled by default. To enable the DEMO-only order path locally, set ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, and EXECUTION_ARMED=true in .env, then restart the application.
+DEMO execution is armed by default. On startup, the service enables entries only after MT5 confirms `trade_mode=DEMO`; REAL, CONTEST, and unknown accounts are rejected.
 
-Initial fixed-dollar guardrails (in the MT5 account currency) are RISK_PER_TRADE=4.00 maximum stop risk per position, MAX_TOTAL_OPEN_RISK=15.00 maximum combined open stop risk across the account, and MAX_POSITIONS_PER_ASSET=3. These are stop-loss exposure ceilings, not early-close thresholds: normal adverse price movement does not itself close a position. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. It allows up to three open positions per symbol, checks the broker order_check result, and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
+Initial fixed-dollar guardrails (in the MT5 account currency) are RISK_PER_TRADE=4.00 maximum stop risk per position, MAX_TOTAL_OPEN_RISK=15.00 maximum combined open stop risk across the account, and MAX_POSITIONS_PER_ASSET=3. These are stop-loss exposure ceilings, not early-close thresholds: normal adverse price movement does not itself close a position. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. It allows up to three open positions per symbol, checks the broker order_check result, and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol. KVR also blocks an opposite-direction KVR-owned position on the same symbol; same-direction add-ons remain subject to slot and risk checks.
 
-This is experimental DEMO execution, not a validated profitable strategy. It does not modify or close positions, and it never executes on REAL, CONTEST, or unknown account modes. Verify broker symbol specifications, contract sizing, and DEMO behaviour before arming.
+This is experimental DEMO execution, not a validated profitable strategy. Basket harvesting closes KVR-magic positions when their aggregate floating profit reaches the configured +5.00 account-currency target; the independent manager reconciles broker positions and retries unresolved closes. ATR trailing can modify KVR-owned stops only when explicitly enabled. Manual and foreign-magic positions are excluded from these management actions. REAL, CONTEST, and unknown account modes are rejected. Verify broker symbol specifications, contract sizing, close behaviour, and DEMO execution before arming.
 
 ## Causal M1 feature dataset export
 
@@ -524,3 +530,96 @@ The independent portfolio-gate confirmation also compares the minimum 100-event
 sample with a 250-event sample under the same four null processes. This tests
 whether requiring more held-out observations reduces false qualification before
 any minimum-sample threshold is changed.
+
+
+## DEMO broker-position reconciliation and ATR trailing
+
+The API now exposes `GET /api/positions`, a fresh read-only snapshot of broker positions
+including ticket, symbol, side, volume, entry/current prices, SL/TP, floating profit,
+swap, magic number and open time. Use this endpoint to compare the live MT5 terminal
+with the API's execution report; the broker terminal remains the source of truth.
+
+ATR trailing is deliberately opt-in and disabled by default. After this change has been
+merged, installed and validated on a DEMO terminal, the local `.env` may enable it:
+
+```env
+TRAILING_ENABLED=true
+TRAILING_ACTIVATION_R=1.0
+TRAILING_ATR_MULTIPLE=1.5
+```
+
+The manager only considers positions with the KVR M2 magic number. It waits for a
+favorable move of at least 1R, proposes a volatility-scaled stop, preserves the existing
+take-profit, and rejects stop changes that widen risk or violate the current broker
+quote/stops-distance checks. The trailing-stop routine itself never closes positions; global basket harvesting is a separate close path. A successful modification must
+still be confirmed from the broker's returned position snapshot.
+
+Keep `TRAILING_ENABLED=false` until supervised DEMO validation confirms the broker's
+symbol-specific tick sizes, stop levels, freeze levels, and order-modification behavior.
+
+
+## Dashboard execution controls and journal
+
+The dashboard includes START, STOP, CLOSE KVR POSITIONS and DOWNLOAD JOURNAL controls.
+The service remains DEMO-only. START requires both `TRADING_ENABLED=true` and
+`EXECUTION_ARMED=true` in the local `.env`, followed by an application restart and
+verification of the DEMO safety endpoint. Both values remain false in `.env.example`.
+STOP pauses new entries while the scan loop continues basket harvesting and configured
+protective-stop management. CLOSE first pauses entries, then submits ticket-specific
+close requests for KVR magic-number positions only and verifies the result against a
+fresh broker position snapshot. Manual and foreign-magic positions are excluded.
+
+DOWNLOAD JOURNAL exports the local persistent JSONL execution event journal plus
+recent broker deals as CSV. It includes control actions, submitted/blocked entries, and
+basket harvest trigger/retry/completion events. DOWNLOAD RECONCILED TRADES calls
+`GET /api/journal/reconciled.csv?days=365`, filters to the KVR magic number, and groups
+broker deals by MT5 position identifier. It reports OPEN, PARTIALLY_CLOSED, CLOSED, or
+REVIEW_REQUIRED status, weighted entry/exit prices, volumes, deal tickets, realized
+profit, commission, swap, fees, and realized net P/L. Reversals and unclassified deal
+entries are flagged for review rather than silently misreported. This export depends on
+broker history remaining available from the connected terminal; the append-only archive
+documented below preserves newly observed broker deals locally. The +5.00 trigger is based on broker
+position profit plus swap; separately booked commission, fees and close slippage can
+change realized net P/L. Do not enable unattended DEMO execution until all automated
+checks and supervised broker close/reconciliation tests pass. Never arm this system on
+a REAL account.
+
+
+## Broker-confirmed DEMO trade archive
+
+The M2 service maintains an append-only local broker-deal archive at
+`data/broker_deals_<account-fingerprint>.jsonl`. On startup it backfills up to 365 days of MT5 deal
+history, then polls a rolling seven-day window every 15 seconds. A failed sync resets the backfill state, so the next successful cycle retries the 365-day recovery window. Deal tickets
+are deduplicated across polls and restarts, and only records carrying the KVR
+execution magic number are retained. Archive writes are flushed to disk. The connected DEMO login and server are fingerprinted at startup; changing to another DEMO account blocks scanning, execution, management and archival until the service is restarted, preventing cross-account journal contamination. The API also latches automated entries off and marks the connection unhealthy so the dashboard cannot imply that execution is still active.
+
+The archive and reconciliation endpoints are:
+
+- `GET /api/journal/archive.csv` — raw archived broker deals.
+- `GET /api/journal/campaigns.csv` — broker positions enriched with campaign
+  metadata where MT5 deal order tickets match locally journalled order tickets.
+- `GET /api/journal/progress` — counts unique broker position identifiers,
+  fully closed positions, unresolved campaign links, and realized net P/L; also
+  returns descriptive win rate, profit factor, average/median outcomes, holding
+  duration and symbol/direction/regime breakdowns. These are descriptive DEMO
+  statistics only and are not evidence of a validated trading edge.
+
+The 500-trade research target counts **unique, fully closed broker positions**,
+not individual deal rows or partial exits. Reversal/ambiguous broker histories
+are excluded from the completed count and surfaced for review. Campaign links
+are only marked matched when every broker order ticket associated with a
+position maps to the same locally journalled campaign; partial or multiple
+matches remain explicitly classified. Campaign exports preserve the original
+signal reference, stop/target, trigger, ATR, score, regime, spread and requested
+volume, with COMPLETE/PARTIAL/CONFLICT signal-context quality labels. These
+endpoints report broker evidence;
+they do not generate synthetic trades or claim that any trade has occurred
+before MT5 records it.
+
+The archive sync requires the local MT5 terminal to be connected to a positively
+identified DEMO account. No REAL or CONTEST account is accepted for M2 startup
+or execution.
+
+## Version-isolated trade and research history
+
+Every independently tracked KVR release must have a unique `BOT_VERSION_ID` and `MAGIC_NUMBER`. This M5-entry/M15-bias release defaults to `M5M15_V1` and MT5 magic `26120505`. Its execution journal, broker-deal archive, EMA interaction journal, and scenario journal are stored under `data/M5M15_V1/`; the progress endpoint counts only broker positions captured with this release magic. A fresh version therefore begins with zero version-owned archived deals and zero completed positions, without deleting or resetting any older version records. MT5 account history remains shared at broker level; KVR separates ownership by magic number and local version directory. Never reuse a magic number for another version, and never delete old version directories to reset counters.

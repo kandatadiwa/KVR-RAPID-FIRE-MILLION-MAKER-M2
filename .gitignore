@@ -1,4 +1,4 @@
-.venv/
+﻿.venv/
 __pycache__/
 .pytest_cache/
 .mypy_cache/
@@ -22,3 +22,9 @@ coverage/
 dashboard/tsconfig.tsbuildinfo
 backups/
 releases/
+data/*.jsonl
+data/*.db
+data/*.sqlite*
+
+*.bak*
+adapter_inspection.txt

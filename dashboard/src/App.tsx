@@ -4,14 +4,21 @@ type Assessment = {
   symbol: string; eligible: boolean; setup: boolean; reason: string; direction: string; regime: string;
   score: number; close: number; atr: number; ema9: number; ema21: number; ema50: number;
   spread: number; spread_atr_fraction: number; bars: number;
+  ema_tick_feed?: {status:string;ticks_received:number;ticks_processed:number;ticks_skipped_no_m1_context?:number;batch_limit_reached:boolean;last_tick_time_msc:number|null;error:string|null};
+  tick_dynamics?: {status:string;sample_count:number;window_seconds:number;quote_direction:string;price_change_bps:number;mid_range_bps:number;tick_rate_per_second:number;mid_velocity_bps_per_second:number|null;mid_acceleration_bps_per_second2:number|null;current_spread:number;median_spread:number;spread_expansion_ratio:number|null;measurement:string};
+  ema_interactions?: {ema:string;event:string;side:string;distance_atr:number;reaction_state:string;reaction_direction:string;touch_count:number;absorption_assessment:string}[];
+  multi_timeframe_context?: {status:string;alignment:string;directional_bias:string;m15_ema_bias:string;m15_structure_bias:string;m15_structure_event:string;m15_liquidity_sweep:string;m5_structure_bias:string;m5_ema_bias:string;m5_entry_direction:string;m1_ema_bias?:string;m1_entry_direction?:string;m5_structure_event:string;m5_liquidity_sweep:string;m5_displacement:string;m5_equal_high_liquidity:boolean;m5_equal_low_liquidity:boolean};
+  scenario_analysis?: {status:string;favored_scenario:string;calibration_status:string;scenarios:{scenario:string;direction:string;status:string;support_points:number;opposition_points:number;net_evidence_points:number}[]};
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_active?: boolean; basket_profit_target_usd?: number; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
-  last_error: string | null; scan_interval_seconds: number;
+  last_error: string | null; scan_interval_seconds: number; ema_journal_errors?: {symbol:string;error:string}[]; timeframe_context_errors?: {symbol:string;error:string}[]; scenario_journal_errors?: {symbol:string;error:string}[]; ema_tick_history_errors?: {symbol:string;error:string}[];
+  basket_management?: { basket_floating_pnl?: number; owned_positions?: number; entries_blocked?: boolean; basket_harvest?: { complete: boolean; reason?: string; remaining_tickets?: number[] } } | null;
+  basket_monitor_error?: string | null;
 };
 type BacktestMetric = {
   sample_count: number; mean_forward_return: number; win_rate: number;
@@ -59,7 +66,163 @@ type MultiAssetReport = {
   universe_count: number; completed_count: number; skipped_count: number;
   failed_count: number; results: MultiAssetItem[]; interpretation: string;
 };
+type ScenarioOutcomeMetric = {
+  symbol: string;
+  scenario: string;
+  scenario_status: string;
+  horizon_m1_bars: number;
+  observation_count: number;
+  positive_net_follow_through_count: number;
+  negative_net_follow_through_count: number;
+  flat_after_costs_count: number;
+  positive_net_follow_through_rate: number;
+  mean_gross_directional_return_bps: number;
+  mean_net_directional_return_bps: number;
+  median_net_directional_return_bps: number;
+  mean_favourable_excursion_bps: number;
+  mean_adverse_excursion_bps: number;
+  round_trip_cost_assumption_bps: number;
+};
+type ScenarioOutcomeObservation = {
+  observed_at: string;
+  symbol: string;
+  m1_source_bar_time: number;
+  m5_source_bar_time: number;
+  m15_source_bar_time: number;
+  m1_close_at_observation: number;
+  scenario: string;
+  scenario_status: string;
+  direction: string;
+  support_points: number;
+  opposition_points: number;
+  net_evidence_points: number;
+  supporting_evidence: {points:number;evidence:string}[];
+  opposing_evidence: {points:number;evidence:string}[];
+  next_confirmation: string;
+  invalidation: string;
+  horizon_m1_bars: number;
+  quote_midpoint_reference: number;
+  future_window_start_time: number;
+  future_window_end_time: number;
+  future_window_bar_count: number;
+  exit_close_price: number;
+  gross_directional_return_bps: number;
+  round_trip_cost_assumption_bps: number;
+  net_directional_return_bps: number;
+  favourable_excursion_bps: number;
+  adverse_excursion_bps: number;
+  outcome_label: string;
+  sampling_rule: string;
+};
+type ScenarioOutcomeReport = {
+  status: string;
+  measurement: string;
+  calibration_status: string;
+  sampling_rule: string;
+  horizons_m1_bars: number[];
+  metrics: ScenarioOutcomeMetric[];
+  observations: ScenarioOutcomeObservation[];
+  diagnostics: {
+    journal_snapshot_count: number;
+    unique_source_bar_count: number;
+    evaluated_hypothesis_count: number;
+    incomplete_hypothesis_count: number;
+    missing_cost_count: number;
+    missing_quote_count: number;
+    no_future_history_count: number;
+    skipped_non_directional_count: number;
+    overlapping_snapshot_horizon_skip_count: number;
+    invalid_snapshot_count: number;
+    invalid_history_symbols: {symbol:string;error:string}[];
+  };
+  history_errors?: {symbol:string;error:string}[];
+  interpretation: string;
+};
+type EmaReactionOutcomeMetric = {
+  symbol: string; ema: string; reaction_state: string; reaction_direction: string;
+  horizon_m1_bars: number; observation_count: number;
+  positive_net_follow_through_count: number; negative_net_follow_through_count: number;
+  flat_after_costs_count: number; positive_net_follow_through_rate: number;
+  mean_gross_directional_return_bps: number; mean_net_directional_return_bps: number;
+  median_net_directional_return_bps: number; mean_favourable_excursion_bps: number;
+  mean_adverse_excursion_bps: number; round_trip_cost_assumption_bps: number;
+};
+type EmaReactionOutcomeObservation = {
+  observed_at: string; symbol: string; m1_source_bar_time: number; ema: string;
+  event: string; reaction_state: string; reaction_direction: string; origin_side: string;
+  touch_count: number; distance_atr: number; horizon_m1_bars: number;
+  quote_midpoint_reference: number; future_window_start_time: number;
+  future_window_end_time: number; exit_close_price: number;
+  gross_directional_return_bps: number; round_trip_cost_assumption_bps: number;
+  net_directional_return_bps: number; favourable_excursion_bps: number;
+  adverse_excursion_bps: number; outcome_label: string; sampling_rule: string;
+};
+type EmaReactionOutcomeReport = {
+  status: string; measurement: string; calibration_status: string;
+  horizons_m1_bars: number[]; metrics: EmaReactionOutcomeMetric[];
+  observations: EmaReactionOutcomeObservation[];
+  diagnostics: {
+    journal_snapshot_count: number; confirmed_reaction_count: number;
+    evaluated_reaction_horizon_count: number; incomplete_horizon_count: number;
+    missing_cost_count: number; missing_quote_count: number; missing_history_count: number;
+    invalid_snapshot_count: number; overlapping_window_skip_count: number;
+    skipped_unconfirmed_reaction_count: number;
+    invalid_history_symbols: {symbol:string;error:string}[];
+  };
+  history_errors?: {symbol:string;error:string}[];
+  interpretation: string;
+};
 type CostInputs = { spread: string; commission: string; slippage: string };
+type PerformanceGroup = {
+  key: string;
+  position_count: number;
+  win_count: number;
+  loss_count: number;
+  breakeven_count: number;
+  win_rate: number | null;
+  gross_profit: number;
+  gross_loss: number;
+  profit_factor: number | null;
+  average_net_pnl: number | null;
+  median_net_pnl: number | null;
+  median_holding_seconds: number | null;
+};
+type BrokerJournalProgress = {
+  archived_deal_count: number;
+  position_count: number;
+  completed_position_count: number;
+  target_completed_positions: number;
+  remaining_to_target: number;
+  campaign_linked_position_count: number;
+  campaign_partial_match_position_count: number;
+  campaign_unmatched_position_count: number;
+  campaign_multiple_match_review_count: number;
+  signal_context_complete_count: number;
+  signal_context_partial_count: number;
+  signal_context_conflict_count: number;
+  completed_campaign_linked_count: number;
+  open_position_count: number;
+  partially_closed_position_count: number;
+  review_required_position_count: number;
+  realized_total_net_pnl: number;
+  realized_closed_net_pnl: number;
+  realized_verified_net_pnl: number;
+  realized_net_pnl: number;
+  descriptive_performance: {
+    position_count: number;
+    win_rate: number | null;
+    profit_factor: number | null;
+    average_net_pnl: number | null;
+    median_holding_seconds: number | null;
+    by_symbol: PerformanceGroup[];
+    by_direction: PerformanceGroup[];
+    by_signal_regime: PerformanceGroup[];
+    interpretation: string;
+  };
+  last_sync: string | null;
+  last_sync_error: string | null;
+};
+
 type FeatureRow = {
   time: number; label_end_time: number; horizon_bars: number;
   forward_return: number; regime: string; regime_separation_atr: number;
@@ -229,7 +392,7 @@ type PredictiveWalkForwardBatchReport = {
 };
 const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
-  entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
+  entry_timeframe: "M5", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
 };
@@ -240,6 +403,9 @@ export default function App() {
   const [data, setData] = useState<Status>(empty);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [controlBusy, setControlBusy] = useState(false);
+  const [controlMessage, setControlMessage] = useState("");
+  const [journalProgress, setJournalProgress] = useState<BrokerJournalProgress | null>(null);
   const [filter, setFilter] = useState("ALL");
   const [researchSymbol, setResearchSymbol] = useState("");
   const [backtestLoading, setBacktestLoading] = useState(false);
@@ -252,6 +418,12 @@ export default function App() {
   const [multiLoading, setMultiLoading] = useState(false);
   const [multiMessage, setMultiMessage] = useState("");
   const [multiReport, setMultiReport] = useState<MultiAssetReport | null>(null);
+  const [scenarioOutcomeLoading, setScenarioOutcomeLoading] = useState(false);
+  const [scenarioOutcomeMessage, setScenarioOutcomeMessage] = useState("");
+  const [scenarioOutcomeReport, setScenarioOutcomeReport] = useState<ScenarioOutcomeReport | null>(null);
+  const [emaOutcomeLoading, setEmaOutcomeLoading] = useState(false);
+  const [emaOutcomeMessage, setEmaOutcomeMessage] = useState("");
+  const [emaOutcomeReport, setEmaOutcomeReport] = useState<EmaReactionOutcomeReport | null>(null);
   const [featureHorizon, setFeatureHorizon] = useState("5");
   const [featureLoading, setFeatureLoading] = useState(false);
   const [featureMessage, setFeatureMessage] = useState("");
@@ -278,11 +450,27 @@ export default function App() {
     }
   }, []);
 
+  const refreshJournalProgress = useCallback(async () => {
+    try {
+      const response = await fetch("/api/journal/progress", { cache: "no-store" });
+      if (!response.ok) return;
+      setJournalProgress(await response.json());
+    } catch {
+      // Keep the last broker-confirmed snapshot visible while the local API reconnects.
+    }
+  }, []);
+
   useEffect(() => {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  useEffect(() => {
+    void refreshJournalProgress();
+    const timer = window.setInterval(() => void refreshJournalProgress(), 15000);
+    return () => window.clearInterval(timer);
+  }, [refreshJournalProgress]);
 
   const runScan = async () => {
     setLoading(true); setMessage("Refreshing the full Market Watch universe…");
@@ -298,6 +486,110 @@ export default function App() {
 
 
 
+
+  const runControl = async (action: "start" | "stop" | "close") => {
+    if (action === "close" && !window.confirm(
+      "CLOSE ALL KVR-OWNED DEMO POSITIONS? Manual and other-strategy positions will be left untouched. This cannot be undone."
+    )) return;
+    setControlBusy(true);
+    setControlMessage(action === "close" ? "Submitting KVR-only close requests and reconciling broker positions…" : action === "start" ? "Checking DEMO execution gates…" : "Pausing new entries…");
+    try {
+      const response = await fetch(`/api/control/${action}`, { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `${action.toUpperCase()} failed (${response.status})`);
+      if (action === "close") {
+        const close = body.close;
+        setControlMessage(close?.complete
+          ? "KVR basket confirmed flat. Manual and foreign positions were not targeted."
+          : `Close pending. Remaining KVR tickets: ${(close?.remaining_tickets ?? []).join(", ") || "broker reconciliation required"}`);
+      } else {
+        setControlMessage(body.message ?? `${action.toUpperCase()} command accepted.`);
+      }
+      await refresh();
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Control command failed");
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
+  const downloadJournal = async () => {
+    setControlBusy(true);
+    setControlMessage("Preparing execution journal CSV…");
+    try {
+      const response = await fetch("/api/journal.csv", { cache: "no-store" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Journal download failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `KVR_RAPID_FIRE_journal_${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setControlMessage("Execution journal downloaded.");
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Journal download failed");
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
+  const downloadEvidenceCsv = async (endpoint: string, filename: string) => {
+    setControlBusy(true);
+    setControlMessage("Preparing broker evidence export…");
+    try {
+      const response = await fetch(endpoint, { cache: "no-store" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Evidence export failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setControlMessage("Broker evidence export downloaded.");
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Evidence export failed");
+    } finally {
+      setControlBusy(false);
+    }
+  };
+
+  const downloadReconciledJournal = async () => {
+    setControlBusy(true);
+    setControlMessage("Reconciling broker deals by position identifier…");
+    try {
+      const response = await fetch("/api/journal/reconciled.csv", { cache: "no-store" });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Reconciled journal failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `KVR_RAPID_FIRE_reconciled_positions_${new Date().toISOString().replace(/[:.]/g, "-")}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setControlMessage("Reconciled broker position journal downloaded.");
+    } catch (error) {
+      setControlMessage(error instanceof Error ? error.message : "Reconciled journal download failed");
+    } finally {
+      setControlBusy(false);
+    }
+  };
 
   const runBacktest = async () => {
     const symbol = researchSymbol || data.ranked[0]?.symbol;
@@ -586,6 +878,208 @@ export default function App() {
     }
   };
 
+  const downloadScenarioOutcomeObservations = () => {
+    const observations = scenarioOutcomeReport?.observations ?? [];
+    if (!observations.length) {
+      setScenarioOutcomeMessage("There are no completed directional outcome rows to export.");
+      return;
+    }
+    const columns = [
+      "observed_at", "symbol", "m1_source_bar_time", "m5_source_bar_time",
+      "m15_source_bar_time", "m1_close_at_observation", "scenario",
+      "scenario_status", "direction", "support_points", "opposition_points",
+      "net_evidence_points", "supporting_evidence", "opposing_evidence",
+      "next_confirmation", "invalidation", "horizon_m1_bars",
+      "quote_midpoint_reference", "future_window_start_time",
+      "future_window_end_time", "future_window_bar_count", "exit_close_price",
+      "gross_directional_return_bps", "round_trip_cost_assumption_bps",
+      "net_directional_return_bps", "favourable_excursion_bps",
+      "adverse_excursion_bps", "outcome_label", "sampling_rule",
+    ] as const;
+    const lines = [
+      columns.join(","),
+      ...observations.map(row => columns.map(key =>
+        JSON.stringify(row[key] ?? "")
+      ).join(",")),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "KVR_RAPID_FIRE_scenario_outcomes_" +
+      new Date().toISOString().replace(/[:.]/g, "-") + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setScenarioOutcomeMessage("Exported " + observations.length + " row-level scenario outcomes.");
+  };
+  const downloadScenarioOutcomeSummary = () => {
+    const metrics = scenarioOutcomeReport?.metrics ?? [];
+    if (!metrics.length) {
+      setScenarioOutcomeMessage("There are no aggregate scenario metrics to export.");
+      return;
+    }
+    const columns = [
+      "symbol", "scenario", "scenario_status", "horizon_m1_bars",
+      "observation_count", "positive_net_follow_through_count",
+      "negative_net_follow_through_count", "flat_after_costs_count",
+      "positive_net_follow_through_rate", "mean_gross_directional_return_bps",
+      "mean_net_directional_return_bps", "median_net_directional_return_bps",
+      "mean_favourable_excursion_bps", "mean_adverse_excursion_bps",
+      "round_trip_cost_assumption_bps",
+    ] as const;
+    const lines = [
+      columns.join(","),
+      ...metrics.map(row => columns.map(key =>
+        JSON.stringify(row[key] ?? "")
+      ).join(",")),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "KVR_RAPID_FIRE_scenario_summary_" +
+      new Date().toISOString().replace(/[:.]/g, "-") + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setScenarioOutcomeMessage("Exported " + metrics.length + " aggregate scenario rows.");
+  };
+
+  const runScenarioOutcomeReplay = async () => {
+    const roundTripCosts: Record<string, number> = {};
+    for (const row of data.ranked) {
+      const values = multiCosts[row.symbol];
+      if (!values || values.spread.trim() === "" || values.commission.trim() === ""
+          || values.slippage.trim() === "") continue;
+      const spread = Number(values.spread);
+      const commission = Number(values.commission);
+      const slippage = Number(values.slippage);
+      if (![spread, commission, slippage].every(
+        value => Number.isFinite(value) && value >= 0
+      )) {
+        setScenarioOutcomeMessage(`Invalid non-negative cost assumptions for ${row.symbol}.`);
+        return;
+      }
+      roundTripCosts[row.symbol] = spread + commission + 2 * slippage;
+    }
+    if (!Object.keys(roundTripCosts).length) {
+      setScenarioOutcomeMessage(
+        "Enter explicit spread, commission and per-side slippage for at least one recorded instrument."
+      );
+      return;
+    }
+    setScenarioOutcomeLoading(true);
+    setScenarioOutcomeMessage("Replaying recorded hypotheses against strictly future closed M1 bars…");
+    setScenarioOutcomeReport(null);
+    try {
+      const response = await fetch("/api/research/scenario-outcomes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(roundTripCosts),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        throw new Error(body.detail ?? `Scenario replay failed (${response.status})`);
+      }
+      const result = body as ScenarioOutcomeReport;
+      setScenarioOutcomeReport(result);
+      setScenarioOutcomeMessage(
+        `Replay ${result.status}: ${result.diagnostics.evaluated_hypothesis_count} directional outcomes, ${result.diagnostics.incomplete_hypothesis_count} incomplete, ${result.diagnostics.missing_cost_count} missing cost assumptions.`
+      );
+    } catch (error) {
+      setScenarioOutcomeMessage(
+        error instanceof Error ? error.message : "Scenario outcome replay failed"
+      );
+    } finally {
+      setScenarioOutcomeLoading(false);
+    }
+  };
+
+
+  const downloadEmaReactionOutcomes = () => {
+    const rows = emaOutcomeReport?.observations ?? [];
+    if (!rows.length) return;
+    const columns: (keyof EmaReactionOutcomeObservation)[] = [
+      "observed_at", "symbol", "m1_source_bar_time", "ema", "event",
+      "reaction_state", "reaction_direction", "origin_side", "touch_count",
+      "distance_atr", "horizon_m1_bars", "quote_midpoint_reference",
+      "future_window_start_time", "future_window_end_time", "exit_close_price",
+      "gross_directional_return_bps", "round_trip_cost_assumption_bps",
+      "net_directional_return_bps", "favourable_excursion_bps",
+      "adverse_excursion_bps", "outcome_label", "sampling_rule",
+    ];
+    const lines = [
+      columns.join(","),
+      ...rows.map(row => columns.map(key => JSON.stringify(row[key] ?? "")).join(",")),
+    ];
+    const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "KVR_RAPID_FIRE_ema_reaction_outcomes_" +
+      new Date().toISOString().replace(/[:.]/g, "-") + ".csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
+  const runEmaReactionOutcomeReplay = async () => {
+    const roundTripCosts: Record<string, number> = {};
+    for (const row of data.ranked) {
+      const values = multiCosts[row.symbol];
+      if (!values || values.spread.trim() === "" || values.commission.trim() === ""
+          || values.slippage.trim() === "") continue;
+      const spread = Number(values.spread);
+      const commission = Number(values.commission);
+      const slippage = Number(values.slippage);
+      if (![spread, commission, slippage].every(
+        value => Number.isFinite(value) && value >= 0
+      )) {
+        setEmaOutcomeMessage("Invalid non-negative cost assumptions for " + row.symbol + ".");
+        return;
+      }
+      roundTripCosts[row.symbol] = spread + commission + 2 * slippage;
+    }
+    if (!Object.keys(roundTripCosts).length) {
+      setEmaOutcomeMessage(
+        "Enter explicit spread, commission and per-side slippage for at least one recorded instrument."
+      );
+      return;
+    }
+    setEmaOutcomeLoading(true);
+    setEmaOutcomeMessage("Replaying confirmed EMA reactions against future closed M1 bars…");
+    setEmaOutcomeReport(null);
+    try {
+      const response = await fetch("/api/research/ema-reaction-outcomes", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(roundTripCosts),
+      });
+      const body = await response.json();
+      if (!response.ok) {
+        throw new Error(body.detail ?? "EMA reaction replay failed (" + response.status + ")");
+      }
+      const result = body as EmaReactionOutcomeReport;
+      setEmaOutcomeReport(result);
+      setEmaOutcomeMessage(
+        "Replay " + result.status + ": " +
+        result.diagnostics.evaluated_reaction_horizon_count + " reaction outcomes, " +
+        result.diagnostics.incomplete_horizon_count + " incomplete, " +
+        result.diagnostics.overlapping_window_skip_count + " overlapping windows skipped."
+      );
+    } catch (error) {
+      setEmaOutcomeMessage(
+        error instanceof Error ? error.message : "EMA reaction outcome replay failed"
+      );
+    } finally {
+      setEmaOutcomeLoading(false);
+    }
+  };
+
   const updateMultiCost = (symbol: string, field: keyof CostInputs, value: string) => {
     setMultiCosts(current => {
       const previous = current[symbol] ?? { spread: "", commission: "", slippage: "" };
@@ -657,6 +1151,25 @@ export default function App() {
   };
 
   const connected = data.connection === "CONNECTED";
+  const accountIdentityFault = (data.last_error ?? "")
+    .toLowerCase()
+    .includes("account identity changed");
+  const performanceBreakdownRows = journalProgress
+    ? [
+        ...journalProgress.descriptive_performance.by_symbol.map((item) => ({
+          dimension: "Symbol",
+          ...item,
+        })),
+        ...journalProgress.descriptive_performance.by_direction.map((item) => ({
+          dimension: "Direction",
+          ...item,
+        })),
+        ...journalProgress.descriptive_performance.by_signal_regime.map((item) => ({
+          dimension: "Signal regime",
+          ...item,
+        })),
+      ]
+    : [];
   return <main className="shell">
     <header className="topbar">
       <div><p className="eyebrow">KANDA DEVOPS · TRADING SYSTEMS</p>
@@ -665,7 +1178,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>Modification disabled</span><span>Position closing disabled</span></section>
+    <nav className="section-nav" aria-label="Dashboard sections">\n      <a href="#scanner">Overview</a>\n      <a href="#execution">Execution</a>\n      <a href="#evidence">Trade evidence</a>\n      <a href="#opportunities">Opportunities</a>\n      <a href="#research">Research lab</a>\n      <a href="#diagnostics">Diagnostics</a>\n    </nav>\n\n    <section className="safety-strip"><b>{accountIdentityFault ? "ACCOUNT IDENTITY MISMATCH" : data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{accountIdentityFault ? "MT5 DEMO account changed; all KVR operations are blocked until restart" : data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +{fmt(data.basket_profit_target_usd ?? 10, 2)} {data.currency ?? "account currency"}</span><span>Basket P/L: {data.basket_management?.basket_floating_pnl == null ? "waiting for monitor" : `${fmt(data.basket_management.basket_floating_pnl, 2)} ${data.currency ?? ""}`}</span><span>Close scope: KVR magic only</span></section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
@@ -675,24 +1188,75 @@ export default function App() {
       <Metric label="Confirmed triggers" value={String(data.ranked.filter(row => row.setup).length)} sub="Pullback + breakout on closed M1" />
     </section>
 
-    <section className="toolbar panel">
+    <section id="scanner" className="toolbar panel">
       <div><h2>Market Intelligence Scanner</h2><p className="muted">Automatic refresh · {data.scan_interval_seconds}s scan cycle</p></div>
       <div className="actions"><button onClick={() => void runScan()} disabled={loading || !connected}>{loading ? "Scanning…" : "Refresh scan"}</button><button className="secondary" onClick={exportCsv} disabled={!data.ranked.length}>Export CSV</button></div>
     </section>
 
-    {(message || data.last_error) && <div className="notice">{data.last_error ?? message}</div>}
-    <section className="panel table-panel">
+    <section id="execution" className="toolbar panel control-panel">
+      <div>
+        <h2>Execution Controls</h2>
+        <p className="muted">DEMO only · Global basket harvest target +{fmt(data.basket_profit_target_usd ?? 10, 2)} {data.currency ?? "account currency"} · Stop pauses new entries but keeps position management active</p>
+        <p className={data.execution_active ? "control-state active" : "control-state"}>{data.execution_active ? "AUTOMATED ENTRIES ACTIVE" : "NEW ENTRIES PAUSED"} · {data.execution_mode}</p>
+      </div>
+      <div className="actions control-actions">
+        <button onClick={() => void runControl("start")} disabled={controlBusy || !connected || Boolean(data.execution_active)}>START</button>
+        <button className="secondary" onClick={() => void runControl("stop")} disabled={controlBusy || !Boolean(data.execution_active)}>STOP</button>
+        <button className="danger" onClick={() => void runControl("close")} disabled={controlBusy || !connected}>CLOSE KVR POSITIONS</button>
+        <button className="secondary" onClick={() => void downloadJournal()} disabled={controlBusy}>DOWNLOAD JOURNAL</button>
+        <button className="secondary" onClick={() => void downloadReconciledJournal()} disabled={controlBusy || !connected}>DOWNLOAD RECONCILED TRADES</button>
+      </div>
+    </section>
+
+    <section id="evidence" className="panel research-results">
+      <div className="research-heading">
+        <div><h2>Broker-confirmed trade evidence</h2><p className="muted">Unique MT5 positions · DEMO magic-number records · target 500 closed positions</p></div>
+        <div className="actions">
+          <button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/archive.csv", "KVR_RAPID_FIRE_broker_deals.csv")} disabled={!journalProgress}>DOWNLOAD BROKER DEALS</button>
+          <button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/campaigns.csv", "KVR_RAPID_FIRE_campaign_reconciliation.csv")} disabled={!journalProgress}>DOWNLOAD CAMPAIGNS</button>
+          <button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/ema-interactions.csv", "KVR_RAPID_FIRE_ema_interactions.csv")} disabled={!connected}>DOWNLOAD EMA INTERACTIONS</button>
+        </div>
+      </div>
+      {journalProgress ? <>
+        <div className="research-metrics">
+          <Metric featured tone={journalProgress.realized_total_net_pnl >= 0 ? "positive" : "negative"} label="REALIZED TOTAL P/L" value={`${journalProgress.realized_total_net_pnl >= 0 ? "+" : ""}${fmt(journalProgress.realized_total_net_pnl, 2)} ${data.currency ?? ""}`} sub={`All KVR broker positions · includes booked partial exits and costs · excludes floating P/L`} />
+          <Metric label="Verified closed P/L" value={`${journalProgress.realized_verified_net_pnl >= 0 ? "+" : ""}${fmt(journalProgress.realized_verified_net_pnl, 2)} ${data.currency ?? ""}`} sub="Fully closed positions without reconciliation flags" />
+          <Metric label="Completed positions" value={`${journalProgress.completed_position_count}/${journalProgress.target_completed_positions}`} sub={`${journalProgress.remaining_to_target} remaining to target`} />
+          <Metric label="Archived broker deals" value={String(journalProgress.archived_deal_count)} sub={`${journalProgress.position_count} unique positions`} />
+          <Metric label="Campaign-linked positions" value={String(journalProgress.campaign_linked_position_count)} sub={`${journalProgress.completed_campaign_linked_count} completed and matched`} />
+        </div>
+        <p className="muted">Descriptive DEMO sample: {journalProgress.descriptive_performance.position_count} closed positions · win rate {journalProgress.descriptive_performance.win_rate == null ? "—" : `${(journalProgress.descriptive_performance.win_rate * 100).toFixed(1)}%`} · profit factor {journalProgress.descriptive_performance.profit_factor == null ? "—" : fmt(journalProgress.descriptive_performance.profit_factor, 2)} · average net {journalProgress.descriptive_performance.average_net_pnl == null ? "—" : fmt(journalProgress.descriptive_performance.average_net_pnl, 2)} {data.currency ?? ""} · median hold {journalProgress.descriptive_performance.median_holding_seconds == null ? "—" : `${journalProgress.descriptive_performance.median_holding_seconds}s`}</p>
+        <p className="muted">{journalProgress.descriptive_performance.interpretation}</p>
+        {performanceBreakdownRows.length > 0 && <div className="table-wrap">
+          <table>
+            <thead><tr><th>Dimension</th><th>Group</th><th>Trades</th><th>Win rate</th><th>Profit factor</th><th>Average net P/L</th></tr></thead>
+            <tbody>{performanceBreakdownRows.map((item) => <tr key={`${item.dimension}-${item.key}`}>
+              <td>{item.dimension}</td><td>{item.key}</td><td>{item.position_count}</td>
+              <td>{item.win_rate == null ? "—" : `${(item.win_rate * 100).toFixed(1)}%`}</td>
+              <td>{item.profit_factor == null ? "—" : fmt(item.profit_factor, 2)}</td>
+              <td>{item.average_net_pnl == null ? "—" : fmt(item.average_net_pnl, 2)} {data.currency ?? ""}</td>
+            </tr>)}</tbody>
+          </table>
+        </div>}
+        <p className="muted">Signal context: {journalProgress.signal_context_complete_count} complete · {journalProgress.signal_context_partial_count} partial · {journalProgress.signal_context_conflict_count} conflicting</p>
+        <p className="muted">Open: {journalProgress.open_position_count} · Partial: {journalProgress.partially_closed_position_count} · Review required: {journalProgress.review_required_position_count} · Partial campaign links: {journalProgress.campaign_partial_match_position_count} · Unmatched: {journalProgress.campaign_unmatched_position_count} · Multiple campaigns: {journalProgress.campaign_multiple_match_review_count}</p>
+        <p className="muted">Last archive sync: {journalProgress.last_sync ? new Date(journalProgress.last_sync).toLocaleString() : "Waiting for first broker-history sync"}{journalProgress.last_sync_error ? ` · Sync warning: ${journalProgress.last_sync_error}` : ""}</p>
+      </> : <p className="muted">Waiting for the local DEMO broker archive to initialize. No trade count is assumed before MT5 history is captured.</p>}
+    </section>
+
+    {(controlMessage || message || data.last_error || data.basket_monitor_error || data.ema_journal_errors?.length || data.timeframe_context_errors?.length || data.scenario_journal_errors?.length || data.ema_tick_history_errors?.length) && <div className="notice">{controlMessage || data.basket_monitor_error || data.last_error || (data.ema_journal_errors?.length ? `EMA evidence journal write errors: ${data.ema_journal_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.timeframe_context_errors?.length ? `M5/M15 context errors: ${data.timeframe_context_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.scenario_journal_errors?.length ? `Scenario journal errors: ${data.scenario_journal_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.ema_tick_history_errors?.length ? `EMA tick-history fallback/errors: ${data.ema_tick_history_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || message}</div>}
+    <section id="opportunities" className="panel table-panel">
       <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Sorted by eligibility and transparent 0–100 score</p></div>
-        <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
+        <div className="actions"><button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/scenarios.csv", "KVR_RAPID_FIRE_scenario_hypotheses.csv")} disabled={!connected}>DOWNLOAD SCENARIO EVIDENCE</button><select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
           <option value="ALL">All instruments</option><option value="ELIGIBLE">Eligible only</option><option value="BUY">BUY bias</option><option value="SELL">SELL bias</option><option value="NEUTRAL">Neutral</option>
-        </select></div>
-      <div className="table-wrap"><table><thead><tr><th>#</th><th>Instrument</th><th>Status</th><th>Trigger</th><th>Bias</th><th>Regime</th><th>Score</th><th>Close</th><th>ATR(14)</th><th>Spread/ATR</th><th>Data gaps</th><th>Max gap (s)</th><th>Bad OHLC</th><th>Assessment</th></tr></thead>
+        </select></div></div>
+      <div className="table-wrap"><table><thead><tr><th>#</th><th>Instrument</th><th>Status</th><th>Trigger</th><th>Bias</th><th>Regime</th><th>Score</th><th>Close</th><th>ATR(14)</th><th>Spread/ATR</th><th>EMA live interaction</th><th>EMA tick feed</th><th>Tick dynamics</th><th>MTF context</th><th>Scenario view</th><th>Data gaps</th><th>Max gap (s)</th><th>Bad OHLC</th><th>Assessment</th></tr></thead>
         <tbody>{visible.map((row,index) => <tr key={row.symbol}><td>{index+1}</td><td className="symbol">{row.symbol}</td>
           <td><span className={`pill ${row.eligible ? "eligible" : "rejected"}`}>{row.eligible ? "TREND" : "FILTERED"}</span></td>
           <td><span className={`pill ${row.setup ? "eligible" : "rejected"}`}>{row.setup ? "READY" : "WAIT"}</span></td>
           <td className={row.direction.toLowerCase()}>{row.direction}</td><td>{row.regime}</td><td className="score">{fmt(row.score,1)}</td>
-          <td>{fmt(row.close)}</td><td>{fmt(row.atr)}</td><td>{fmt(row.spread_atr_fraction,3)}</td><td>{row.history_quality?.gap_count ?? "—"}</td><td>{row.history_quality?.max_gap_seconds ?? "—"}</td><td>{row.history_quality?.invalid_ohlc_count ?? "—"}</td><td className="reason">{row.reason}</td></tr>)}
-          {!visible.length && <tr><td colSpan={14} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
+          <td>{fmt(row.close)}</td><td>{fmt(row.atr)}</td><td>{fmt(row.spread_atr_fraction,3)}</td><td>{row.ema_interactions?.filter(item => item.event !== "CLEAR" || item.reaction_state !== "NONE").map(item => `${item.ema} ${item.event} / ${item.reaction_state}${item.reaction_direction !== "NONE" ? ` ${item.reaction_direction}` : ""}`).join(" · ") || "—"}</td><td>{row.ema_tick_feed ? `${row.ema_tick_feed.status} · ${row.ema_tick_feed.ticks_processed}/${row.ema_tick_feed.ticks_received}${row.ema_tick_feed.ticks_skipped_no_m1_context ? ` · NO M1 CONTEXT ${row.ema_tick_feed.ticks_skipped_no_m1_context}` : ""}${row.ema_tick_feed.batch_limit_reached ? " · LIMIT" : ""}` : "—"}</td><td>{row.tick_dynamics ? `${row.tick_dynamics.status} · ${row.tick_dynamics.quote_direction} ${fmt(row.tick_dynamics.price_change_bps,1)} bps · ${fmt(row.tick_dynamics.tick_rate_per_second,1)} ticks/s · spread ×${row.tick_dynamics.spread_expansion_ratio == null ? "—" : fmt(row.tick_dynamics.spread_expansion_ratio,2)}` : "—"}</td><td>{row.multi_timeframe_context ? `${row.multi_timeframe_context.alignment} ${row.multi_timeframe_context.directional_bias} · M15 ${row.multi_timeframe_context.m15_ema_bias} · M5 ${row.multi_timeframe_context.m5_structure_bias} · ${row.multi_timeframe_context.m5_structure_event} · ${row.multi_timeframe_context.m5_liquidity_sweep}${row.multi_timeframe_context.m5_equal_high_liquidity ? " · EQH" : ""}${row.multi_timeframe_context.m5_equal_low_liquidity ? " · EQL" : ""}` : "—"}</td><td>{row.scenario_analysis ? `${row.scenario_analysis.favored_scenario} · ${row.scenario_analysis.scenarios.slice(0,2).map(item => `${item.scenario} ${item.status} +${item.support_points}/-${item.opposition_points} (net ${item.net_evidence_points})`).join(" / ")} · ${row.scenario_analysis.calibration_status}` : "—"}</td><td>{row.history_quality?.gap_count ?? "—"}</td><td>{row.history_quality?.max_gap_seconds ?? "—"}</td><td>{row.history_quality?.invalid_ohlc_count ?? "—"}</td><td className="reason">{row.reason}</td></tr>)}
+          {!visible.length && <tr><td colSpan={19} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
         </tbody></table></div>
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
       {data.execution_report && <p className="muted">Execution cycle: {data.execution_report.submitted} order(s) submitted · {data.execution_report.blocked.length} blocked · mode {data.execution_report.mode}</p>}
@@ -700,12 +1264,12 @@ export default function App() {
     </section>
 
 
-    <section className="panel research-panel">
+    <section id="research" className="panel research-panel">
       <div className="research-heading">
         <div><h2>Historical M1 Research Backtest</h2><p className="muted">DEMO MT5 history · next-bar-open entries · fixed holding horizon · no execution</p></div>
         <span className="research-tag">READ ONLY</span>
       </div>
-      <div className="research-controls">
+      <nav className="research-subnav" aria-label="Research workspaces">\n        <a href="#research-backtest">Single-symbol backtest</a>\n        <a href="#research-market">Market Watch validation</a>\n        <a href="#research-ema">EMA reaction audit</a>\n        <a href="#research-walkforward">Walk-forward</a>\n        <a href="#research-modelbatch">Predictive portfolio</a>\n        <a href="#research-journal">Trade journal</a>\n      </nav>\n      <div id="research-backtest" className="research-controls">
         <label>Market Watch symbol
           <select value={researchSymbol || data.ranked[0]?.symbol || ""} onChange={e => setResearchSymbol(e.target.value)} disabled={!data.ranked.length}>
             {data.ranked.map(row => <option key={row.symbol} value={row.symbol}>{row.symbol}</option>)}
@@ -756,9 +1320,9 @@ export default function App() {
         <p className="research-disclaimer">{modelReport.report.interpretation}</p>
       </div>}
       <p className="muted">Feature export creates time-aligned predictors from current and earlier completed candles, plus a future close-to-close target. Target columns are labels only, never live inputs.</p>
-      <div className="multi-research">
+      <div id="research-market" className="multi-research">
         <h3>Full Market Watch empirical validation</h3>
-        <p className="muted">Set costs independently for each instrument. Instruments without all three assumptions are skipped; no Gold assumptions are copied to other markets.</p>
+        <p className="muted">Set costs independently for each instrument. Instruments without all three assumptions are skipped; no Gold assumptions are copied to other markets. Scenario replay uses spread RT + commission RT + 2 × slippage per side as its round-trip cost assumption.</p>
         <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Spread RT (bps)</th><th>Commission RT (bps)</th><th>Slippage / side (bps)</th></tr></thead>
           <tbody>{data.ranked.map(row => {
             const values = multiCosts[row.symbol] ?? { spread: "", commission: "", slippage: "" };
@@ -777,7 +1341,96 @@ export default function App() {
         <button onClick={() => void runPredictiveWalkForwardAll()} disabled={!connected || !data.ranked.length || walkForwardLoading}>
           {walkForwardLoading ? "Running predictive walk-forward…" : "Run predictive walk-forward across Market Watch"}
         </button>
-        {walkForwardMessage && <div className="notice">{walkForwardMessage}</div>}
+        <button onClick={() => void runScenarioOutcomeReplay()} disabled={!connected || scenarioOutcomeLoading}>
+          {scenarioOutcomeLoading ? "Replaying scenario outcomes…" : "Replay recorded scenario hypotheses"}
+        </button>
+        {scenarioOutcomeMessage && <div className="notice">{scenarioOutcomeMessage}</div>}
+        {scenarioOutcomeReport && <>
+          <button className="secondary" onClick={downloadScenarioOutcomeSummary} disabled={!scenarioOutcomeReport.metrics.length}>DOWNLOAD AGGREGATE SUMMARY CSV ({scenarioOutcomeReport.metrics.length})</button>
+          <button className="secondary" onClick={downloadScenarioOutcomeObservations} disabled={!scenarioOutcomeReport.observations.length}>
+            DOWNLOAD ROW-LEVEL OUTCOME CSV ({scenarioOutcomeReport.observations.length})
+          </button>
+          <p className="research-disclaimer">{scenarioOutcomeReport.interpretation}</p>
+          <p className="muted">
+            {scenarioOutcomeReport.measurement} · horizons: {scenarioOutcomeReport.horizons_m1_bars.join(", ")} M1 bars ·
+            unique source bars: {scenarioOutcomeReport.diagnostics.unique_source_bar_count} ·
+            overlapping windows skipped: {scenarioOutcomeReport.diagnostics.overlapping_snapshot_horizon_skip_count} ·
+            calibration: {scenarioOutcomeReport.calibration_status}
+          </p>
+          <div className="table-wrap"><table>
+            <thead><tr>
+              <th>Instrument</th><th>Scenario</th><th>Class</th><th>Horizon</th>
+              <th>Samples</th><th>Positive net</th><th>Mean net (bps)</th>
+              <th>Median net (bps)</th><th>MFE (bps)</th><th>MAE (bps)</th><th>Costs (bps)</th>
+            </tr></thead>
+            <tbody>{scenarioOutcomeReport.metrics.map((item,index) => <tr key={`${item.symbol}-${item.scenario}-${item.horizon_m1_bars}-${index}`}>
+              <td className="symbol">{item.symbol}</td><td>{item.scenario}</td><td>{item.scenario_status}</td>
+              <td>{item.horizon_m1_bars}</td><td>{item.observation_count}</td>
+              <td>{formatPercent(item.positive_net_follow_through_rate)}</td>
+              <td>{fmt(item.mean_net_directional_return_bps,1)}</td>
+              <td>{fmt(item.median_net_directional_return_bps,1)}</td>
+              <td>{fmt(item.mean_favourable_excursion_bps,1)}</td>
+              <td>{fmt(item.mean_adverse_excursion_bps,1)}</td>
+              <td>{fmt(item.round_trip_cost_assumption_bps,1)}</td>
+            </tr>)}
+              {!scenarioOutcomeReport.metrics.length && <tr><td colSpan={11} className="empty">No complete directional outcome samples are available yet.</td></tr>}
+            </tbody>
+          </table></div>
+          {(scenarioOutcomeReport.history_errors?.length || scenarioOutcomeReport.diagnostics.invalid_history_symbols.length) ? <div className="notice">
+            History warnings: {[...(scenarioOutcomeReport.history_errors ?? []), ...scenarioOutcomeReport.diagnostics.invalid_history_symbols].map(item => `${item.symbol}: ${item.error}`).join(" · ")}
+          </div> : null}
+        </>}
+
+        <div id="research-ema" className="panel research-panel">
+          <div><h3>EMA Touch / Reaction Outcome Audit</h3>
+            <p className="muted">Confirmed EMA rejection, penetration and reclaim episodes · future closed M1 candles · explicit costs</p>
+          </div>
+          <button onClick={() => void runEmaReactionOutcomeReplay()} disabled={!connected || emaOutcomeLoading}>
+            {emaOutcomeLoading ? "Replaying EMA reactions…" : "Replay confirmed EMA reactions"}
+          </button>
+          {emaOutcomeMessage && <div className="notice">{emaOutcomeMessage}</div>}
+          {emaOutcomeReport && <>
+            <button className="secondary" onClick={downloadEmaReactionOutcomes} disabled={!emaOutcomeReport.observations.length}>
+              DOWNLOAD EMA REACTION OUTCOMES CSV ({emaOutcomeReport.observations.length})
+            </button>
+            <p className="research-disclaimer">{emaOutcomeReport.interpretation}</p>
+            <p className="muted">
+              {emaOutcomeReport.measurement} · horizons: {emaOutcomeReport.horizons_m1_bars.join(", ")} M1 bars ·
+              confirmed reactions: {emaOutcomeReport.diagnostics.confirmed_reaction_count} ·
+              overlapping windows skipped: {emaOutcomeReport.diagnostics.overlapping_window_skip_count} ·
+              calibration: {emaOutcomeReport.calibration_status}
+            </p>
+            <div className="table-wrap"><table>
+              <thead><tr>
+                <th>Instrument</th><th>EMA</th><th>Reaction</th><th>Direction</th>
+                <th>Horizon</th><th>Samples</th><th>Positive net rate</th><th>Positive / Negative / Flat</th>
+                <th>Mean net (bps)</th><th>Median net (bps)</th><th>MFE (bps)</th>
+                <th>MAE (bps)</th><th>Costs (bps)</th>
+              </tr></thead>
+              <tbody>{emaOutcomeReport.metrics.map((item,index) =>
+                <tr key={item.symbol + "-" + item.ema + "-" + item.reaction_state + "-" + item.horizon_m1_bars + "-" + index}>
+                  <td className="symbol">{item.symbol}</td><td>{item.ema}</td>
+                  <td>{item.reaction_state}</td><td>{item.reaction_direction}</td>
+                  <td>{item.horizon_m1_bars}</td><td>{item.observation_count}</td>
+                  <td>{formatPercent(item.positive_net_follow_through_rate)}</td>
+                  <td>{item.positive_net_follow_through_count} / {item.negative_net_follow_through_count} / {item.flat_after_costs_count}</td>
+                  <td>{fmt(item.mean_net_directional_return_bps,1)}</td>
+                  <td>{fmt(item.median_net_directional_return_bps,1)}</td>
+                  <td>{fmt(item.mean_favourable_excursion_bps,1)}</td>
+                  <td>{fmt(item.mean_adverse_excursion_bps,1)}</td>
+                  <td>{fmt(item.round_trip_cost_assumption_bps,1)}</td>
+                </tr>
+              )}
+                {!emaOutcomeReport.metrics.length && <tr><td colSpan={13} className="empty">No complete confirmed EMA reaction outcomes are available yet.</td></tr>}
+              </tbody>
+            </table></div>
+            {(emaOutcomeReport.history_errors?.length || emaOutcomeReport.diagnostics.invalid_history_symbols.length) ? <div className="notice">
+              History warnings: {[...(emaOutcomeReport.history_errors ?? []), ...emaOutcomeReport.diagnostics.invalid_history_symbols].map(item => item.symbol + ": " + item.error).join(" · ")}
+            </div> : null}
+          </>}
+        </div>
+
+        <div id="research-walkforward" className="research-anchor" />\n        {walkForwardMessage && <div className="notice">{walkForwardMessage}</div>}
         {walkForwardReport && <>
           <div className="research-metrics">
             <Metric label="Universe" value={String(walkForwardReport.universe_count)} sub="Visible Market Watch instruments" />
@@ -879,7 +1532,7 @@ export default function App() {
             </table></div>
           </div>)}
         </>}
-        {modelBatchMessage && <div className="notice">{modelBatchMessage}</div>}
+        <div id="research-modelbatch" className="research-anchor" />\n        {modelBatchMessage && <div className="notice">{modelBatchMessage}</div>}
         {modelBatchReport && <>
           <div className="research-metrics">
             <Metric label="Universe" value={String(modelBatchReport.universe_count)} sub="Visible Market Watch instruments" />
@@ -946,7 +1599,7 @@ export default function App() {
         <p className="research-disclaimer">{multiReport.interpretation}</p></>}
       </div>
 
-      {backtestMessage && <div className="notice">{backtestMessage}</div>}
+      <div id="research-journal" className="research-anchor" />\n      {backtestMessage && <div className="notice">{backtestMessage}</div>}
       {backtest && <div className="research-results">
         <div className="research-metrics">
           <Metric label="Symbol" value={backtest.symbol} sub={`${backtest.trade_count} non-overlapping trades`} />
@@ -969,15 +1622,16 @@ export default function App() {
       </div>}
     </section>
 
-    <section className="lower-grid">
-      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>No order, modify, or close methods exposed by adapter</li></ul></article>
+    <section id="diagnostics" className="lower-grid">
+      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>Order entry requires explicit DEMO arming</li><li>Manual close targets KVR magic-number positions only</li><li>Stop pauses entries while configured protection remains active</li><li>Execution events are recorded in the downloadable journal</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
       </article>
     </section>
-    <footer>Research first. Validate every edge. Execution remains disabled by design.</footer>
+    <footer>DEMO only. START requires explicit local arming. STOP pauses new entries; CLOSE closes KVR-owned positions only.</footer>
   </main>;
 }
-function Metric({label,value,sub}:{label:string;value:string;sub:string}) {
-  return <article className="metric"><p>{label}</p><strong>{value}</strong><small>{sub}</small></article>;
+function Metric({label,value,sub,featured=false,tone}:{label:string;value:string;sub:string;featured?:boolean;tone?:"positive"|"negative"}) {
+  const className = ["metric", featured ? "realized-total" : "", tone ?? ""].filter(Boolean).join(" ");
+  return <article className={className}><p>{label}</p><strong>{value}</strong><small>{sub}</small></article>;
 }
