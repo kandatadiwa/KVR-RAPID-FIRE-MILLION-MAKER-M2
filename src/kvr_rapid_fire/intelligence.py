@@ -153,8 +153,13 @@ def assess_symbol(
     setup = eligible and int(bars[-1].get("time", 0)) > 0
     signal_time = int(bars[-1].get("time", 0))
     entry_price = ask if direction == "BUY" else bid
+    # Keep a take-profit target while omitting broker-side stop-loss placement.
     stop_loss = 0.0
-    take_profit = 0.0
+    take_profit = (
+        entry_price + 2.0 * atr_value if direction == "BUY"
+        else entry_price - 2.0 * atr_value if direction == "SELL"
+        else 0.0
+    )
     trigger_price = 0.0
     if setup:
         reason = "M1_EMA_DIRECTION_ENTRY"
