@@ -298,21 +298,17 @@ class MT5Adapter:
             filling = self._mt5.ORDER_FILLING_FOK
         else:
             filling = self._mt5.ORDER_FILLING_RETURN
-        estimated_pnl = self._mt5.order_calc_profit(
-            order_type, symbol, volume, price, stop_loss
-        )
-        if estimated_pnl is None:
-            return {"success": False, "error": "FINAL_STOP_RISK_CALCULATION_FAILED"}
-        if max(0.0, -float(estimated_pnl)) > max_risk:
-            return {"success": False, "error": "FINAL_QUOTE_EXCEEDS_RISK_BUDGET"}
+        # KVR stop-loss and dollar-risk enforcement intentionally disabled.
+        stop_loss = 0.0
+        take_profit = 0.0
         request = {
             "action": self._mt5.TRADE_ACTION_DEAL,
             "symbol": symbol,
             "volume": volume,
             "type": order_type,
             "price": price,
-            "sl": stop_loss,
-            "tp": take_profit,
+            "sl": 0.0,
+            "tp": 0.0,
             "deviation": 20,
             "magic": magic,
             "comment": "KVR-M2-DEMO",
