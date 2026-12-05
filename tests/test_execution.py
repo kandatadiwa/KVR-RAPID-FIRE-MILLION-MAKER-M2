@@ -83,7 +83,7 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert len(adapter.sent) == 6
     assert {order["volume"] for order in adapter.sent} == {0.01}
     assert all(order["stop_loss"] == 0.0 for order in adapter.sent)
-    assert all(order["take_profit"] == 0.0 for order in adapter.sent)
+    assert all(order["take_profit"] > 0.0 for order in adapter.sent)
 
     with open(engine.journal_path, encoding="utf-8") as handle:
         events = [json.loads(line) for line in handle]
@@ -97,6 +97,7 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert all(event["requested_volume"] == event["volume"] for event in submitted)
     assert all(event["signal_reference_price"] > 0 for event in submitted)
     assert all(event["signal_stop_loss"] == 0 for event in submitted)
+    assert all(event["signal_take_profit"] > 0 for event in submitted)
 
 
 def test_stale_live_tick_block_includes_quote_age_and_timestamp_diagnostics():
