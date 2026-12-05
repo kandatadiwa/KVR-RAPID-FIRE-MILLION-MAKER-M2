@@ -19,7 +19,8 @@ class DemoExecutionEngine:
         max_spread_atr_fraction: float = 0.15, magic: int = 26112901,
         trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
         trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
-        basket_profit_target_usd: float = 10.0, journal_path: str = "data/execution_journal.jsonl",
+        basket_profit_target_usd: float = 10.0, magic: int = 26112901,
+        journal_path: str = "data/execution_journal.jsonl",
     ) -> None:
         if (
             risk_per_trade <= 0
@@ -39,6 +40,8 @@ class DemoExecutionEngine:
         self.max_total_open_risk = max_total_open_risk
         self.max_positions_per_asset = max_positions_per_asset
         self.max_spread_atr_fraction = max_spread_atr_fraction
+        if not isinstance(magic, int) or isinstance(magic, bool) or magic <= 0:
+            raise ValueError("magic must be a positive integer")
         self.magic = magic
         self.trailing_enabled = False  # stop management disabled with KVR stop-loss removal
         self.trailing_activation_r = trailing_activation_r
