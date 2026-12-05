@@ -247,6 +247,7 @@ class MT5Adapter:
             "swap": float(row.swap),
             "time": int(row.time),
             "time_msc": int(getattr(row, "time_msc", 0)),
+            "comment": str(getattr(row, "comment", "")),
         } for row in rows]
 
     def pending_orders(self) -> list[dict[str, Any]]:
@@ -274,7 +275,8 @@ class MT5Adapter:
 
     def submit_market_order(
         self, *, symbol: str, direction: str, volume: float,
-        stop_loss: float, take_profit: float, magic: int, max_risk: float
+        stop_loss: float, take_profit: float, magic: int, max_risk: float,
+        comment: str = "KVR-M2-DEMO",
     ) -> dict[str, Any]:
         self._require_connection()
         account = self.account_snapshot()
@@ -310,7 +312,7 @@ class MT5Adapter:
             "tp": take_profit,
             "deviation": 20,
             "magic": magic,
-            "comment": "KVR-M2-DEMO",
+            "comment": comment[:31],
             "type_time": self._mt5.ORDER_TIME_GTC,
             "type_filling": filling,
         }
