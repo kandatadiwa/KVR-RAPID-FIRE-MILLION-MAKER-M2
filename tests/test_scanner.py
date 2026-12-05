@@ -127,9 +127,15 @@ def test_scanner_keeps_symbol_assessment_when_ema_quote_inputs_are_unavailable(m
 
     report = MarketScanner(adapter).scan()
 
-    assert report["assessed_count"] == 1
-    assert report["ranked"][0]["eligible"] is False
-    assert report["ranked"][0]["ema_interactions"] is None
+    if missing == "info":
+        # Without metadata, the strict asset whitelist must fail closed.
+        assert report["assessed_count"] == 0
+        assert report["rejected_symbols"] == ["EURUSD"]
+        assert report["ranked"] == []
+    else:
+        assert report["assessed_count"] == 1
+        assert report["ranked"][0]["eligible"] is False
+        assert report["ranked"][0]["ema_interactions"] is None
     assert report["ema_journal_errors"] == []
 
 
