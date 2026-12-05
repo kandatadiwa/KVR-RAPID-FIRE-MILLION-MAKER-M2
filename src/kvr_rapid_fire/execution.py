@@ -143,7 +143,7 @@ class DemoExecutionEngine:
         if len(rows) == 0:
             return {"accepted": True, "ticket": ticket, "already_closed": True}
         live: Any = rows[0]
-        position_type = int(getattr(live, "type"))
+        position_type: int = int(getattr(rows[0], "type"))
         live_direction = (
             "BUY" if position_type == int(mt5.POSITION_TYPE_BUY)
             else "SELL" if position_type == int(mt5.POSITION_TYPE_SELL)
@@ -152,7 +152,7 @@ class DemoExecutionEngine:
         current = {
             "ticket": int(live.ticket), "magic": int(live.magic),
             "symbol": str(live.symbol), "type": live_direction,
-            "volume": float(getattr(live, "volume")),
+            "volume": float(getattr(rows[0], "volume")),
         }
         if int(current.get("magic") or 0) != self.magic:
             return {"accepted": False, "ticket": ticket, "error": "POSITION_OWNERSHIP_MISMATCH"}
