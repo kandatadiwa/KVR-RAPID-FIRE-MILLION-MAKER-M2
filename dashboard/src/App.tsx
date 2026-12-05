@@ -12,7 +12,7 @@ type Assessment = {
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_active?: boolean; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_active?: boolean; basket_profit_target_usd?: number; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -1178,7 +1178,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{accountIdentityFault ? "ACCOUNT IDENTITY MISMATCH" : data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{accountIdentityFault ? "MT5 DEMO account changed; all KVR operations are blocked until restart" : data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +5.00 {data.currency ?? "account currency"}</span><span>Basket P/L: {data.basket_management?.basket_floating_pnl == null ? "waiting for monitor" : `${fmt(data.basket_management.basket_floating_pnl, 2)} ${data.currency ?? ""}`}</span><span>Close scope: KVR magic only</span></section>
+    <nav className="section-nav" aria-label="Dashboard sections">\n      <a href="#scanner">Overview</a>\n      <a href="#execution">Execution</a>\n      <a href="#evidence">Trade evidence</a>\n      <a href="#opportunities">Opportunities</a>\n      <a href="#research">Research lab</a>\n      <a href="#diagnostics">Diagnostics</a>\n    </nav>\n\n    <section className="safety-strip"><b>{accountIdentityFault ? "ACCOUNT IDENTITY MISMATCH" : data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "DEMO MANAGEMENT / ENTRIES PAUSED"}</b><span>{accountIdentityFault ? "MT5 DEMO account changed; all KVR operations are blocked until restart" : data.execution_mode === "DEMO_AUTO" ? "M1 entries active after risk checks" : "New entries paused; protection and basket management remain active"}</span><span>Global basket harvest: +{fmt(data.basket_profit_target_usd ?? 10, 2)} {data.currency ?? "account currency"}</span><span>Basket P/L: {data.basket_management?.basket_floating_pnl == null ? "waiting for monitor" : `${fmt(data.basket_management.basket_floating_pnl, 2)} ${data.currency ?? ""}`}</span><span>Close scope: KVR magic only</span></section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
@@ -1188,15 +1188,15 @@ export default function App() {
       <Metric label="Confirmed triggers" value={String(data.ranked.filter(row => row.setup).length)} sub="Pullback + breakout on closed M1" />
     </section>
 
-    <section className="toolbar panel">
+    <section id="scanner" className="toolbar panel">
       <div><h2>Market Intelligence Scanner</h2><p className="muted">Automatic refresh · {data.scan_interval_seconds}s scan cycle</p></div>
       <div className="actions"><button onClick={() => void runScan()} disabled={loading || !connected}>{loading ? "Scanning…" : "Refresh scan"}</button><button className="secondary" onClick={exportCsv} disabled={!data.ranked.length}>Export CSV</button></div>
     </section>
 
-    <section className="toolbar panel control-panel">
+    <section id="execution" className="toolbar panel control-panel">
       <div>
         <h2>Execution Controls</h2>
-        <p className="muted">DEMO only · Global basket harvest target +5.00 {data.currency ?? "account currency"} · Stop pauses new entries but keeps position management active</p>
+        <p className="muted">DEMO only · Global basket harvest target +{fmt(data.basket_profit_target_usd ?? 10, 2)} {data.currency ?? "account currency"} · Stop pauses new entries but keeps position management active</p>
         <p className={data.execution_active ? "control-state active" : "control-state"}>{data.execution_active ? "AUTOMATED ENTRIES ACTIVE" : "NEW ENTRIES PAUSED"} · {data.execution_mode}</p>
       </div>
       <div className="actions control-actions">
@@ -1208,7 +1208,7 @@ export default function App() {
       </div>
     </section>
 
-    <section className="panel research-results">
+    <section id="evidence" className="panel research-results">
       <div className="research-heading">
         <div><h2>Broker-confirmed trade evidence</h2><p className="muted">Unique MT5 positions · DEMO magic-number records · target 500 closed positions</p></div>
         <div className="actions">
@@ -1245,7 +1245,7 @@ export default function App() {
     </section>
 
     {(controlMessage || message || data.last_error || data.basket_monitor_error || data.ema_journal_errors?.length || data.timeframe_context_errors?.length || data.scenario_journal_errors?.length || data.ema_tick_history_errors?.length) && <div className="notice">{controlMessage || data.basket_monitor_error || data.last_error || (data.ema_journal_errors?.length ? `EMA evidence journal write errors: ${data.ema_journal_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.timeframe_context_errors?.length ? `M5/M15 context errors: ${data.timeframe_context_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.scenario_journal_errors?.length ? `Scenario journal errors: ${data.scenario_journal_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || (data.ema_tick_history_errors?.length ? `EMA tick-history fallback/errors: ${data.ema_tick_history_errors.map(item => `${item.symbol}: ${item.error}`).join(" · ")}` : "") || message}</div>}
-    <section className="panel table-panel">
+    <section id="opportunities" className="panel table-panel">
       <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Sorted by eligibility and transparent 0–100 score</p></div>
         <div className="actions"><button className="secondary" onClick={() => void downloadEvidenceCsv("/api/journal/scenarios.csv", "KVR_RAPID_FIRE_scenario_hypotheses.csv")} disabled={!connected}>DOWNLOAD SCENARIO EVIDENCE</button><select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
           <option value="ALL">All instruments</option><option value="ELIGIBLE">Eligible only</option><option value="BUY">BUY bias</option><option value="SELL">SELL bias</option><option value="NEUTRAL">Neutral</option>
@@ -1264,7 +1264,7 @@ export default function App() {
     </section>
 
 
-    <section className="panel research-panel">
+    <section id="research" className="panel research-panel">
       <div className="research-heading">
         <div><h2>Historical M1 Research Backtest</h2><p className="muted">DEMO MT5 history · next-bar-open entries · fixed holding horizon · no execution</p></div>
         <span className="research-tag">READ ONLY</span>
@@ -1622,7 +1622,7 @@ export default function App() {
       </div>}
     </section>
 
-    <section className="lower-grid">
+    <section id="diagnostics" className="lower-grid">
       <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>Order entry requires explicit DEMO arming</li><li>Manual close targets KVR magic-number positions only</li><li>Stop pauses entries while configured protection remains active</li><li>Execution events are recorded in the downloadable journal</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
