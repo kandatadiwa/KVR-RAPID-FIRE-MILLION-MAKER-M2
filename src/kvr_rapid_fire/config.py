@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     risk_per_trade: float = Field(default=4.0, gt=0, le=10)
     positions_per_setup: int = Field(default=3, ge=1, le=3)
     max_total_open_risk: float = Field(default=15.0, gt=0, le=20)
-    max_positions_per_asset: int = Field(default=3, ge=1, le=10)
+    max_positions_per_asset: int = Field(default=0, ge=0, le=1000)
     trailing_enabled: bool = False
     trailing_activation_r: float = Field(default=1.0, gt=0, le=5)
     trailing_atr_multiple: float = Field(default=1.5, gt=0, le=10)
