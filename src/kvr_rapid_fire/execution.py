@@ -533,8 +533,11 @@ class DemoExecutionEngine:
                     "breakout_trigger_distance": round(trigger_distance, 10),
                     "breakout_trigger_active": trigger_distance > 0,
                 })
-                if (direction == "BUY" and entry <= trigger) or (
-                    direction == "SELL" and entry >= trigger
+                # A positive trigger is retained for legacy breakout candidates.
+                # EMA-touch candidates intentionally have no breakout trigger.
+                if trigger > 0 and (
+                    (direction == "BUY" and entry <= trigger)
+                    or (direction == "SELL" and entry >= trigger)
                 ):
                     raise ValueError("BREAKOUT_NO_LONGER_ACTIVE")
                 risk_distance = entry - stop if direction == "BUY" else stop - entry
