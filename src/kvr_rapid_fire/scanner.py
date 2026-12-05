@@ -348,8 +348,11 @@ class MarketScanner:
                 quote_observation = self._scenario_quote_observation(tick)
                 history = self.adapter.m1_rates(symbol, self.bars)
                 history_quality[symbol] = audit_ohlc_history(history)
+                m5_bars = self._context_rates(symbol, "M5")
+                m15_bars = self._context_rates(symbol, "M15")
                 assessment = assess_symbol(
-                    symbol, info, tick, history,
+                    symbol, info, tick, m5_bars,
+                    higher_timeframe_bars=m15_bars,
                     max_spread_atr_fraction=self.max_spread_atr_fraction,
                     min_tick_age_seconds=self.min_tick_age_seconds,
                 )
@@ -373,8 +376,6 @@ class MarketScanner:
                             "error": str(tick_feed["error"]),
                         })
                 try:
-                    m5_bars = self._context_rates(symbol, "M5")
-                    m15_bars = self._context_rates(symbol, "M15")
                     m5_structure = analyze_market_structure(m5_bars, timeframe="M5")
                     m15_context = analyze_market_structure(m15_bars, timeframe="M15")
                     mtf_context = combine_multi_timeframe_context(
@@ -401,10 +402,10 @@ class MarketScanner:
                             self.scenario_journal.append_snapshot(
                                 symbol=symbol,
                                 observed_at=quote_observation[0],
-                                m1_bar_time=assessment.signal_bar_time,
-                                m5_bar_time=int(m5_bars[-1].get("time") or 0),
+                                m1_bar_time=int(history[-1].get("time") or 0),
+                                m5_bar_time=assessment.signal_bar_time,
                                 m15_bar_time=int(m15_bars[-1].get("time") or 0),
-                                m1_close=assessment.close,
+                                m1_close=float(history[-1].get("close") or 0.0),
                                 quote_mid=quote_observation[1],
                                 multi_timeframe_context=mtf_context,
                                 scenario_analysis=scenario_analysis,
@@ -428,7 +429,8 @@ class MarketScanner:
             "generated_at": datetime.now(UTC).isoformat(),
             "account_mode": "DEMO",
             "execution_mode": "READ_ONLY",
-            "entry_timeframe": "M1",
+            "entry_timeframe": "M5",
+            "higher_timeframe": "M15",
             "universe_count": len(symbols),
             "assessed_count": len(assessments),
             "eligible_count": sum(item.eligible for item in assessments),
