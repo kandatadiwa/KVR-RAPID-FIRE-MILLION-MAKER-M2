@@ -21,7 +21,7 @@ def test_demo_risk_budgets_default_to_four_per_position_and_fifteen_combined():
 
 
 
-def test_basket_harvest_and_scan_defaults_match_one_second_thirty_dollar_policy():
+def test_basket_harvest_and_scan_defaults_match_one_second_ten_dollar_policy():
     settings = Settings(_env_file=None)
-    assert settings.basket_profit_target_usd == 30.0
+    assert settings.basket_profit_target_usd == 10.0
     assert settings.scan_interval_seconds == 1
