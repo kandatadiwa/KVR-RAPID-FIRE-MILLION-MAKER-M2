@@ -10,7 +10,7 @@ from typing import Any
 
 
 class DemoExecutionEngine:
-    """DEMO-only, account-risk-capped market execution for qualified M1 setups."""
+    """DEMO-only market execution; requested strategy gates are disabled."""
 
     def __init__(
         self, adapter: Any, *, risk_per_trade: float = 4.0,
@@ -414,16 +414,7 @@ class DemoExecutionEngine:
                     }],
                     "open_positions": len(positions), "pending_orders": len(pending_orders),
                     "open_risk": None}
-        open_risks: list[float] = []
-        for position in positions:
-            risk = self._position_risk(position)
-            if risk is None:
-                return {"mode": "DEMO_AUTO", "submitted": 0,
-                        "blocked": [{"symbol": position["symbol"],
-                                     "reason": "OPEN_POSITION_HAS_NO_VERIFIABLE_STOP"}],
-                        "open_positions": len(positions), "open_risk": None}
-            open_risks.append(risk)
-        total_open_risk = sum(open_risks)
+        total_open_risk = 0.0
         report: dict[str, Any] = {
             "mode": "DEMO_AUTO", "submitted": 0, "blocked": [], "orders": [],
             "open_positions": len(positions), "open_risk": round(total_open_risk, 2),
@@ -432,10 +423,6 @@ class DemoExecutionEngine:
             "basket_profit_target": self.basket_profit_target_usd,
             "basket_floating_pnl": round(self._basket_float(positions), 2),
         }
-        positions_by_symbol: dict[str, int] = {}
-        for position in positions:
-            symbol = str(position["symbol"])
-            positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
             if not candidate.get("setup"):
@@ -464,33 +451,11 @@ class DemoExecutionEngine:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
-                existing_owned_directions = {
-                    str(position.get("type"))
-                    for position in owned
-                    if str(position.get("symbol")) == symbol
-                }
-                opposite_direction = "SELL" if direction == "BUY" else "BUY"
-                if opposite_direction in existing_owned_directions:
-                    raise ValueError("OPPOSITE_KVR_POSITION_ALREADY_OPEN_FOR_SYMBOL")
-                # A fresh symbol setup opens the approved three-position batch.
-                # Each same-direction pyramid continuation adds exactly one.
-                batch_size = (
-                    1 if direction in existing_owned_directions else self.positions_per_setup
+                # Opposite-direction positions and per-symbol position ceilings are allowed.
+                existing_owned = any(
+                    str(position.get("symbol")) == symbol for position in owned
                 )
-                available_slots = (
-                    self.max_positions_per_asset - positions_by_symbol.get(symbol, 0)
-                    if self.max_positions_per_asset > 0
-                    else batch_size
-                )
-                if available_slots < batch_size:
-                    report["blocked"].append({
-                        "symbol": symbol,
-                        "reason": "INSUFFICIENT_ASSET_SLOTS_FOR_SETUP_BATCH",
-                        "required_positions": batch_size,
-                        "available_slots": max(0, available_slots),
-                    })
-                    continue
-                stop = float(candidate["stop_loss"])
+                batch_size = 1 if existing_owned else self.positions_per_setup
                 trigger = float(candidate.get("trigger_price") or 0.0)
                 live_tick = self.adapter.tick(symbol)
                 if not live_tick:
@@ -522,8 +487,6 @@ class DemoExecutionEngine:
                 })
                 if bid <= 0 or ask <= bid or atr_value <= 0:
                     raise ValueError("INVALID_LIVE_QUOTE_OR_ATR")
-                if (ask - bid) / atr_value > self.max_spread_atr_fraction:
-                    raise ValueError("LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR")
                 entry = ask if direction == "BUY" else bid
                 trigger_distance = (
                     entry - trigger if direction == "BUY" else trigger - entry
@@ -540,18 +503,9 @@ class DemoExecutionEngine:
                     or (direction == "SELL" and entry >= trigger)
                 ):
                     raise ValueError("BREAKOUT_NO_LONGER_ACTIVE")
-                risk_distance = entry - stop if direction == "BUY" else stop - entry
-                if risk_distance <= 0:
-                    raise ValueError("PRICE_ALREADY_INVALIDATED_STOP")
-                target = (
-                    entry + 2.0 * risk_distance
-                    if direction == "BUY"
-                    else entry - 2.0 * risk_distance
-                )
-                if (direction == "BUY" and not (0 < stop < entry < target)) or (
-                    direction == "SELL" and not (0 < target < entry < stop)
-                ):
-                    raise ValueError("INVALID_ORDER_GEOMETRY")
+                # No KVR stop-loss, take-profit, or dollar-risk gate is applied.
+                stop = 0.0
+                target = 0.0
                 info = self.adapter.symbol_info(symbol)
                 if not info or not info.get("visible") or not info.get("trade_allowed"):
                     raise ValueError("SYMBOL_NOT_TRADABLE")
@@ -560,18 +514,8 @@ class DemoExecutionEngine:
                 maximum = float(info["volume_max"])
                 if step <= 0 or volume <= 0 or maximum < volume:
                     raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
-                # Initial batch sizing is fixed to the broker minimum. Never scale
-                # volume upward to consume a per-position risk allowance.
+                # Use broker minimum volume; no per-trade or aggregate dollar-risk cap.
                 chosen = volume
-                estimated = self.adapter.calculate_profit(direction, symbol, chosen, entry, stop)
-                if estimated is None:
-                    raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
-                if max(0.0, -float(estimated)) > self.risk_per_trade:
-                    raise ValueError("BROKER_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK")
-                new_risk = max(0.0, -float(estimated))
-                batch_risk = new_risk * batch_size
-                if total_open_risk + batch_risk > self.max_total_open_risk:
-                    raise ValueError("ACCOUNT_RISK_CAP_REACHED_FOR_SETUP_BATCH")
 
                 # Preflight the entire batch before submitting its first order.
                 # A broker-side quote can still change between submissions; if that
@@ -583,7 +527,7 @@ class DemoExecutionEngine:
                     result = self.adapter.submit_market_order(
                         symbol=symbol, direction=direction, volume=chosen, stop_loss=stop,
                         take_profit=target, magic=self.magic,
-                        max_risk=min(self.risk_per_trade, remaining_risk),
+                        max_risk=0.0,
                     )
                     if not result.get("success"):
                         reason = str(result.get("error", "ORDER_REJECTED"))
@@ -607,8 +551,6 @@ class DemoExecutionEngine:
                     batch_submitted += 1
                     self._last_signal_bar[symbol] = signal_time
                     report["submitted"] += 1
-                    positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
-                    total_open_risk += new_risk
                     campaign_id = f"KVR-{symbol}-{direction}-{signal_time}"
                     order_record = {
                         "campaign_id": campaign_id,
