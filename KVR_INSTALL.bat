@@ -54,7 +54,7 @@ if not exist ".env" (
   if errorlevel 1 goto failed
 ) else (
   echo [3/4] Preserving local settings and enforcing approved DEMO research controls...
-  powershell -NoProfile -ExecutionPolicy Bypass -Command "$p='.env'; $lines=@(Get-Content $p); $defaults=@{TRADING_ENABLED='true';EXECUTION_ARMED='true';POSITIONS_PER_SETUP='3';BASKET_PROFIT_TARGET_USD='30.00';RISK_PER_TRADE='4.00';MAX_TOTAL_OPEN_RISK='15.00';MAX_POSITIONS_PER_ASSET='0';VIRTUAL_CAPITAL_USD='100.00'}; foreach($k in $defaults.Keys) { $found=$false; for($i=0; $i -lt $lines.Count; $i++) { if($lines[$i] -match ('^\s*'+$k+'\s*=')) { $lines[$i]=$k+'='+$defaults[$k]; $found=$true } }; if(-not $found) { $lines += ($k+'='+$defaults[$k]) } }; Set-Content -Path $p -Value $lines -Encoding ascii"
+  powershell -NoProfile -ExecutionPolicy Bypass -Command "$p='.env'; $lines=@(Get-Content $p); $defaults=@{TRADING_ENABLED='true';EXECUTION_ARMED='true';POSITIONS_PER_SETUP='3';BASKET_PROFIT_TARGET_USD='10.00';RISK_PER_TRADE='4.00';MAX_TOTAL_OPEN_RISK='15.00';MAX_POSITIONS_PER_ASSET='0';VIRTUAL_CAPITAL_USD='100.00'}; foreach($k in $defaults.Keys) { $found=$false; for($i=0; $i -lt $lines.Count; $i++) { if($lines[$i] -match ('^\s*'+$k+'\s*=')) { $lines[$i]=$k+'='+$defaults[$k]; $found=$true } }; if(-not $found) { $lines += ($k+'='+$defaults[$k]) } }; Set-Content -Path $p -Value $lines -Encoding ascii"
   if errorlevel 1 goto failed
 )
 
