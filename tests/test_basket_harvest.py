@@ -82,7 +82,7 @@ def pos(ticket, magic=26112901, profit=3.0, swap=0.0):
 
 
 def test_global_target_closes_all_kvr_positions_and_leaves_foreign_positions():
-    adapter = FakeAdapter([pos(1, profit=4.0), pos(2, profit=4.0), pos(3, magic=77, profit=20)])
+    adapter = FakeAdapter([pos(1, profit=16.0), pos(2, profit=16.0), pos(3, magic=77, profit=20)])
     engine = DemoExecutionEngine(adapter)
     report = engine.process([])
 
@@ -91,13 +91,13 @@ def test_global_target_closes_all_kvr_positions_and_leaves_foreign_positions():
     assert report["submitted"] == 0
 
 
-def test_default_basket_profit_target_is_five():
+def test_default_basket_profit_target_is_thirty():
     engine = DemoExecutionEngine(FakeAdapter())
-    assert engine.basket_profit_target_usd == 5.0
+    assert engine.basket_profit_target_usd == 30.0
 
 
-def test_target_is_not_triggered_below_five():
-    adapter = FakeAdapter([pos(1, profit=2.4), pos(2, profit=2.5)])
+def test_target_is_not_triggered_below_thirty():
+    adapter = FakeAdapter([pos(1, profit=12.4), pos(2, profit=12.5)])
     engine = DemoExecutionEngine(adapter)
     report = engine.process([])
 
@@ -106,7 +106,7 @@ def test_target_is_not_triggered_below_five():
 
 
 def test_failed_close_latches_harvest_and_blocks_new_entries_until_reconciled():
-    adapter = FakeAdapter([pos(1, profit=5.2)], fail_close=True)
+    adapter = FakeAdapter([pos(1, profit=32.2)], fail_close=True)
     engine = DemoExecutionEngine(adapter)
     report = engine.process([])
 
@@ -165,7 +165,7 @@ def test_stale_pending_latch_is_cleared_when_broker_has_no_kvr_positions(tmp_pat
 
 
 def test_close_exception_keeps_harvest_latched_and_blocks_new_entries():
-    adapter = FakeAdapter([pos(1, profit=8.2)])
+    adapter = FakeAdapter([pos(1, profit=32.2)])
     adapter._mt5.order_send = lambda request: (_ for _ in ()).throw(
         RuntimeError("simulated terminal transport failure")
     )
@@ -184,7 +184,7 @@ def test_close_exception_keeps_harvest_latched_and_blocks_new_entries():
 
 
 def test_position_reconciliation_exception_keeps_harvest_latched():
-    adapter = FakeAdapter([pos(1, profit=8.2)])
+    adapter = FakeAdapter([pos(1, profit=32.2)])
     original_positions = adapter.positions
     calls = 0
 
@@ -208,8 +208,8 @@ def test_position_reconciliation_exception_keeps_harvest_latched():
 
 
 
-def test_independent_monitor_harvests_at_five_without_scan_process(tmp_path):
-    adapter = FakeAdapter([pos(1, profit=5.2), pos(2, magic=777, profit=50.0)])
+def test_independent_monitor_harvests_at_thirty_without_scan_process(tmp_path):
+    adapter = FakeAdapter([pos(1, profit=32.2), pos(2, magic=777, profit=50.0)])
     engine = DemoExecutionEngine(adapter, journal_path=str(tmp_path / "monitor.jsonl"))
     report = engine.manage_positions([])
     assert report["basket_harvest"]["complete"] is True
@@ -218,7 +218,7 @@ def test_independent_monitor_harvests_at_five_without_scan_process(tmp_path):
 
 
 def test_independent_monitor_retries_pending_harvest_and_never_submits_entries(tmp_path):
-    adapter = FakeAdapter([pos(1, profit=5.2)], fail_close=True)
+    adapter = FakeAdapter([pos(1, profit=32.2)], fail_close=True)
     engine = DemoExecutionEngine(adapter, journal_path=str(tmp_path / "retry.jsonl"))
     report = engine.manage_positions([])
     assert report["basket_harvest"]["complete"] is False
