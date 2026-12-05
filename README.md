@@ -12,7 +12,7 @@ This current entry configuration supersedes older strategy descriptions later in
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
 - DEMO execution is armed by default after MT5 confirms a DEMO account; REAL, CONTEST, and unknown account modes are rejected.
-- Order entry, stop modification, and basket closure are DEMO-only and guarded. ATR trailing is opt-in; global basket harvesting and manual KVR-only close are implemented.
+- Order entry, stop modification, and basket closure are DEMO-only and guarded. ATR trailing is opt-in. The independent one-second monitor closes all positions owned by this bot version when combined floating P/L reaches +$10 or -$20 (profit + swap; foreign/manual magic numbers are excluded). Failed or uncertain closes remain latched and block new entries until broker reconciliation.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## M2 scope
@@ -52,6 +52,8 @@ pytest
 - `ACCOUNT_MODE=DEMO` (mandatory)
 - `TRADING_ENABLED=true` and `EXECUTION_ARMED=true` by default for DEMO-only automatic execution.
 - `VIRTUAL_CAPITAL_USD=100.00` (displayed allocation only; not broker balance)
+- `MAX_BASKET_LOSS_USD=20.00` (aggregate floating-loss close threshold for this version's KVR-owned positions)
+- `BASKET_PROFIT_TARGET_USD=10.00` (aggregate floating-profit harvest threshold)
 - `M1_BARS=300` (closed M1 bars requested per symbol)
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
 - `MIN_TICK_AGE_SECONDS=120` (reject ticks older than this threshold)
