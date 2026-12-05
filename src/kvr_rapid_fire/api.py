@@ -170,19 +170,29 @@ async def scan_loop() -> None:
 
 
 async def basket_monitor_loop() -> None:
-    """Independent one-second DEMO basket/protection monitor; it never opens trades."""
+    """High-frequency DEMO basket monitor; it never opens trades."""
+    monitor_interval = 0.20
     while True:
+        cycle_started = asyncio.get_running_loop().time()
         try:
             engine = execution_engine
             if engine is not None and adapter is not None:
                 candidates = snapshot().get("ranked", [])
                 report = await asyncio.to_thread(engine.manage_positions, candidates)
-                update_state(basket_management=report, basket_monitor_error=None)
+                update_state(
+                    basket_management=report,
+                    basket_monitor_error=None,
+                    basket_monitor_interval_ms=monitor_interval * 1000,
+                    basket_monitor_duration_ms=round(
+                        (asyncio.get_running_loop().time() - cycle_started) * 1000, 2
+                    ),
+                )
         except Exception as exc:
             logger.exception("Independent basket monitor cycle failed")
             update_state(basket_monitor_error=str(exc))
             _latch_account_identity_mismatch(exc)
-        await asyncio.sleep(1)
+        elapsed = asyncio.get_running_loop().time() - cycle_started
+        await asyncio.sleep(max(0.0, monitor_interval - elapsed))
 
 
 async def broker_archive_loop() -> None:
