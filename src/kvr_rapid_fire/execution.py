@@ -19,7 +19,8 @@ class DemoExecutionEngine:
         max_spread_atr_fraction: float = 0.15,
         trailing_enabled: bool = False, trailing_activation_r: float = 1.0,
         trailing_atr_multiple: float = 1.5, basket_harvest_enabled: bool = True,
-        basket_profit_target_usd: float = 10.0, magic: int = 26112901,
+        basket_profit_target_usd: float = 10.0, max_basket_loss_usd: float = 20.0,
+        magic: int = 26112901,
         journal_path: str = "data/execution_journal.jsonl",
     ) -> None:
         if (
@@ -33,6 +34,8 @@ class DemoExecutionEngine:
             raise ValueError("Trailing parameters must be positive.")
         if basket_profit_target_usd <= 0:
             raise ValueError("Basket profit target must be positive.")
+        if max_basket_loss_usd <= 0:
+            raise ValueError("Basket loss limit must be positive.")
         self.adapter = adapter
         self._execution_lock = RLock()
         self.risk_per_trade = risk_per_trade
@@ -48,6 +51,7 @@ class DemoExecutionEngine:
         self.trailing_atr_multiple = trailing_atr_multiple
         self.basket_harvest_enabled = basket_harvest_enabled
         self.basket_profit_target_usd = basket_profit_target_usd
+        self.max_basket_loss_usd = max_basket_loss_usd
         self._last_signal_bar: dict[str, int] = {}
         self._harvest_bar_floor: dict[str, int] = {}
         self.journal_path = Path(journal_path)
@@ -343,6 +347,14 @@ class DemoExecutionEngine:
                         "basket_floating_pnl": round(self._basket_float(positions), 2),
                         "entries_blocked": not harvest["complete"], "trailing_changes": []}
             floating = self._basket_float(positions)
+            if self.basket_harvest_enabled and owned and floating <= -self.max_basket_loss_usd:
+                harvest = self._harvest_basket(
+                    positions, candidates, "GLOBAL_FLOAT_LOSS_LIMIT_REACHED"
+                )
+                return {"mode": "DEMO_MANAGEMENT_ONLY", "basket_harvest": harvest,
+                        "basket_floating_pnl": round(floating, 2),
+                        "loss_limit_usd": self.max_basket_loss_usd,
+                        "entries_blocked": not harvest["complete"], "trailing_changes": []}
             if self.basket_harvest_enabled and owned and floating >= self.basket_profit_target_usd:
                 harvest = self._harvest_basket(
                     positions, candidates, "INDEPENDENT_GLOBAL_FLOAT_TARGET_REACHED"
@@ -387,6 +399,20 @@ class DemoExecutionEngine:
                 "basket_floating_pnl": round(self._basket_float(positions), 2),
                 "entries_blocked": False,
             }
+        elif (
+            self.basket_harvest_enabled
+            and owned
+            and self._basket_float(positions) <= -self.max_basket_loss_usd
+        ):
+            harvest = self._harvest_basket(
+                positions, candidates, "GLOBAL_FLOAT_LOSS_LIMIT_REACHED"
+            )
+            return {"mode": "DEMO_AUTO", "submitted": 0, "orders": [],
+                    "blocked": [] if harvest["complete"] else [
+                        {"symbol": "ACCOUNT", "reason": "BASKET_HARVEST_PENDING"}],
+                    "open_positions": len(self.adapter.positions()), "basket_harvest": harvest,
+                    "basket_floating_pnl": round(self._basket_float(positions), 2),
+                    "loss_limit_usd": self.max_basket_loss_usd}
         elif (
             self.basket_harvest_enabled
             and owned
