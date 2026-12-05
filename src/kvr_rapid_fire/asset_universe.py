@@ -8,8 +8,32 @@ _FOREX_MAJORS = frozenset({
     "USDCAD", "AUDUSD", "NZDUSD",
 })
 _METALS_AND_CRYPTO = ("XAUUSD", "BTCUSD")
+
+# Deriv MT5 exposes synthetics under product-family paths, not a universal
+# "Derived" folder. Keep this an explicit category allow-list: do not accept
+# arbitrary CFDs merely because their names contain words such as "Index".
+_DERIV_SYNTHETIC_PATHS = frozenset({
+    "VOLATILITY INDICES",
+    "HIGH FREQUENCY VOLATILITY INDICES",
+    "CRASH BOOM INDICES",
+    "STEP INDICES",
+    "JUMP INDICES",
+    "RANGE BREAK",
+    "DEX INDICES",
+    "DRIFT SWITCHING INDICES",
+    "MULTI STEP INDICES",
+    "SKEWED STEP",
+    "TREK INDICES",
+    "VOLATILITY SWITCH INDICES",
+    "SNAP INDICES",
+    "LADDERED VOLATILITY INDICES",
+    "VOLATILITY CRASH/BOOM INDICES",
+    "CRASH BOOM FLIP INDICES",
+    "EXPONENTIAL GROWTH INDICES",
+})
 _SYNTHETIC_NAME = re.compile(
-    r"(?:VOLATILITY|BOOM|CRASH|STEP|JUMP|RANGE\s*BREAK|DRIFT\s*SWITCH|DEX)",
+    r"(?:VOLATILITY|VOL\s*SWITCH|BOOM|CRASH|STEP|JUMP|RANGE\s*BREAK|"
+    r"DRIFT\s*SWITCH|DEX|TREK|SNAP|LADDER|EXPONENTIAL\s*GROWTH)",
     re.IGNORECASE,
 )
 
@@ -22,8 +46,8 @@ def classify_tradable_symbol(symbol: str, info: dict[str, Any] | None) -> str | 
     """Return the permitted asset class, or None for anything outside KVR's universe.
 
     Forex/Gold/Bitcoin allow broker suffixes but require an exact instrument prefix.
-    Deriv synthetics require broker metadata identifying the Derived group and a
-    recognised synthetic-index family; arbitrary crypto/CFD symbols are rejected.
+    Deriv synthetics require both an explicitly approved Deriv product-family path
+    and a recognised synthetic-index name; arbitrary crypto/CFD symbols are rejected.
     """
     if not symbol or info is None:
         return None
@@ -39,8 +63,9 @@ def classify_tradable_symbol(symbol: str, info: dict[str, Any] | None) -> str | 
     name = str(info.get("name") or symbol)
     path = str(info.get("path") or "")
     description = str(info.get("description") or "")
-    metadata = " ".join((name, path, description))
-    if "DERIVED" in path.upper() and _SYNTHETIC_NAME.search(metadata):
+    category = path.split("\\\\", 1)[0].strip().upper()
+    metadata = " ".join((name, symbol, description))
+    if category in _DERIV_SYNTHETIC_PATHS and _SYNTHETIC_NAME.search(metadata):
         return "DERIV_SYNTHETIC"
     return None
 
