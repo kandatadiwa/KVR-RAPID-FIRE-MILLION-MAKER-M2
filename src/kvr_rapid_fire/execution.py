@@ -502,9 +502,14 @@ class DemoExecutionEngine:
                     or (direction == "SELL" and entry >= trigger)
                 ):
                     raise ValueError("BREAKOUT_NO_LONGER_ACTIVE")
-                # No KVR stop-loss, take-profit, or dollar-risk gate is applied.
+                # No KVR stop-loss or dollar-risk gate is applied; retain TP.
                 stop = 0.0
-                target = 0.0
+                target = float(candidate.get("take_profit") or 0.0)
+                if target <= 0:
+                    target = (
+                        entry + 2.0 * atr_value if direction == "BUY"
+                        else entry - 2.0 * atr_value
+                    )
                 info = self.adapter.symbol_info(symbol)
                 if not info or not info.get("visible") or not info.get("trade_allowed"):
                     raise ValueError("SYMBOL_NOT_TRADABLE")
@@ -559,7 +564,7 @@ class DemoExecutionEngine:
                         "volume": chosen,
                         "signal_reference_price": float(candidate.get("entry_price") or entry),
                         "signal_stop_loss": 0.0,
-                        "signal_take_profit": 0.0,
+                        "signal_take_profit": target,
                         "signal_trigger_price": float(candidate.get("trigger_price") or 0.0),
                         "signal_atr": float(candidate.get("atr") or 0.0),
                         "signal_score": float(candidate.get("score") or 0.0),
