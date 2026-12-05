@@ -131,8 +131,6 @@ def assess_symbol(
     spread_fraction = spread / atr_value if atr_value > 0 else float("inf")
     if atr_value <= 0 or not isfinite(atr_value):
         return rejected("INVALID_ATR", spread, atr_value)
-    if spread_fraction > max_spread_atr_fraction:
-        return rejected("SPREAD_TOO_HIGH_RELATIVE_TO_ATR", spread, atr_value)
 
     e9, e21, e50 = ema(closes, 9), ema(closes, 21), ema(closes, 50)
     close = closes[-1]
@@ -145,56 +143,34 @@ def assess_symbol(
     else:
         direction = "NEUTRAL"
 
-    separation = abs(e9 - e50) / atr_value
-    regime = "EMA_TOUCH_MODE"
+    regime = "EMA_DIRECTION_ONLY"
     direction_allowed = not (
         (info.get("trade_mode") == "LONG_ONLY" and direction == "SELL")
         or (info.get("trade_mode") == "SHORT_ONLY" and direction == "BUY")
     )
     eligible = direction != "NEUTRAL" and direction_allowed
     score = 100.0 if eligible else 0.0
-
-    # Entry requires a completed M1 candle to touch EMA9 or EMA21 and close
-    # back on the directional side of EMA9. This is not a breakout condition.
-    setup = False
+    setup = eligible and int(bars[-1].get("time", 0)) > 0
     signal_time = int(bars[-1].get("time", 0))
     entry_price = ask if direction == "BUY" else bid
     stop_loss = 0.0
     take_profit = 0.0
     trigger_price = 0.0
-    if eligible and signal_time > 0:
-        current = bars[-1]
-        recent = bars[-5:]
-        if direction == "BUY":
-            touched = (
-                float(current["low"]) <= e9
-                or float(current["low"]) <= e21
-            )
-            reclaimed = float(current["close"]) > e9 and float(current["close"]) > float(current["open"])
-            structural_stop = min(float(row["low"]) for row in recent) - 0.1 * atr_value
-            if touched and reclaimed and 0 < structural_stop < entry_price:
-                stop_loss = structural_stop
-                take_profit = entry_price + 2.0 * (entry_price - stop_loss)
-                setup = True
-        elif direction == "SELL":
-            touched = (
-                float(current["high"]) >= e9
-                or float(current["high"]) >= e21
-            )
-            rejected = float(current["close"]) < e9 and float(current["close"]) < float(current["open"])
-            structural_stop = max(float(row["high"]) for row in recent) + 0.1 * atr_value
-            if touched and rejected and entry_price < structural_stop:
-                stop_loss = structural_stop
-                take_profit = entry_price - 2.0 * (stop_loss - entry_price)
-                setup = take_profit > 0
     if setup:
-        reason = "M1_EMA_TOUCH_RECLAIM_SETUP"
-    elif eligible:
-        reason = "EMA_DIRECTION_WAITING_FOR_TOUCH_RECLAIM"
+        reason = "M1_EMA_DIRECTION_ENTRY"
     elif not direction_allowed:
         reason = "DIRECTION_NOT_PERMITTED_BY_BROKER"
     else:
         reason = "EMA9_EMA21_NEUTRAL"
+
+    return MarketAssessment(
+        symbol=symbol, eligible=eligible, reason=reason, direction=direction,
+        regime=regime, score=score, close=close, atr=atr_value, ema9=e9,
+        ema21=e21, ema50=e50, spread=spread,
+        spread_atr_fraction=spread_fraction, bars=len(bars), setup=setup,
+        signal_bar_time=signal_time, entry_price=entry_price, stop_loss=stop_loss,
+        take_profit=take_profit, trigger_price=trigger_price,
+    )
 
 
 def rank_assessments(items: list[MarketAssessment]) -> list[MarketAssessment]:
