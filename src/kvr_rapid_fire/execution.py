@@ -142,7 +142,7 @@ class DemoExecutionEngine:
                     "error": f"POSITION_LOOKUP_FAILED: {mt5.last_error()}"}
         if len(rows) == 0:
             return {"accepted": True, "ticket": ticket, "already_closed": True}
-        live = rows[0]
+        live: Any = rows[0]
         position_type = int(live.type)
         live_direction = (
             "BUY" if position_type == int(mt5.POSITION_TYPE_BUY)
