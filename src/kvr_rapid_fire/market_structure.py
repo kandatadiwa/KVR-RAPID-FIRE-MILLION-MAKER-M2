@@ -241,3 +241,48 @@ def combine_multi_timeframe_context(
         "m5_equal_low_liquidity": bool(m5.get("equal_low_liquidity", False)),
         "m5_equal_low_level": m5.get("equal_low_level"),
     }
+
+
+
+def market_structure_sl_tp(
+    structure: dict[str, Any], *, direction: str, entry_price: float,
+    stop_buffer_atr: float = 0.10, fallback_reward_r: float = 2.0,
+) -> dict[str, float | str]:
+    """Build protective levels from confirmed swings; never use forming pivots."""
+    if direction not in {"BUY", "SELL"} or entry_price <= 0:
+        raise ValueError("INVALID_DIRECTION_OR_ENTRY")
+    atr_value = float(structure.get("atr") or 0.0)
+    if structure.get("status") != "READY" or atr_value <= 0:
+        raise ValueError("MARKET_STRUCTURE_UNAVAILABLE")
+    swing_key = "last_swing_low" if direction == "BUY" else "last_swing_high"
+    opposing_key = "last_swing_high" if direction == "BUY" else "last_swing_low"
+    swing = structure.get(swing_key)
+    opposing = structure.get(opposing_key)
+    if not isinstance(swing, dict) or not isinstance(opposing, dict):
+        raise ValueError("CONFIRMED_SWING_LEVELS_UNAVAILABLE")
+    swing_price = float(swing.get("price") or 0.0)
+    opposing_price = float(opposing.get("price") or 0.0)
+    if swing_price <= 0:
+        raise ValueError("INVALID_PROTECTIVE_SWING")
+    buffer = atr_value * stop_buffer_atr
+    stop = swing_price - buffer if direction == "BUY" else swing_price + buffer
+    risk_distance = entry_price - stop if direction == "BUY" else stop - entry_price
+    if risk_distance <= 0:
+        raise ValueError("STRUCTURAL_STOP_ON_WRONG_SIDE")
+    target_is_valid = (
+        opposing_price > entry_price if direction == "BUY"
+        else 0 < opposing_price < entry_price
+    )
+    target = (
+        opposing_price if target_is_valid
+        else entry_price + fallback_reward_r * risk_distance
+        if direction == "BUY"
+        else entry_price - fallback_reward_r * risk_distance
+    )
+    return {
+        "stop_loss": stop,
+        "take_profit": target,
+        "risk_distance": risk_distance,
+        "reward_r": abs(target - entry_price) / risk_distance,
+        "source": "CONFIRMED_M5_SWING",
+    }
