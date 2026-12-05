@@ -261,7 +261,7 @@ class DemoExecutionEngine:
             "target": self.basket_profit_target_usd,
             "floating_at_trigger": round(self._basket_float(positions), 2),
             "close_requests": results, "remaining_tickets": [], "entries_blocked": False,
-            "reentry_rule": "Require a newer completed M1 signal bar after harvest.",
+            "reentry_rule": "Require a newer completed M5 signal bar after harvest.",
         }
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
@@ -433,7 +433,7 @@ class DemoExecutionEngine:
             if signal_time <= self._harvest_bar_floor.get(symbol, 0):
                 report["blocked"].append({
                     "symbol": symbol,
-                    "reason": "POST_HARVEST_REQUIRES_FRESH_M1_BAR",
+                    "reason": "POST_HARVEST_REQUIRES_FRESH_M5_BAR",
                 })
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
@@ -450,11 +450,18 @@ class DemoExecutionEngine:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
-                # Opposite-direction positions and per-symbol position ceilings are allowed.
-                existing_owned = any(
-                    str(position.get("symbol")) == symbol for position in owned
-                )
-                batch_size = 1 if existing_owned else self.positions_per_setup
+                # Each completed M5 signal bar is a distinct setup. Count only
+                # KVR positions tagged with this exact setup identifier.
+                setup_comment = f"KVR5-{signal_time}"
+                setup_positions = [
+                    position for position in owned
+                    if str(position.get("symbol")) == symbol
+                    and str(position.get("comment") or "") == setup_comment
+                ]
+                remaining_setup_slots = self.positions_per_setup - len(setup_positions)
+                if remaining_setup_slots <= 0:
+                    raise ValueError("SETUP_POSITION_LIMIT_REACHED")
+                batch_size = remaining_setup_slots
                 trigger = float(candidate.get("trigger_price") or 0.0)
                 live_tick = self.adapter.tick(symbol)
                 if not live_tick:
@@ -531,6 +538,7 @@ class DemoExecutionEngine:
                         symbol=symbol, direction=direction, volume=chosen, stop_loss=stop,
                         take_profit=target, magic=self.magic,
                         max_risk=0.0,
+                        comment=setup_comment,
                     )
                     if not result.get("success"):
                         reason = str(result.get("error", "ORDER_REJECTED"))
