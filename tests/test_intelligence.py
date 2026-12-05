@@ -39,7 +39,7 @@ def test_strong_uptrend_is_eligible_buy():
     result = assess_symbol("TEST", INFO, TICK, make_bars())
     assert result.eligible is True
     assert result.direction == "BUY"
-    assert result.regime == "TRENDING"
+    assert result.regime == "EMA_TOUCH_MODE"
 
 
 def test_spread_filter_rejects_expensive_symbol():
