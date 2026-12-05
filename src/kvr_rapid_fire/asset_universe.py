@@ -63,7 +63,7 @@ def classify_tradable_symbol(symbol: str, info: dict[str, Any] | None) -> str | 
     name = str(info.get("name") or symbol)
     path = str(info.get("path") or "")
     description = str(info.get("description") or "")
-    category = path.split("\\\\", 1)[0].strip().upper()
+    category = path.partition(chr(92))[0].strip().upper()
     metadata = " ".join((name, symbol, description))
     if category in _DERIV_SYNTHETIC_PATHS and _SYNTHETIC_NAME.search(metadata):
         return "DERIV_SYNTHETIC"
