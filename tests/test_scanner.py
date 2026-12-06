@@ -42,6 +42,9 @@ def make_wavy_bars(count=160, *, last_time=None, trend=0.04):
             "high": center + 0.08,
             "low": center - 0.08,
             "close": close,
+            "tick_volume": 100,
+            "spread": 1,
+            "real_volume": 0,
         })
     return rows
 
