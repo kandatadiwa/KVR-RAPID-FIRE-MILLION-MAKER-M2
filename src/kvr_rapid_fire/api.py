@@ -314,7 +314,8 @@ app = FastAPI(
     title="KVR RAPID FIRE M2 API",
     version="0.2.0",
     description=(
-        "DEMO-only full Market Watch M1 entry scanner with M5 EMA confirmation and M15 observational context with optional "
+        "DEMO-only full Market Watch M1 entry scanner with M5 EMA confirmation and "
+        "M15 observational context with optional "
         "risk-capped automatic execution."
     ),
     lifespan=lifespan,
