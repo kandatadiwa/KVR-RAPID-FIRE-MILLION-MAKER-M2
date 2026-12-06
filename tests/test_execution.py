@@ -160,6 +160,19 @@ def test_engine_blocks_real_account():
         engine.process([candidate("EURUSD")])
 
 
+def test_engine_rejects_position_when_stop_risk_exceeds_per_position_budget():
+    adapter = FakeExecutionAdapter()
+    item = candidate("EURUSD")
+    item["stop_loss"] = 50.0
+    engine = build_engine(adapter, risk_per_trade=4.0, max_total_open_risk=15.0)
+
+    report = engine.process([item])
+
+    assert report["submitted"] == 0
+    assert adapter.sent == []
+    assert report["blocked"][0]["reason"] == "RISK_PER_TRADE_EXCEEDED"
+
+
 def test_engine_rejects_initial_batch_when_combined_stop_risk_exceeds_budget():
     adapter = FakeExecutionAdapter()
     engine = build_engine(adapter, risk_per_trade=4.0, max_total_open_risk=0.10)
@@ -199,7 +212,7 @@ def test_engine_blocks_entries_when_owned_position_stop_risk_is_unverifiable():
     assert report["blocked"][0]["reason"] == "OPEN_POSITION_STOP_RISK_UNVERIFIABLE"
 
 
-def test_engine_allows_open_positions_without_stop_loss():
+def test_engine_blocks_entries_when_any_open_position_has_no_stop_loss():
     existing = [{
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 0.0, "tp": 0.0,
@@ -208,7 +221,9 @@ def test_engine_allows_open_positions_without_stop_loss():
     engine = build_engine(adapter)
     report = engine.process([candidate("XAUUSD")])
 
-    assert report["submitted"] == 3
+    assert report["submitted"] == 0
+    assert adapter.sent == []
+    assert report["blocked"][0]["reason"] == "OPEN_POSITION_STOP_RISK_UNVERIFIABLE"
 
 
 
@@ -319,7 +334,7 @@ def test_trailing_stop_does_not_modify_sell_stop_after_stop_loss_removal():
     assert report["trailing_changes"] == []
 
 
-def test_engine_allows_opposite_direction_kvr_position_on_same_symbol():
+def test_engine_blocks_opposite_direction_kvr_position_on_same_symbol():
     existing = [{
         "ticket": 501, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 99.5, "tp": 101.0, "magic": 26112901,
@@ -329,8 +344,9 @@ def test_engine_allows_opposite_direction_kvr_position_on_same_symbol():
 
     report = engine.process([candidate("EURUSD", "SELL")])
 
-    assert report["submitted"] == 3
-    assert len(adapter.sent) == 3
+    assert report["submitted"] == 0
+    assert adapter.sent == []
+    assert report["blocked"][0]["reason"] == "OPPOSITE_DIRECTION_POSITION_EXISTS"
 
 
 def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
