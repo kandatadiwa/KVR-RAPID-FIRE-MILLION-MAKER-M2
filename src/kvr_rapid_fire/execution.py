@@ -547,7 +547,17 @@ class DemoExecutionEngine:
                 remaining_setup_slots = self.positions_per_setup - len(setup_positions)
                 if remaining_setup_slots <= 0:
                     raise ValueError("SETUP_POSITION_LIMIT_REACHED")
-                batch_size = remaining_setup_slots
+                if setup_positions:
+                    # Resume an interrupted initial batch for this exact M1 bar.
+                    batch_size = remaining_setup_slots
+                else:
+                    symbol_positions = [
+                        position for position in owned
+                        if str(position.get("symbol")) == symbol
+                    ]
+                    # Initial entry is a three-position batch. Every later
+                    # same-direction M1 pyramid signal adds exactly one position.
+                    batch_size = 1 if symbol_positions else remaining_setup_slots
                 trigger = float(candidate.get("trigger_price") or 0.0)
                 live_tick = self.adapter.tick(symbol)
                 if not live_tick:
