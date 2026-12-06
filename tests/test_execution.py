@@ -160,20 +160,22 @@ def test_engine_blocks_real_account():
         engine.process([candidate("EURUSD")])
 
 
-def test_engine_ignores_removed_fixed_dollar_risk_caps():
+def test_engine_rejects_initial_batch_when_combined_stop_risk_exceeds_budget():
     adapter = FakeExecutionAdapter()
-    engine = build_engine(adapter, risk_per_trade=0.01, max_total_open_risk=1.0)
+    engine = build_engine(adapter, risk_per_trade=4.0, max_total_open_risk=0.10)
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 3
-    assert len(adapter.sent) == 3
+    assert report["submitted"] == 0
+    assert adapter.sent == []
+    assert report["blocked"][0]["reason"] == "MAX_TOTAL_OPEN_RISK_EXCEEDED"
+    assert report["open_risk_after_cycle"] == 0.0
 
 
 def test_new_m5_setup_opens_three_positions_even_when_asset_has_other_positions():
     existing = [{
         "ticket": 700, "magic": 26112901,
         "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
-        "price_open": 100.0, "sl": 0.0, "tp": 0.0,
+        "price_open": 100.0, "sl": 99.5, "tp": 0.0,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
     engine = build_engine(adapter, max_positions_per_asset=3)
@@ -181,6 +183,20 @@ def test_new_m5_setup_opens_three_positions_even_when_asset_has_other_positions(
 
     assert report["submitted"] == 3
     assert all(order["symbol"] == "EURUSD" for order in report["orders"])
+
+
+def test_engine_blocks_entries_when_owned_position_stop_risk_is_unverifiable():
+    existing = [{
+        "ticket": 701, "magic": 26112901, "symbol": "EURUSD", "type": "BUY",
+        "volume": 0.01, "price_open": 100.0, "sl": 0.0, "tp": 101.0,
+    }]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = build_engine(adapter)
+    report = engine.process([candidate("XAUUSD")])
+
+    assert report["submitted"] == 0
+    assert adapter.sent == []
+    assert report["blocked"][0]["reason"] == "OPEN_POSITION_STOP_RISK_UNVERIFIABLE"
 
 
 def test_engine_allows_open_positions_without_stop_loss():
