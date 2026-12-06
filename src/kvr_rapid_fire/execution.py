@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import time
-from math import isfinite
 from contextlib import nullcontext
 from datetime import UTC, datetime
+from math import isfinite
 from pathlib import Path
 from threading import Lock, RLock
 from typing import Any, cast
@@ -465,7 +465,7 @@ class DemoExecutionEngine:
                     "open_risk": None}
         total_open_risk = 0.0
         unverified_risk_tickets: list[int] = []
-        for position in owned:
+        for position in positions:
             try:
                 position_risk = self._position_risk(position)
             except Exception:
@@ -529,6 +529,13 @@ class DemoExecutionEngine:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
+                opposing_positions = [
+                    position for position in owned
+                    if str(position.get("symbol")) == symbol
+                    and str(position.get("type") or "").upper() != direction
+                ]
+                if opposing_positions:
+                    raise ValueError("OPPOSITE_DIRECTION_POSITION_EXISTS")
                 # Each completed M1 signal bar is a distinct setup. Count only
                 # KVR positions tagged with this exact setup identifier.
                 setup_comment = f"KVR1-{signal_time}"
@@ -616,6 +623,8 @@ class DemoExecutionEngine:
                 if not isfinite(stop_pnl_value) or stop_pnl_value >= 0:
                     raise ValueError("NEW_POSITION_STOP_RISK_UNVERIFIABLE")
                 per_position_risk = -stop_pnl_value
+                if per_position_risk > self.risk_per_trade + 1e-9:
+                    raise ValueError("RISK_PER_TRADE_EXCEEDED")
                 batch_risk = per_position_risk * batch_size
                 diagnostics.update({
                     "estimated_stop_risk_per_position": round(per_position_risk, 4),
