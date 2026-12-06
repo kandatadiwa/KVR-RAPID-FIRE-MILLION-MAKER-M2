@@ -254,7 +254,7 @@ def test_trailing_stop_remains_disabled_by_default():
         "magic": 26112901,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = build_engine(adapter, trailing_enabled=True, trailing_atr_multiple=0.5)
+    engine = build_engine(adapter, trailing_atr_multiple=0.5)
     report = engine.process([{"symbol": "EURUSD", "atr": 1.0}])
 
     assert adapter.modified == []
@@ -292,7 +292,7 @@ def test_trailing_stop_disabled_by_default():
 def test_trailing_stop_does_not_modify_sell_stop_after_stop_loss_removal():
     existing = [{
         "ticket": 80, "symbol": "EURUSD", "type": "SELL", "volume": 0.01,
-        "price_open": 100.0, "price_current": 98.8, "sl": 101.0, "tp": 97.0,
+        "price_open": 100.0, "price_current": 98.8, "sl": 0.0, "tp": 97.0,
         "magic": 26112901,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
