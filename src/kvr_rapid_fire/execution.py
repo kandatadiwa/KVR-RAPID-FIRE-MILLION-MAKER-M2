@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from math import isfinite
 from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
@@ -463,14 +464,43 @@ class DemoExecutionEngine:
                     "open_positions": len(positions), "pending_orders": len(pending_orders),
                     "open_risk": None}
         total_open_risk = 0.0
+        unverified_risk_tickets: list[int] = []
+        for position in owned:
+            try:
+                position_risk = self._position_risk(position)
+            except Exception:
+                position_risk = None
+            if position_risk is None or not isfinite(position_risk):
+                unverified_risk_tickets.append(int(position.get("ticket") or 0))
+            else:
+                total_open_risk += position_risk
         report: dict[str, Any] = {
             "mode": "DEMO_AUTO", "submitted": 0, "blocked": [], "orders": [],
-            "open_positions": len(positions), "open_risk": round(total_open_risk, 2),
+            "open_positions": len(positions),
+            "open_risk": None if unverified_risk_tickets else round(total_open_risk, 2),
+            "max_total_open_risk": self.max_total_open_risk,
             "trailing_enabled": self.trailing_enabled, "trailing_changes": trailing_changes,
             "basket_harvest_enabled": self.basket_harvest_enabled,
             "basket_profit_target": self.basket_profit_target_usd,
             "basket_floating_pnl": round(self._basket_float(positions), 2),
         }
+        if unverified_risk_tickets:
+            report["blocked"].append({
+                "symbol": "ACCOUNT",
+                "reason": "OPEN_POSITION_STOP_RISK_UNVERIFIABLE",
+                "tickets": unverified_risk_tickets,
+            })
+            report["open_risk_after_cycle"] = None
+            return report
+        if total_open_risk > self.max_total_open_risk:
+            report["blocked"].append({
+                "symbol": "ACCOUNT",
+                "reason": "MAX_TOTAL_OPEN_RISK_EXCEEDED",
+                "open_risk": round(total_open_risk, 2),
+                "max_total_open_risk": self.max_total_open_risk,
+            })
+            report["open_risk_after_cycle"] = round(total_open_risk, 2)
+            return report
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
             if not candidate.get("setup"):
@@ -574,8 +604,27 @@ class DemoExecutionEngine:
                 maximum = float(info["volume_max"])
                 if step <= 0 or volume <= 0 or maximum < volume:
                     raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
-                # Use broker minimum volume; no per-trade or aggregate dollar-risk cap.
+                # Use broker minimum volume and preflight the full batch against
+                # the fixed-dollar aggregate stop-risk ceiling.
                 chosen = volume
+                stop_pnl = self.adapter.calculate_profit(
+                    direction, symbol, chosen, entry, stop,
+                )
+                if stop_pnl is None:
+                    raise ValueError("NEW_POSITION_STOP_RISK_UNVERIFIABLE")
+                stop_pnl_value = float(stop_pnl)
+                if not isfinite(stop_pnl_value) or stop_pnl_value >= 0:
+                    raise ValueError("NEW_POSITION_STOP_RISK_UNVERIFIABLE")
+                per_position_risk = -stop_pnl_value
+                batch_risk = per_position_risk * batch_size
+                diagnostics.update({
+                    "estimated_stop_risk_per_position": round(per_position_risk, 4),
+                    "estimated_batch_stop_risk": round(batch_risk, 4),
+                    "open_stop_risk_before": round(total_open_risk, 4),
+                    "max_total_open_risk": self.max_total_open_risk,
+                })
+                if total_open_risk + batch_risk > self.max_total_open_risk + 1e-9:
+                    raise ValueError("MAX_TOTAL_OPEN_RISK_EXCEEDED")
 
                 # Preflight the entire batch before submitting its first order.
                 # A broker-side quote can still change between submissions; if that
@@ -611,6 +660,12 @@ class DemoExecutionEngine:
                     batch_submitted += 1
                     self._last_signal_bar[symbol] = signal_time
                     report["submitted"] += 1
+                    filled_volume = float(result.get("filled_volume") or chosen)
+                    if not isfinite(filled_volume) or filled_volume <= 0:
+                        filled_volume = chosen
+                    filled_volume = min(chosen, filled_volume)
+                    filled_risk = per_position_risk * (filled_volume / chosen)
+                    total_open_risk += filled_risk
                     campaign_id = f"KVR-{symbol}-{direction}-{signal_time}"
                     order_record = {
                         "campaign_id": campaign_id,
@@ -630,7 +685,7 @@ class DemoExecutionEngine:
                         "signal_spread_atr_fraction": float(
                             candidate.get("spread_atr_fraction") or 0.0
                         ),
-                        "estimated_stop_risk": None,
+                        "estimated_stop_risk": round(filled_risk, 4),
                         "ticket": result.get("ticket"),
                         "partial_fill": bool(result.get("partial_fill")),
                         "filled_volume": result.get("filled_volume"),
