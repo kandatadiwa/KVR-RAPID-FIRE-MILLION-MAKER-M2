@@ -3,9 +3,12 @@
 ## Operating contract
 
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
-- M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
+- M1 is the primary entry timeframe: completed M1 candles determine direction and structural SL/TP, completed M5 EMA9/EMA21 confirms direction, and M15 remains observational context.
 - All visible Market Watch instruments are discovered dynamically.
-- Execution is disabled by default. Optional DEMO-only market orders require TRADING_ENABLED=true and EXECUTION_ARMED=true. REAL, CONTEST, and unknown account modes are always rejected. Automated position modification and closing are not implemented.
+- DEMO order entry is armed by default after MT5 confirms a DEMO account. REAL, CONTEST, and unknown account modes are always rejected.
+- A fresh symbol setup opens exactly three broker-minimum-volume positions. Same-direction pyramid continuations add exactly one position per new qualifying M1 signal; there is no fixed pyramid-level cap.
+- Each position is rejected if estimated stop risk exceeds $4. The account-wide combined open stop-risk ceiling remains $15, so new pyramid entries are blocked when the remaining risk budget is insufficient.
+- KVR-owned positions are harvested at +$10 account-currency floating P/L. ATR trailing remains disabled unless explicitly enabled.
 - The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
 
 ## One-time installation
@@ -52,9 +55,15 @@ The dashboard sends the supplied cost assumptions to `POST /api/research/backtes
 - API status: `http://127.0.0.1:8765/api/status`
 - API safety contract: `http://127.0.0.1:8765/api/safety`
 
-## Stop
+## Stop safely
 
-Close both command windows opened by `KVR_START.bat`. This stops the API polling loop and the Vite dashboard. No broker orders are active or managed by this application.
+Closing both command windows opened by `KVR_START.bat` stops the API polling loop,
+the basket manager, and the Vite dashboard. **It does not close broker positions.**
+Any open MT5 positions remain open at Deriv and will no longer receive KVR's
+automated management after the service stops. Before stopping, inspect the MT5
+terminal, confirm every KVR-owned position has an acceptable broker-side stop,
+and manually manage or close positions if required. Never assume stopping the
+dashboard closes trades.
 
 ## Important
 
@@ -95,7 +104,7 @@ must also provide the historical candles.
 
 The system continues to scan the entire visible Market Watch universe. When explicitly armed in local .env, each completed scan cycle can submit orders for every instrument with a confirmed M1 trend-pullback-breakout setup. The setup requires EMA 9/21/50 alignment, a previous closed candle pulling back to EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
 
-Execution is off unless all three are set and the application is restarted: ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, EXECUTION_ARMED=true.
+Execution auto-arms after MT5 positively confirms `trade_mode=DEMO`; `ACCOUNT_MODE=DEMO`, `TRADING_ENABLED=true`, and `EXECUTION_ARMED=true` are the defaults.
 
 Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, and a maximum of three concurrent positions per instrument. These are loss-at-stop ceilings, not rules to close a position after a small adverse move; the structurally justified stop remains in place. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission. This is experimental DEMO automation, not evidence of a profitable edge; verify risk amounts and broker contract calculations in your DEMO terminal before arming.
 
@@ -280,3 +289,176 @@ Review pooled net mean return, compounded return, qualified-fold positivity,
 and the point at which the net mean turns negative. This is a cost-sensitivity
 diagnostic, not a forecast of actual broker costs. It inherits the DEMO-only,
 READ-ONLY restrictions of the walk-forward endpoint.
+
+
+## DEMO execution research: 500 completed-trade study
+
+The research sequence for the next phase is broker DEMO execution followed by journal-based forensic analysis. This is not a request to prove an edge from synthetic nulls before observing actual broker fills.
+
+### Activation boundary
+
+The application contains a DEMO-only order path in `DemoExecutionEngine` and the MT5 adapter. It is armed by default for DEMO. Before starting KVR, verify that the MT5 desktop terminal is logged into the intended Deriv DEMO account and that the visible Market Watch contains only instruments intended for this experiment. The installer sets these local defaults:
+
+```dotenv
+ACCOUNT_MODE=DEMO
+TRADING_ENABLED=true
+EXECUTION_ARMED=true
+```
+
+KVR checks MT5 account mode at startup and before order submission. If account mode is REAL, CONTEST, or UNKNOWN, execution fails closed. Do not store terminal passwords in `.env`.
+
+The current execution defaults are a maximum $4 stop-risk estimate per position, $15 aggregate open stop risk, two positions per setup, and up to three positions per symbol. The broker minimum volume must fit the per-position cap or the candidate is rejected. Confirm contract-specific risk calculations during supervised DEMO testing. The independent one-second management loop evaluates the KVR-owned basket against the configured +$5 floating target and submits ticket-specific closes when reached; it reconciles the broker position list and keeps entries blocked while any close remains unresolved. ATR trailing is implemented but disabled by default (`TRAILING_ENABLED=false`); it only modifies stops when explicitly enabled and broker-side validation passes. The close target uses position profit plus swap, not guaranteed realized net P/L after commissions, fees, and slippage. Monitor the terminal and stop the application if protection or account state is uncertain.
+
+### Observation target and counting rules
+
+The dashboard now provides **DOWNLOAD RECONCILED TRADES**. It calls `GET /api/journal/reconciled.csv?days=365`, filters broker history to the KVR magic number, and groups deals by MT5 position identifier. Each row includes position status (OPEN, PARTIALLY_CLOSED, CLOSED, or REVIEW_REQUIRED), weighted entry/exit prices, requested and closed volume, deal tickets, realized profit, commission, swap, fees, and realized net P/L. Reversals and unclassified entry types are explicitly marked for review. The export relies on deal history returned by the connected broker terminal and is not yet an immutable local archive of every broker event.
+
+The first review batch targets at least 500 **closed broker positions**, not 500 signal evaluations. Rejected signals and rejected orders are retained as diagnostics but do not count toward 500. Multiple positions opened by one signal count as separate broker positions for execution statistics and must also be grouped under one signal/campaign identifier for setup-level analysis. Partial fills and partial closes must be reconciled by position identifier and deal ticket; do not count each partial close as a new independent trade.
+
+### Required journal fields
+
+Preserve immutable raw broker history and an application event log. Reconcile them using account server, symbol, magic number, order ticket, deal ticket, position identifier, and timestamps. Capture signal bar time, direction, setup snapshot, bid/ask at decision, requested and filled volume, requested and filled price, SL/TP, order-check result, retcode/comment, actual deal price, commission, swap, fee, realized profit, and close reason where available. Record blocked/rejected candidates and the exact rejection reason. Never synthesize missing commissions, slippage, or fills; mark them unavailable.
+
+### Analysis protocol
+
+After at least 500 closed positions and a reconciliation audit, export the journal CSV and companion metadata. Report position-level and campaign-level results separately. Analyse expectancy, profit factor, win rate, average win/loss, drawdown, consecutive losses, MAE/MFE where tick data exists, realized spread/slippage/commission, rejection rate, and results by symbol, session, direction, setup and regime. Show sample sizes and uncertainty; do not infer robust edge from a single aggregate win rate.
+
+Do not change strategy parameters during the first baseline batch. Preserve the exact code commit, .env settings with secrets redacted, terminal/broker identity, symbol universe, and journal hash. After the baseline review, propose one isolated change at a time, retain the original baseline, and evaluate the changed version on a fresh subsequent batch. No live-account execution is authorized by this research protocol.
+
+## Current implementation status
+
+The durable DEMO broker journal is now implemented in M2:
+
+- On startup, KVR backfills up to 365 days of MT5 deal history into an append-only
+  JSONL archive. The archive filename uses a non-identifying hash of the DEMO
+  login/server identity so different DEMO accounts cannot share a journal.
+- The archive polls a rolling seven-day history window every 15 seconds, retries
+  a full backfill after sync failures, deduplicates broker deal tickets, and
+  retains only deals carrying the KVR magic number.
+- The MT5 adapter binds the running session to the startup DEMO login/server.
+  Switching to another DEMO account fails closed. The API latches execution into
+  READ_ONLY, clears stale basket status, and the dashboard reports the account
+  identity fault until the service is restarted.
+- `GET /api/journal/archive.csv` exports raw broker deal records.
+- `GET /api/journal/campaigns.csv` exports broker positions linked to
+  `ORDER_SUBMITTED` records by MT5 order ticket, including signal time, original
+  reference price, stop/target, trigger, ATR, score, regime, spread and requested
+  volume. Unmatched, partial, multiple-campaign and conflicting-context records
+  are explicitly classified.
+- `GET /api/journal/progress` reports unique broker position counts toward the
+  500 closed-position target, campaign-link and signal-context quality, and
+  realized total net P/L across all KVR positions (including booked partial-exit P/L and costs, excluding floating P/L), verified fully-closed net P/L, and descriptive closed-position performance by symbol, direction and signal
+  regime. The dashboard refreshes this evidence panel every 15 seconds.
+
+The 500-trade target counts unique, fully closed MT5 position identifiers.
+Individual deal rows and partial exits do not count as separate trades. Positions
+requiring reconciliation review are excluded from the completed count. Campaign
+linkage is reported separately so broker-confirmed closed positions are not
+silently discarded when local event metadata is incomplete.
+
+The descriptive win rate, profit factor and expectancy-related metrics are
+observational summaries only. They do not establish a durable edge, authorize
+strategy changes, or justify live execution. Keep the baseline strategy and
+risk settings unchanged during the first 500-position DEMO collection.
+
+### Remaining operational validation
+
+The repository and CI checks do not prove that a Windows desktop terminal is
+connected or that Deriv DEMO has executed trades. The archive must be verified
+on the user's Windows MT5 terminal. Confirm the archive file appears under the
+configured data directory, check that its deal count increases from real broker
+history, download both CSV exports, and reconcile the first completed positions
+against MT5 History. Do not claim the 500-position collection has started or
+that any trades exist until broker records confirm them.
+
+
+
+## Live EMA interaction and reaction telemetry
+
+The scanner preserves EMA 9, EMA 21 and EMA 50 as completed-M1-candle reference levels. It seeds each symbol from the current MT5 bid/ask quote, then requests ordered broker tick history with MT5 `copy_ticks_from(..., COPY_TICKS_ALL)` on each scanner cycle. The millisecond cursor is retained; the inclusive boundary tick is deduplicated by timestamp and quote signature. Each new tick is processed chronologically and labels each EMA interaction as APPROACH, TOUCH, CROSS_UP, CROSS_DOWN, or CLEAR. Touch distance is scaled to the instrument's ATR and broker tick size. See the [official MT5 Python tick-history reference](https://www.mql5.com/en/docs/python_metatrader5/mt5copyticksfrom_py).
+
+After a touch/cross, the monitor tracks a reaction episode and requires consecutive observations before labelling REJECTION_CONFIRMED, PENETRATION_CONFIRMED, or RECLAIM_CONFIRMED. It also counts distinct returns to the touch band. A single quote cannot confirm a reaction. The dashboard exposes tick records received/processed, batch-limit status, and history fallback errors.
+
+Tick-history requests are made on the configured scanner cycle (one second by default), and therefore are not a push subscription or a claim of zero-latency processing. If a batch reaches the 5,000-tick cap, the dashboard marks it as potentially truncated. EMA levels are refreshed from completed M1 bars, so this telemetry does not claim intrabar EMA recalculation. Broker tick volume and tick flags are not a full order book or proof of aggressor-side absorption: absorption remains explicitly unavailable and is not inferred. EMA interaction telemetry does not authorize or trigger orders; the current entry rules remain unchanged pending separate replay, out-of-sample validation and explicit approval.
+
+
+
+
+### EMA reaction forward-outcome replay
+
+`POST /api/research/ema-reaction-outcomes` is a DEMO-gated, read-only replay of confirmed EMA rejection, penetration and reclaim episodes against future closed M1 candles. It evaluates EMA9, EMA21 and EMA50 separately at 1, 2, 3 and 5 M1-bar horizons. Only confirmed directional reaction states are included; unconfirmed approaches and touches are counted as skipped rather than treated as entries.
+
+The evaluator combines per-scan scenario snapshots with individual EMA tick-journal rows. Tick rows carry the source completed-M1 bar time, tick timestamp and observed quote midpoint; the replay keeps the latest confirmed observation per symbol/source-M1-bar/EMA/reaction signature. It excludes any M1 candle that opened at or before the observation timestamp and accepts non-overlapping forward windows per symbol/EMA/horizon. Explicit per-symbol round-trip spread, commission and slippage assumptions are required. The dashboard reports positive net follow-through, mean/median net return, favourable/adverse excursion, sample count and skipped/incomplete-window diagnostics, and can export row-level outcomes.
+
+This is not a broker fill simulation, executable trade record, calibrated probability, or profitability claim. Results across different EMAs and horizons remain dependent, and a captured midpoint is not a fill price. The evidence is for research only and does not alter order-entry conditions, lot sizing, stops, targets, basket management or execution permissions.
+
+
+### Short-horizon quote dynamics
+
+The EMA tick monitor also maintains a bounded rolling quote-midpoint window per instrument (30 seconds / 2,000 samples by default). It reports net midpoint movement and high-low range in basis points, mean/maximum absolute tick move, midpoint velocity (bps/second), midpoint acceleration (bps/second squared), observed tick rate, and current spread versus the window median. The dashboard labels each instrument WARMING_UP until at least three samples span one second; only then is the summary READY.
+
+These are descriptive quote-derived measurements. They do not reveal aggressor-side buying/selling, resting liquidity, order-book depth, hidden orders or institutional intent. Tick rate is observed quote updates per second, not trade count. Spread expansion is a cost/liquidity warning, not a directional signal. The monitor is observational only and does not alter opportunity ranking, entry eligibility, order sizing, stops, targets or execution permissions. Rolling sample count is capped to bound memory.
+
+## M1 entry, M5 EMA confirmation and M15/M5 market context
+
+The scanner uses closed M1 bars for entry direction and structural SL/TP, and requests closed M5 and M15 bars for confirmation and observation. M5 and M15 histories are cached per symbol (5-second and 15-second refresh windows respectively) so the one-second M1 scan does not issue three full history requests for every instrument on every cycle.
+
+Completed M1 EMA9/EMA21 determines the entry direction and completed M5 EMA9/EMA21 must agree before a setup is eligible. M15 EMA 9/21/50 and M5 structure remain observational context; M15 does not block an otherwise valid M1/M5 setup. The M5 snapshot identifies confirmed swing highs/lows using left/right confirmation bars, structural sequence bias, closed-candle BOS/MSS candidates, wick-through-and-close-back liquidity sweeps, approximate equal-high/equal-low pools, and displacement candles. Dashboard rows display M1 direction, M5 EMA confirmation, M15 context and M5 structure events; unavailable history is reported separately.
+
+All pivots use right-side closed bars before being considered confirmed. BOS/MSS and sweep events use the latest completed candle only. This is structural telemetry, not a forecast probability or a separate entry trigger. It does not override the M1/M5 EMA entry alignment or the confirmed-M1-swing protective-stop requirement. Multi-timeframe snapshots still require replay and empirical validation before any use in automated entry decisions.
+
+
+## Short-term scenario hypotheses (observation only)
+
+For every symbol with valid M15/M5/M1 context, the scanner compares five competing short-term hypotheses: bullish continuation, bearish continuation, bullish reversal, bearish reversal, and range/rotation. Evidence includes M15 EMA context, M5 confirmed structure, closed-candle BOS/MSS, liquidity sweeps, displacement and confirmed M1 EMA reactions. Each scenario lists supporting evidence, opposing evidence, its next confirmation requirement and an invalidation condition.
+
+The ranking uses explicit, hand-authored ordinal evidence points. These points are not probabilities, calibrated confidence, expected returns, or a prediction guarantee. The engine labels itself NOT_CALIBRATED and returns NO_CLEAR_EDGE unless a candidate has a material evidence lead. The dashboard displays the favoured hypothesis and leading alternatives for research.
+
+This layer is strictly observational: it does not modify `setup`, `direction`, stop/target, lot sizing, execution permissions or basket management. Before any hypothesis can influence entries, its timestamped forecasts and invalidations must be replayed against historical data, labelled against fixed horizons, evaluated out of sample, calibrated and assessed after actual spread, commission, slippage and financing costs. Until then, it must not be treated as a trade signal.
+
+
+### Scenario hypothesis evidence archive
+
+The scanner writes deduplicated, append-only scenario snapshots to `data/scenario_hypotheses.jsonl`. A new record is captured when a new completed M1/M5/M15 source bar arrives or the scenario/EMA-reaction evidence changes. Each record preserves the source bar timestamps, MTF context, five competing hypotheses, supporting/opposing evidence, next confirmation, invalidation and quote-sampled EMA reactions. The dashboard button downloads a flattened CSV from `GET /api/journal/scenarios.csv`.
+
+This archive is the observation log needed for subsequent forecast-outcome labelling and calibration. It does not itself calculate forecast accuracy. A later replay process must compare each hypothesis with future broker/history prices over explicit horizons and include spreads, commissions, slippage and swaps before any performance claim. Scenario evidence points remain uncalibrated and cannot authorize order entry.
+
+
+### Forward scenario outcome replay
+
+`POST /api/research/scenario-outcomes` is a DEMO-gated, read-only replay of saved scenario hypotheses against up to 100,000 closed M1 bars per journaled instrument. It requires an explicit per-symbol round-trip cost assumption in basis points. The dashboard derives this as round-trip spread + round-trip commission + two times the per-side slippage entered in the Market Watch cost table.
+
+For every symbol and completed M1 source bar, the evaluator selects the latest timestamped scenario snapshot. It uses the stored quote midpoint as the reference price and only evaluates M1 candles whose open timestamps are strictly later than the snapshot's observed-at timestamp; a candle already forming at observation time is excluded entirely. It reports descriptive directional follow-through after costs, mean/median net return in basis points, and favourable/adverse excursion over 3, 5 and 10 future closed M1 bars. Bullish and bearish hypotheses are evaluated separately; neutral range hypotheses are not treated as directional trades.
+
+This replay is not a broker fill simulation or a profitability/edge claim. Its reference price is a captured midpoint, costs are explicit assumptions, and MFE/MAE are bar-based. Observations may still be temporally dependent. The positive follow-through fraction is a descriptive sample statistic, not a calibrated forecast probability. Review sample counts, missing costs, incomplete horizons and history warnings before drawing conclusions. No replay result changes order entry or risk controls.
+
+
+### Non-overlapping replay samples
+
+The outcome replay processes scenario snapshots chronologically and, separately for each symbol and horizon, only accepts disjoint forward M1 windows. The competing bullish/bearish scenario alternatives recorded at one observation share the same future window. A later observation is skipped for that horizon when its future window overlaps an already accepted sample. The replay reports `overlapping_snapshot_horizon_skip_count`; positive follow-through rates therefore use non-overlapping windows per symbol/horizon rather than counting every adjacent M1 observation as an independent sample. Samples across different horizons remain separate, and different scenario alternatives at one timestamp remain paired comparisons, not independent trades.
+
+
+### Row-level scenario outcome ledger
+
+The scenario outcome replay also returns the accepted observation-level rows, not only summary metrics. Each row preserves the observed-at timestamp, M1/M5/M15 source-bar timestamps, scenario name and candidate/watch class, support/opposition points, confirmation/invalidation text, quote-midpoint reference, accepted future-window start/end, exit close, gross and net directional returns, explicit round-trip cost assumption, MFE/MAE and an after-cost outcome label. The dashboard can download these rows as a CSV for chronological model research and later probability-calibration work.
+
+Rows are produced only for accepted non-overlapping windows. Bullish and bearish alternatives from one timestamp share the same future window and therefore form paired scenario comparisons; they are not independent trades. Outcome labels refer to directional follow-through from a quote midpoint, not verified MT5 position P/L or actual fills. The data remains NOT_CALIBRATED until a separate chronological train/calibration/held-out-test evaluation demonstrates calibration and out-of-sample reliability.
+
+
+### Tick-time M1 reference integrity
+
+Historical MT5 ticks are evaluated against the EMA 9/21/50 and ATR values of the latest M1 candle whose close timestamp is less than or equal to that tick's broker timestamp. Indicator contexts are precomputed from the same completed M1 history used by the scanner; the forming candle is never used. Each EMA journal row stores the matched M1 source-bar timestamp and that bar's ATR. Ticks that predate the available history, fall into an unrepresented gap, or have no valid closed-bar context are skipped and counted in `ticks_skipped_no_m1_context`; they are not silently evaluated using the latest scan-wide EMA/ATR.
+
+At an M1 boundary, a material EMA reference-level change greater than half a broker tick is labelled `EMA_LEVEL_UPDATE`. That sample resets the previous reaction episode and does not count as a price cross, touch or confirmation. Subsequent ticks are evaluated against the stable new reference. This prevents an EMA moving across an unchanged quote from being misclassified as a price crossing.
+
+Scenario snapshots are separately guarded: the broker quote timestamp must be at or after the close time of the M1, M5 and M15 candles used to construct the hypothesis. If any source candle had not yet closed at quote time, the snapshot is not journaled. This preserves point-in-time causality across the multi-timeframe evidence record.
+
+These are safeguards for research telemetry only; they do not change order-entry or risk-management rules.
+
+
+### EMA journal restart/idempotency contract
+
+The EMA interaction JSONL journal restores a compact last-tick index for each symbol/EMA pair at startup. A repeated broker observation is identified by symbol, EMA, broker millisecond timestamp, M1 source-bar time, midpoint, EMA level and ATR; the source label is deliberately excluded so a history/catch-up replay of the same quote does not create a duplicate. Distinct quote prices or distinct EMAs at the same millisecond remain separate records. Older timestamps than the last persisted sample for that symbol/EMA are rejected. The index retains only signatures at the latest timestamp per symbol/EMA, so memory usage does not grow with the full journal history.
+
+
+The scenario replay panel provides two separate exports: a compact aggregate summary CSV (one row per symbol/scenario/status/horizon) and a row-level outcome CSV preserving each observation's source bars, evidence, future window, reference midpoint, cost assumption, return, excursions and outcome label. The non-overlapping sampling rule is reported with the summary and each row; skipped overlapping snapshot/horizon windows are counted in diagnostics.

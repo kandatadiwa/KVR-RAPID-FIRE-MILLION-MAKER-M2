@@ -1,0 +1,68 @@
+name: KVR M2 DEMO package
+
+on:
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kvr-m2-package-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    name: Build clean Windows DEMO source bundle
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact tested source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+
+      - name: Create clean source ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cat > PACKAGE_INFO.txt <<'EOF'
+          KVR RAPID FIRE M2 - DEMO PACKAGE
+
+          This is a clean source bundle, not a compiled executable.
+          Requirements: Windows 10/11, 64-bit Python 3.13, Node.js LTS,
+          and MetaTrader 5 desktop terminal.
+
+          Install:
+          1. Extract the ZIP to a writable folder.
+          2. Run KVR_INSTALL.bat.
+          3. Open MT5 and sign into a DERIV DEMO account.
+          4. Run KVR_START.bat.
+          5. Confirm the dashboard reports DEMO ONLY before proceeding.
+
+          Account identity checks reject REAL, CONTEST, and unknown account modes.
+          This package does not contain .env credentials, broker login details,
+          virtual environments, local databases, journals, or user trading data.
+          DEMO trading can still lose the DEMO balance. Verify positions and
+          broker-side stops in MT5. Stopping the app does not close open positions.
+          EOF
+          git archive --format=tar --prefix=KVR-RAPID-FIRE-M2/ HEAD | tar -xf - -C dist
+          cp PACKAGE_INFO.txt dist/KVR-RAPID-FIRE-M2/PACKAGE_INFO.txt
+          cd dist
+          zip -qr KVR-RAPID-FIRE-M2-DEMO.zip KVR-RAPID-FIRE-M2
+          sha256sum KVR-RAPID-FIRE-M2-DEMO.zip > KVR-RAPID-FIRE-M2-DEMO.zip.sha256
+          ls -lh KVR-RAPID-FIRE-M2-DEMO.zip KVR-RAPID-FIRE-M2-DEMO.zip.sha256
+
+      - name: Upload downloadable package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: KVR-RAPID-FIRE-M2-DEMO
+          path: |
+            dist/KVR-RAPID-FIRE-M2-DEMO.zip
+            dist/KVR-RAPID-FIRE-M2-DEMO.zip.sha256
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
