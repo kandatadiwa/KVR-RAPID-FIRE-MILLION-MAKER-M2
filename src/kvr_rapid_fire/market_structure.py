@@ -256,10 +256,14 @@ def market_structure_sl_tp(
     opposing_key = "last_swing_high" if direction == "BUY" else "last_swing_low"
     swing = structure.get(swing_key)
     opposing = structure.get(opposing_key)
-    if not isinstance(swing, dict) or not isinstance(opposing, dict):
-        raise ValueError("CONFIRMED_SWING_LEVELS_UNAVAILABLE")
+    if not isinstance(swing, dict):
+        raise ValueError("CONFIRMED_PROTECTIVE_SWING_UNAVAILABLE")
     swing_price = float(swing.get("price") or 0.0)
-    opposing_price = float(opposing.get("price") or 0.0)
+    # The protective swing is mandatory; an opposing target swing is optional
+    # because the strategy explicitly falls back to a 2R target when absent.
+    opposing_price = (
+        float(opposing.get("price") or 0.0) if isinstance(opposing, dict) else 0.0
+    )
     if swing_price <= 0:
         raise ValueError("INVALID_PROTECTIVE_SWING")
     buffer = atr_value * stop_buffer_atr
