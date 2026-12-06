@@ -180,9 +180,9 @@ def test_scanner_attaches_observation_only_scenario_analysis_without_changing_se
     # Monotonic synthetic M1 history has no confirmed protective swing. Keep
     # scenario analysis available, but never expose an unprotected entry setup.
     assert row["setup"] is False
-    assert row["reason"] == "CONFIRMED_SWING_LEVELS_UNAVAILABLE"
+    assert row["reason"] == "CONFIRMED_PROTECTIVE_SWING_UNAVAILABLE"
     assert report["market_structure_errors"] == [{
-        "symbol": "EURUSD", "error": "CONFIRMED_SWING_LEVELS_UNAVAILABLE",
+        "symbol": "EURUSD", "error": "CONFIRMED_PROTECTIVE_SWING_UNAVAILABLE",
     }]
 
 
@@ -197,7 +197,7 @@ def test_scanner_persists_scenario_snapshots_only_when_context_is_ready(tmp_path
 
     assert report["scenario_journal_errors"] == []
     assert report["market_structure_errors"] == [{
-        "symbol": "EURUSD", "error": "CONFIRMED_SWING_LEVELS_UNAVAILABLE",
+        "symbol": "EURUSD", "error": "CONFIRMED_PROTECTIVE_SWING_UNAVAILABLE",
     }]
     records = scanner.scenario_journal.read_records()
     assert len(records) == 1
@@ -359,7 +359,7 @@ def test_scanner_attaches_quote_dynamics_from_broker_tick_sequence():
     # Tick dynamics remain telemetry only. The monotonic M1 fixture has no
     # confirmed protective swing, so the scanner must keep entries blocked.
     assert report["ranked"][0]["setup"] is False
-    assert report["ranked"][0]["reason"] == "CONFIRMED_SWING_LEVELS_UNAVAILABLE"
+    assert report["ranked"][0]["reason"] == "CONFIRMED_PROTECTIVE_SWING_UNAVAILABLE"
 
 
 def test_m1_indicator_contexts_use_only_closed_candles_at_tick_time():
