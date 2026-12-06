@@ -403,6 +403,8 @@ class MarketScanner:
                             })
                             assessment = replace(
                                 assessment,
+                                eligible=False,
+                                score=0.0,
                                 setup=False,
                                 reason=str(structure_exc),
                                 stop_loss=0.0,
