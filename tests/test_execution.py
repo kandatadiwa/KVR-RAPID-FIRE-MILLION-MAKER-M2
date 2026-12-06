@@ -330,7 +330,7 @@ def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
     assert report["submitted"] == 2
     assert len(adapter.sent) == 2
 
-def test_setup_position_limit_is_three_for_same_symbol_and_m5_bar():
+def test_setup_position_limit_is_three_for_same_symbol_and_m1_bar():
     adapter = FakeExecutionAdapter()
     engine = build_engine(adapter)
     first = engine.process([candidate("EURUSD", signal_time=300)])
