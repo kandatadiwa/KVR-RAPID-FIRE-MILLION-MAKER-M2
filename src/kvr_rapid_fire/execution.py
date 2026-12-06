@@ -288,7 +288,7 @@ class DemoExecutionEngine:
             "target": self.basket_profit_target_usd,
             "floating_at_trigger": round(self._basket_float(positions), 2),
             "close_requests": results, "remaining_tickets": [], "entries_blocked": False,
-            "reentry_rule": "Require a newer completed M5 signal bar after harvest.",
+            "reentry_rule": "Require a newer completed M1 signal bar after harvest.",
         }
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
@@ -482,7 +482,7 @@ class DemoExecutionEngine:
             if signal_time <= self._harvest_bar_floor.get(symbol, 0):
                 report["blocked"].append({
                     "symbol": symbol,
-                    "reason": "POST_HARVEST_REQUIRES_FRESH_M5_BAR",
+                    "reason": "POST_HARVEST_REQUIRES_FRESH_M1_BAR",
                 })
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
@@ -499,9 +499,9 @@ class DemoExecutionEngine:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
-                # Each completed M5 signal bar is a distinct setup. Count only
+                # Each completed M1 signal bar is a distinct setup. Count only
                 # KVR positions tagged with this exact setup identifier.
-                setup_comment = f"KVR5-{signal_time}"
+                setup_comment = f"KVR1-{signal_time}"
                 setup_positions = [
                     position for position in owned
                     if str(position.get("symbol")) == symbol
@@ -558,7 +558,7 @@ class DemoExecutionEngine:
                     or (direction == "SELL" and entry >= trigger)
                 ):
                     raise ValueError("BREAKOUT_NO_LONGER_ACTIVE")
-                # Structural SL/TP are calculated from confirmed closed M5 swings.
+                # Structural SL/TP are calculated from confirmed closed M1 swings.
                 # Fail closed if the levels are missing or invalid at the live quote.
                 stop = float(candidate.get("stop_loss") or 0.0)
                 target = float(candidate.get("take_profit") or 0.0)
