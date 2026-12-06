@@ -2,8 +2,6 @@ import math
 
 import pytest
 
-import pytest
-
 from kvr_rapid_fire.market_structure import (
     analyze_market_structure,
     combine_multi_timeframe_context,
