@@ -355,9 +355,10 @@ def test_scanner_attaches_quote_dynamics_from_broker_tick_sequence():
     assert dynamics["measurement"] == (
         "QUOTE_MIDPOINT_DYNAMICS_NOT_AGGRESSOR_SIDE_ORDER_FLOW"
     )
-    # Tick dynamics remain telemetry only; direct EMA direction already qualifies.
-    assert report["ranked"][0]["setup"] is True
-    assert report["ranked"][0]["reason"] == "M5_EMA_ENTRY_M15_BIAS_ALIGNED"
+    # Tick dynamics remain telemetry only. The monotonic M1 fixture has no
+    # confirmed protective swing, so the scanner must keep entries blocked.
+    assert report["ranked"][0]["setup"] is False
+    assert report["ranked"][0]["reason"] == "CONFIRMED_SWING_LEVELS_UNAVAILABLE"
 
 
 def test_m1_indicator_contexts_use_only_closed_candles_at_tick_time():
