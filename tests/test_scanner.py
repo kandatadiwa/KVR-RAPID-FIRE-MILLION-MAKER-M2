@@ -8,7 +8,7 @@ from kvr_rapid_fire.intelligence import atr, ema
 from kvr_rapid_fire.scanner import MarketScanner
 
 
-def make_bars(count=100, *, step_seconds=60, last_time=None):
+def make_bars(count=100, *, step_seconds=60, last_time=None, trend=0.08):
     rows = []
     price = 100.0
     if last_time is None:
@@ -16,7 +16,7 @@ def make_bars(count=100, *, step_seconds=60, last_time=None):
     first_time = last_time - (count - 1) * step_seconds
     for index in range(count):
         previous = price
-        price += 0.08
+        price += trend
         rows.append({
             "time": first_time + index * step_seconds,
             "open": previous,
