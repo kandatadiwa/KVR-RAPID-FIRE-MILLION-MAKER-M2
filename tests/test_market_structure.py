@@ -134,7 +134,6 @@ def test_market_structure_sl_tp_uses_two_r_fallback_when_opposing_swing_is_not_a
 
 
 def test_market_structure_sl_tp_fails_closed_without_confirmed_structure():
-    import pytest
     with pytest.raises(ValueError, match="MARKET_STRUCTURE_UNAVAILABLE"):
         market_structure_sl_tp(
             {"status": "INSUFFICIENT_HISTORY"}, direction="BUY", entry_price=100.0,
