@@ -20,8 +20,8 @@ def make_bars(count=100, *, step_seconds=60, last_time=None, trend=0.08):
         rows.append({
             "time": first_time + index * step_seconds,
             "open": previous,
-            "high": price + 0.04,
-            "low": previous - 0.04,
+            "high": max(previous, price) + 0.04,
+            "low": min(previous, price) - 0.04,
             "close": price,
         })
     return rows
