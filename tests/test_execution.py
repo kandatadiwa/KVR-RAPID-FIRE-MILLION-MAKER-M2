@@ -184,10 +184,10 @@ def test_engine_rejects_initial_batch_when_combined_stop_risk_exceeds_budget():
     assert report["open_risk_after_cycle"] == 0.0
 
 
-def test_new_m5_setup_opens_three_positions_even_when_asset_has_other_positions():
+def test_initial_batch_opens_three_positions_when_another_asset_has_positions():
     existing = [{
         "ticket": 700, "magic": 26112901,
-        "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+        "symbol": "XAGUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 99.5, "tp": 0.0,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
@@ -349,18 +349,18 @@ def test_engine_blocks_opposite_direction_kvr_position_on_same_symbol():
     assert report["blocked"][0]["reason"] == "OPPOSITE_DIRECTION_POSITION_EXISTS"
 
 
-def test_engine_allows_same_direction_kvr_add_on_when_risk_and_slots_allow():
+def test_engine_adds_exactly_one_same_direction_pyramid_position():
     existing = [{
         "ticket": 502, "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
         "price_open": 100.0, "sl": 99.5, "tp": 101.0, "magic": 26112901,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
+    engine = build_engine(adapter, positions_per_setup=3, max_positions_per_asset=0)
 
     report = engine.process([candidate("EURUSD", "BUY")])
 
-    assert report["submitted"] == 2
-    assert len(adapter.sent) == 2
+    assert report["submitted"] == 1
+    assert len(adapter.sent) == 1
 
 def test_setup_position_limit_is_three_for_same_symbol_and_m1_bar():
     adapter = FakeExecutionAdapter()
@@ -372,5 +372,5 @@ def test_setup_position_limit_is_three_for_same_symbol_and_m1_bar():
     assert repeated["submitted"] == 0
     assert repeated["blocked"][0]["reason"] == "SETUP_POSITION_LIMIT_REACHED"
     next_setup = restarted.process([candidate("EURUSD", signal_time=600)])
-    assert next_setup["submitted"] == 3
+    assert next_setup["submitted"] == 1
     assert all(order["volume"] == 0.01 for order in next_setup["orders"])
