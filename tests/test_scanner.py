@@ -1,5 +1,7 @@
 from datetime import UTC, datetime
 
+import math
+
 import pytest
 
 from kvr_rapid_fire.ema_journal import EMAInteractionJournal
@@ -22,6 +24,25 @@ def make_bars(count=100, *, step_seconds=60, last_time=None):
             "high": price + 0.04,
             "low": previous - 0.04,
             "close": price,
+        })
+    return rows
+
+
+def make_wavy_bars(count=160, *, last_time=None, trend=0.04):
+    if last_time is None:
+        last_time = (int(datetime.now(UTC).timestamp()) // 60) * 60 - 60
+    first_time = last_time - (count - 1) * 60
+    rows = []
+    for index in range(count):
+        center = 100.0 + index * trend + math.sin(index * math.pi / 5.0) * 0.5
+        open_price = center - 0.03
+        close = center + 0.03
+        rows.append({
+            "time": first_time + index * 60,
+            "open": open_price,
+            "high": center + 0.08,
+            "low": center - 0.08,
+            "close": close,
         })
     return rows
 
@@ -157,6 +178,30 @@ def test_scanner_exposes_m15_m5_m1_context_without_changing_entry_setup():
         "FULLY_ALIGNED", "LOWER_TIMEFRAME_ALIGNED", "MIXED", "CONFLICTING"
     }
     assert adapter.rate_requests == [("EURUSD", "M5", 200), ("EURUSD", "M15", 200)]
+
+
+def test_m15_conflict_is_observational_and_does_not_block_m1_m5_entry():
+    adapter = FakeAdapter(bars=make_wavy_bars())
+    def rates(symbol, timeframe, count):
+        step = {"M5": 300, "M15": 900}[timeframe]
+        now_seconds = adapter.tick_snapshot["time_msc"] // 1000
+        last_open = (now_seconds // step) * step - step
+        trend = -0.08 if timeframe == "M15" else 0.08
+        return make_bars(count, step_seconds=step, last_time=last_open, trend=trend)
+
+    adapter.rates = rates
+    report = MarketScanner(adapter).scan()
+    row = report["ranked"][0]
+
+    assert row["eligible"] is True
+    assert row["setup"] is True
+    assert row["reason"] == "M1_EMA_ENTRY_M5_BIAS_ALIGNED"
+    assert row["stop_loss"] > 0
+    assert row["take_profit"] > row["entry_price"]
+    assert row["multi_timeframe_context"]["m15_ema_bias"] == "BEARISH"
+    assert row["multi_timeframe_context"]["alignment"] == "CONFLICTING"
+    assert report["eligible_count"] == 1
+    assert report["market_structure_errors"] == []
 
 
 def test_scanner_caches_context_timeframes_but_refreshes_m1_scan():
