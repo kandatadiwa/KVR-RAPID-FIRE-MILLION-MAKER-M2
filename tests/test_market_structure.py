@@ -126,8 +126,8 @@ def test_market_structure_sl_tp_uses_two_r_fallback_when_opposing_swing_is_not_a
         "last_swing_high": {"price": 100.5},
     }
     result = market_structure_sl_tp(levels, direction="BUY", entry_price=101.0)
-    assert result["take_profit"] == 105.2
-    assert result["reward_r"] == 2.0
+    assert result["take_profit"] == pytest.approx(105.2)
+    assert result["reward_r"] == pytest.approx(2.0)
 
 
 def test_market_structure_sl_tp_fails_closed_without_confirmed_structure():
