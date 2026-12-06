@@ -194,18 +194,19 @@ def analyze_market_structure(
 
 
 def combine_multi_timeframe_context(
-    m15: dict[str, Any], m5: dict[str, Any], m5_entry_bias: str,
+    m15: dict[str, Any], m5: dict[str, Any], m1_entry_bias: str,
 ) -> dict[str, Any]:
-    """Describe M15 context, M5 structure, and M5 EMA entry-direction agreement."""
+    """Describe M15 context, M5 structure/EMA, and M1 entry-direction agreement."""
     m15_bias = str(m15.get("ema_bias") or "NEUTRAL")
     m5_structure_bias = str(m5.get("structure_bias") or "NEUTRAL")
-    m5_entry_direction = str(m5_entry_bias or "NEUTRAL").upper()
-    normalized_m5_bias = {"BUY": "BULLISH", "SELL": "BEARISH"}.get(
-        m5_entry_direction, m5_entry_direction,
+    m5_ema_bias = str(m5.get("ema_bias") or m5_structure_bias)
+    m1_entry_direction = str(m1_entry_bias or "NEUTRAL").upper()
+    normalized_m1_bias = {"BUY": "BULLISH", "SELL": "BEARISH"}.get(
+        m1_entry_direction, m1_entry_direction,
     )
-    if normalized_m5_bias not in {"BULLISH", "BEARISH", "NEUTRAL"}:
-        normalized_m5_bias = "NEUTRAL"
-    biases = [m15_bias, m5_structure_bias, normalized_m5_bias]
+    if normalized_m1_bias not in {"BULLISH", "BEARISH", "NEUTRAL"}:
+        normalized_m1_bias = "NEUTRAL"
+    biases = [m15_bias, m5_ema_bias, m5_structure_bias, normalized_m1_bias]
     if m15.get("status") != "READY" or m5.get("status") != "READY":
         alignment = "INSUFFICIENT_DATA"
         directional_bias = "NEUTRAL"
@@ -215,8 +216,8 @@ def combine_multi_timeframe_context(
         alignment, directional_bias = "FULLY_ALIGNED", "BEARISH"
     elif "BULLISH" in biases and "BEARISH" in biases:
         alignment, directional_bias = "CONFLICTING", "NEUTRAL"
-    elif m5_structure_bias == normalized_m5_bias and normalized_m5_bias != "NEUTRAL":
-        alignment, directional_bias = "LOWER_TIMEFRAME_ALIGNED", normalized_m5_bias
+    elif m5_structure_bias == normalized_m1_bias and normalized_m1_bias != "NEUTRAL":
+        alignment, directional_bias = "LOWER_TIMEFRAME_ALIGNED", normalized_m1_bias
     else:
         alignment, directional_bias = "MIXED", "NEUTRAL"
     return {
@@ -227,12 +228,10 @@ def combine_multi_timeframe_context(
         "m15_structure_bias": m15.get("structure_bias", "NEUTRAL"),
         "m15_structure_event": m15.get("structure_event", "NONE"),
         "m15_liquidity_sweep": m15.get("liquidity_sweep", "NONE"),
+        "m5_ema_bias": m5_ema_bias,
         "m5_structure_bias": m5_structure_bias,
-        "m5_ema_bias": normalized_m5_bias,
-        "m5_entry_direction": m5_entry_direction,
-        # Backward-compatible aliases; both now describe the M5 entry signal.
-        "m1_ema_bias": normalized_m5_bias,
-        "m1_entry_direction": m5_entry_direction,
+        "m1_ema_bias": normalized_m1_bias,
+        "m1_entry_direction": m1_entry_direction,
         "m5_structure_event": m5.get("structure_event", "NONE"),
         "m5_liquidity_sweep": m5.get("liquidity_sweep", "NONE"),
         "m5_displacement": m5.get("displacement", "NONE"),
@@ -241,7 +240,6 @@ def combine_multi_timeframe_context(
         "m5_equal_low_liquidity": bool(m5.get("equal_low_liquidity", False)),
         "m5_equal_low_level": m5.get("equal_low_level"),
     }
-
 
 
 def market_structure_sl_tp(
