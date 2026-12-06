@@ -16,7 +16,7 @@ type Status = {
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
-  last_error: string | null; scan_interval_seconds: number; ema_journal_errors?: {symbol:string;error:string}[]; timeframe_context_errors?: {symbol:string;error:string}[]; scenario_journal_errors?: {symbol:string;error:string}[]; ema_tick_history_errors?: {symbol:string;error:string}[];
+  last_error: string | null; scan_interval_seconds: number; ema_journal_errors?: {symbol:string;error:string}[]; timeframe_context_errors?: {symbol:string;error:string}[]; market_structure_errors?: {symbol:string;error:string}[]; scenario_journal_errors?: {symbol:string;error:string}[]; ema_tick_history_errors?: {symbol:string;error:string}[];
   basket_management?: { basket_floating_pnl?: number; owned_positions?: number; entries_blocked?: boolean; basket_harvest?: { complete: boolean; reason?: string; remaining_tickets?: number[] } } | null;
   basket_monitor_error?: string | null;
 };
