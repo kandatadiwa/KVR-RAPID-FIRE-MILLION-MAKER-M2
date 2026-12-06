@@ -399,13 +399,13 @@ The EMA tick monitor also maintains a bounded rolling quote-midpoint window per 
 
 These are descriptive quote-derived measurements. They do not reveal aggressor-side buying/selling, resting liquidity, order-book depth, hidden orders or institutional intent. Tick rate is observed quote updates per second, not trade count. Spread expansion is a cost/liquidity warning, not a directional signal. The monitor is observational only and does not alter opportunity ranking, entry eligibility, order sizing, stops, targets or execution permissions. Rolling sample count is capped to bound memory.
 
-## Multi-timeframe market-structure context (M15 / M5 / M1)
+## M1 entry, M5 EMA confirmation and M15/M5 market context
 
-The scanner now requests closed M5 and M15 bars in addition to the existing closed M1 history. M5 and M15 histories are cached per symbol (5-second and 15-second refresh windows respectively) so the one-second M1 scan does not issue three full history requests for every instrument on every cycle.
+The scanner uses closed M1 bars for entry direction and structural SL/TP, and requests closed M5 and M15 bars for confirmation and observation. M5 and M15 histories are cached per symbol (5-second and 15-second refresh windows respectively) so the one-second M1 scan does not issue three full history requests for every instrument on every cycle.
 
-The M15 snapshot classifies EMA 9/21/50 directional context. The M5 snapshot identifies confirmed swing highs/lows using left/right confirmation bars, structural sequence bias, closed-candle BOS/MSS candidates, wick-through-and-close-back liquidity sweeps, approximate equal-high/equal-low pools, and displacement candles. M1 EMA direction is then compared with M15 context and M5 structure as FULLY_ALIGNED, LOWER_TIMEFRAME_ALIGNED, CONFLICTING, MIXED, or INSUFFICIENT_DATA. Dashboard rows display the current context and M5 structure event; unavailable history is reported separately.
+Completed M1 EMA9/EMA21 determines the entry direction and completed M5 EMA9/EMA21 must agree before a setup is eligible. M15 EMA 9/21/50 and M5 structure remain observational context; M15 does not block an otherwise valid M1/M5 setup. The M5 snapshot identifies confirmed swing highs/lows using left/right confirmation bars, structural sequence bias, closed-candle BOS/MSS candidates, wick-through-and-close-back liquidity sweeps, approximate equal-high/equal-low pools, and displacement candles. Dashboard rows display M1 direction, M5 EMA confirmation, M15 context and M5 structure events; unavailable history is reported separately.
 
-All pivots use right-side closed bars before being considered confirmed. BOS/MSS and sweep events use the latest completed candle only. This is structural telemetry, not a forecast probability or an entry trigger. It does not change the existing M1 order-entry rules. Multi-timeframe snapshots still require replay and empirical validation before any use in automated entry decisions.
+All pivots use right-side closed bars before being considered confirmed. BOS/MSS and sweep events use the latest completed candle only. This is structural telemetry, not a forecast probability or a separate entry trigger. It does not override the M1/M5 EMA entry alignment or the confirmed-M1-swing protective-stop requirement. Multi-timeframe snapshots still require replay and empirical validation before any use in automated entry decisions.
 
 
 ## Short-term scenario hypotheses (observation only)
