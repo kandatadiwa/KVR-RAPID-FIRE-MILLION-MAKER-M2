@@ -359,8 +359,8 @@ class MarketScanner:
                 m5_bars = self._context_rates(symbol, "M5")
                 m15_bars = self._context_rates(symbol, "M15")
                 assessment = assess_symbol(
-                    symbol, info, tick, m5_bars,
-                    higher_timeframe_bars=m15_bars,
+                    symbol, info, tick, history,
+                    higher_timeframe_bars=m5_bars,
                     max_spread_atr_fraction=self.max_spread_atr_fraction,
                     min_tick_age_seconds=self.min_tick_age_seconds,
                 )
@@ -440,7 +440,7 @@ class MarketScanner:
                                 symbol=symbol,
                                 observed_at=quote_observation[0],
                                 m1_bar_time=int(history[-1].get("time") or 0),
-                                m5_bar_time=assessment.signal_bar_time,
+                                m5_bar_time=int(m5_bars[-1].get("time") or 0),
                                 m15_bar_time=int(m15_bars[-1].get("time") or 0),
                                 m1_close=float(history[-1].get("close") or 0.0),
                                 quote_mid=quote_observation[1],
@@ -466,8 +466,8 @@ class MarketScanner:
             "generated_at": datetime.now(UTC).isoformat(),
             "account_mode": "DEMO",
             "execution_mode": "READ_ONLY",
-            "entry_timeframe": "M5",
-            "higher_timeframe": "M15",
+            "entry_timeframe": "M1",
+            "higher_timeframe": "M5",
             "universe_count": len(symbols),
             "visible_symbol_count": len(visible_symbols),
             "rejected_symbols": rejected_symbols,
