@@ -39,9 +39,9 @@ def test_strong_uptrend_is_eligible_buy():
     result = assess_symbol("TEST", INFO, TICK, make_bars(), higher_timeframe_bars=make_bars(step_seconds=900))  # noqa: E501
     assert result.eligible is True
     assert result.direction == "BUY"
-    assert result.regime == "M15_BIAS_M5_EMA_DIRECTION"
+    assert result.regime == "M5_BIAS_M1_EMA_DIRECTION"
     assert result.setup is True
-    assert result.reason == "M5_EMA_ENTRY_M15_BIAS_ALIGNED"
+    assert result.reason == "M1_EMA_ENTRY_M5_BIAS_ALIGNED"
     assert result.stop_loss == 0.0
     assert result.take_profit > result.entry_price
 
@@ -60,7 +60,7 @@ def test_disabled_symbol_is_rejected():
 
 def test_insufficient_history_is_rejected():
     result = assess_symbol("SHORT", INFO, {**TICK, "bid": 105.0, "ask": 105.01}, make_bars(30), higher_timeframe_bars=make_bars(step_seconds=900))  # noqa: E501
-    assert result.reason == "INSUFFICIENT_M5_HISTORY"
+    assert result.reason == "INSUFFICIENT_M1_HISTORY"
 
 
 def test_ranking_puts_eligible_opportunities_first():
@@ -114,14 +114,14 @@ def test_accepts_valid_ordered_ohlc_history():
     assert validate_ohlc_history(make_bars()) is None
 
 
-def test_m5_entry_is_blocked_when_m15_bias_conflicts():
+def test_m1_entry_is_blocked_when_m5_bias_conflicts():
     result = assess_symbol("CONFLICT", INFO, TICK, make_bars(), higher_timeframe_bars=make_bars(trend=-0.08, step_seconds=900))  # noqa: E501
     assert result.direction == "BUY"
     assert result.setup is False
-    assert result.reason == "M5_M15_BIAS_CONFLICT"
+    assert result.reason == "M1_M5_BIAS_CONFLICT"
 
 
-def test_m15_history_is_required_for_entry():
-    result = assess_symbol("NO_M15", INFO, TICK, make_bars(), higher_timeframe_bars=[])
+def test_m5_history_is_required_for_entry():
+    result = assess_symbol("NO_M5", INFO, TICK, make_bars(), higher_timeframe_bars=[])
     assert result.setup is False
-    assert result.reason == "INSUFFICIENT_M15_HISTORY"
+    assert result.reason == "INSUFFICIENT_M5_HISTORY"
