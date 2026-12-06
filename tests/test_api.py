@@ -24,7 +24,7 @@ def test_safety_contract_has_no_execution() -> None:
         assert response.status_code == 200
         body = response.json()
         assert body["account_mode_required"] == "DEMO"
-        assert body["entry_timeframe"] == "M5"
+        assert body["entry_timeframe"] == "M1"
         assert body["trading_enabled"] is False
         assert body["order_submission_available"] is False
         assert body["order_modification_available"] is False
