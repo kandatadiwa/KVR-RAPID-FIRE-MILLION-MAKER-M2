@@ -3,7 +3,7 @@
 ## Operating contract
 
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
-- M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
+- M1 is the primary entry timeframe: completed M1 candles determine direction and structural SL/TP, completed M5 EMA9/EMA21 confirms direction, and M15 remains observational context.
 - All visible Market Watch instruments are discovered dynamically.
 - DEMO order entry is armed by default after MT5 confirms a DEMO account. REAL, CONTEST, and unknown account modes are always rejected.
 - A fresh symbol setup opens exactly three broker-minimum-volume positions. Same-direction pyramid continuations add exactly one position per new qualifying M1 signal; there is no fixed pyramid-level cap.
