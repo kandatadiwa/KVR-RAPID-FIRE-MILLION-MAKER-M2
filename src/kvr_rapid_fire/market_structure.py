@@ -282,5 +282,5 @@ def market_structure_sl_tp(
         "take_profit": target,
         "risk_distance": risk_distance,
         "reward_r": abs(target - entry_price) / risk_distance,
-        "source": "CONFIRMED_M5_SWING",
+        "source": "CONFIRMED_M1_SWING",
     }
