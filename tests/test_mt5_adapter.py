@@ -206,14 +206,20 @@ def test_deal_history_normalizes_costs_and_position_identity():
 
 def test_market_order_partial_fill_is_reported_as_accepted_not_retried():
     adapter = make_adapter()
-    adapter._mt5.order_send = lambda request: SimpleNamespace(
-        retcode=FakeMT5.TRADE_RETCODE_DONE_PARTIAL,
-        comment="partially filled",
-        order=123,
-        deal=456,
-        volume=0.005,
-        price=2.01,
-    )
+    sent_requests = []
+
+    def partial_order_send(request):
+        sent_requests.append(request)
+        return SimpleNamespace(
+            retcode=FakeMT5.TRADE_RETCODE_DONE_PARTIAL,
+            comment="partially filled",
+            order=123,
+            deal=456,
+            volume=0.005,
+            price=2.01,
+        )
+
+    adapter._mt5.order_send = partial_order_send
 
     result = adapter.submit_market_order(
         symbol="EURUSD", direction="BUY", volume=0.01,
@@ -222,7 +228,7 @@ def test_market_order_partial_fill_is_reported_as_accepted_not_retried():
 
     assert result["success"] is True
     assert result["partial_fill"] is True
-    assert adapter._mt5.sent[0]["sl"] == 1.90
+    assert sent_requests[0]["sl"] == 1.90
     assert result["filled_volume"] == 0.005
     assert result["fill_price"] == 2.01
     assert result["retcode"] == FakeMT5.TRADE_RETCODE_DONE_PARTIAL
