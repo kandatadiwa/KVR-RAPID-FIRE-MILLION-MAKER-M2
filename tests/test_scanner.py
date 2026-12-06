@@ -193,6 +193,7 @@ def test_m15_conflict_is_observational_and_does_not_block_m1_m5_entry():
 
     adapter.rates = rates
     report = MarketScanner(adapter).scan()
+    assert report["ranked"], report["errors"]
     row = report["ranked"][0]
 
     assert row["eligible"] is True
