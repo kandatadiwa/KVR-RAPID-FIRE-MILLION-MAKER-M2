@@ -176,8 +176,13 @@ def test_scanner_attaches_observation_only_scenario_analysis_without_changing_se
     assert scenario["calibration_status"] == "NOT_CALIBRATED"
     assert scenario["ranking_method"] == "UNWEIGHTED_EVIDENCE_POINTS_NOT_PROBABILITY"
     assert len(scenario["scenarios"]) == 5
-    assert row["setup"] is True
-    assert row["reason"] == "M5_EMA_ENTRY_M15_BIAS_ALIGNED"
+    # Monotonic synthetic M1 history has no confirmed protective swing. Keep
+    # scenario analysis available, but never expose an unprotected entry setup.
+    assert row["setup"] is False
+    assert row["reason"] == "CONFIRMED_SWING_LEVELS_UNAVAILABLE"
+    assert report["market_structure_errors"] == [{
+        "symbol": "EURUSD", "error": "CONFIRMED_SWING_LEVELS_UNAVAILABLE",
+    }]
 
 
 def test_scanner_persists_scenario_snapshots_only_when_context_is_ready(tmp_path):
@@ -190,6 +195,9 @@ def test_scanner_persists_scenario_snapshots_only_when_context_is_ready(tmp_path
     report = scanner.scan()
 
     assert report["scenario_journal_errors"] == []
+    assert report["market_structure_errors"] == [{
+        "symbol": "EURUSD", "error": "CONFIRMED_SWING_LEVELS_UNAVAILABLE",
+    }]
     records = scanner.scenario_journal.read_records()
     assert len(records) == 1
     assert records[0]["scenario_analysis"]["status"] == "OBSERVATION_ONLY"
