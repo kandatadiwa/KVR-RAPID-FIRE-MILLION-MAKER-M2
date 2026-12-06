@@ -347,6 +347,7 @@ class MarketScanner:
         ema_journal_errors: list[dict[str, str]] = []
         ema_tick_history_errors: list[dict[str, str]] = []
         context_errors: list[dict[str, str]] = []
+        market_structure_errors: list[dict[str, str]] = []
         scenario_journal_errors: list[dict[str, str]] = []
         for symbol in symbols:
             try:
@@ -386,16 +387,33 @@ class MarketScanner:
                     m1_structure = analyze_market_structure(history, timeframe="M1")
                     m5_structure = analyze_market_structure(m5_bars, timeframe="M5")
                     if assessment.setup:
-                        structural_levels = market_structure_sl_tp(
-                            m1_structure,
-                            direction=assessment.direction,
-                            entry_price=assessment.entry_price,
-                        )
-                        assessment = replace(
-                            assessment,
-                            stop_loss=float(structural_levels["stop_loss"]),
-                            take_profit=float(structural_levels["take_profit"]),
-                        )
+                        try:
+                            structural_levels = market_structure_sl_tp(
+                                m1_structure,
+                                direction=assessment.direction,
+                                entry_price=assessment.entry_price,
+                            )
+                        except ValueError as structure_exc:
+                            # Keep observational MTF/scenario research available, but
+                            # fail closed on entries when no confirmed protective swing
+                            # exists for the M1 stop.
+                            market_structure_errors.append({
+                                "symbol": symbol,
+                                "error": str(structure_exc),
+                            })
+                            assessment = replace(
+                                assessment,
+                                setup=False,
+                                reason=str(structure_exc),
+                                stop_loss=0.0,
+                                take_profit=0.0,
+                            )
+                        else:
+                            assessment = replace(
+                                assessment,
+                                stop_loss=float(structural_levels["stop_loss"]),
+                                take_profit=float(structural_levels["take_profit"]),
+                            )
                     m15_context = analyze_market_structure(m15_bars, timeframe="M15")
                     mtf_context = combine_multi_timeframe_context(
                         m15_context, m5_structure, assessment.direction,
@@ -461,6 +479,7 @@ class MarketScanner:
             "ema_journal_errors": ema_journal_errors,
             "ema_tick_history_errors": ema_tick_history_errors,
             "timeframe_context_errors": context_errors,
+            "market_structure_errors": market_structure_errors,
             "scenario_journal_errors": scenario_journal_errors,
             "ranked": [item.to_dict() for item in ranked],
         }
