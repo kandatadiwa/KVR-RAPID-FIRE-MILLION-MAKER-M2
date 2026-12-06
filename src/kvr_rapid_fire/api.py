@@ -74,6 +74,7 @@ state: dict[str, Any] = {
     "eligible_count": 0,
     "ema_journal_errors": [],
     "timeframe_context_errors": [],
+    "market_structure_errors": [],
     "scenario_journal_errors": [],
     "ranked": [],
     "errors": [],
@@ -132,6 +133,7 @@ def _scan_once_locked() -> dict[str, Any]:
         eligible_count=report["eligible_count"],
         ema_journal_errors=report.get("ema_journal_errors", []),
         timeframe_context_errors=report.get("timeframe_context_errors", []),
+        market_structure_errors=report.get("market_structure_errors", []),
         scenario_journal_errors=report.get("scenario_journal_errors", []),
         ema_tick_history_errors=report.get("ema_tick_history_errors", []),
         execution_mode=report["execution_mode"],
@@ -913,7 +915,7 @@ def safety() -> dict[str, Any]:
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
         "max_positions_per_asset": settings.max_positions_per_asset,
-        "entry_timeframe": "M5",
+        "entry_timeframe": "M1",
         "virtual_capital_usd": settings.virtual_capital_usd,
     }
 
