@@ -128,6 +128,54 @@ def test_scanner_includes_per_symbol_history_quality():
     } for item in interactions)
 
 
+def test_scanner_prioritizes_forex_then_boom_crash_and_enforces_directions():
+    adapter = FakeAdapter()
+    symbols = [
+        "Crash 500 Index", "XAUUSD", "Boom 500 Index", "EURUSD", "EURGBP",
+    ]
+    metadata = {
+        "Crash 500 Index": {
+            "name": "Crash 500 Index",
+            "path": f"Crash Boom Indices{chr(92)}Crash 500 Index",
+        },
+        "Boom 500 Index": {
+            "name": "Boom 500 Index",
+            "path": f"Crash Boom Indices{chr(92)}Boom 500 Index",
+        },
+        "EURUSD": {"name": "EURUSD"},
+        "XAUUSD": {"name": "XAUUSD"},
+        "EURGBP": {"name": "EURGBP"},
+    }
+    adapter.market_watch_symbols = lambda: symbols
+    adapter.symbol_info = lambda symbol: {
+        **metadata[symbol],
+        "trade_mode": "FULL",
+        "tick_size": 0.01,
+        "tick_value": 1.0,
+        "volume_min": 0.01,
+        "volume_step": 0.01,
+    }
+
+    report = MarketScanner(adapter).scan()
+
+    assert report["ranked"]
+    assert report["asset_classes"] == {
+        "EURUSD": "FOREX_MAJOR",
+        "Boom 500 Index": "BOOM_INDEX",
+        "Crash 500 Index": "CRASH_INDEX",
+    }
+    assert report["rejected_symbols"] == ["XAUUSD", "EURGBP"]
+    assert [row["symbol"] for row in report["ranked"]] == [
+        "EURUSD", "Boom 500 Index", "Crash 500 Index",
+    ]
+    by_symbol = {row["symbol"]: row for row in report["ranked"]}
+    assert by_symbol["Boom 500 Index"]["direction"] == "BUY"
+    assert by_symbol["Boom 500 Index"]["eligible"] is True
+    assert by_symbol["Crash 500 Index"]["direction"] == "BUY"
+    assert by_symbol["Crash 500 Index"]["eligible"] is False
+    assert by_symbol["Crash 500 Index"]["reason"] == "DIRECTION_NOT_PERMITTED_FOR_ASSET"
+
+
 def test_scanner_reports_history_gaps_without_aborting_scan():
     bars = make_bars()
     bars[-1] = {**bars[-1], "time": bars[-2]["time"] + 600}
