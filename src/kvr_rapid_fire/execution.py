@@ -9,6 +9,8 @@ from pathlib import Path
 from threading import Lock, RLock
 from typing import Any, cast
 
+from kvr_rapid_fire.asset_universe import classify_tradable_symbol, direction_permitted
+
 
 class DemoExecutionEngine:
     """DEMO-only market execution; requested strategy gates are disabled."""
@@ -526,9 +528,15 @@ class DemoExecutionEngine:
                 "signal_reference_price": candidate.get("entry_price"),
             }
             try:
-                direction = str(candidate["direction"])
+                direction = str(candidate["direction"]).strip().upper()
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
+                info = self.adapter.symbol_info(symbol)
+                asset_class = classify_tradable_symbol(symbol, info)
+                if asset_class is None:
+                    raise ValueError("ASSET_NOT_IN_APPROVED_UNIVERSE")
+                if not direction_permitted(asset_class, direction):
+                    raise ValueError("DIRECTION_NOT_PERMITTED_FOR_ASSET")
                 opposing_positions = [
                     position for position in owned
                     if str(position.get("symbol")) == symbol
@@ -613,7 +621,6 @@ class DemoExecutionEngine:
                     raise ValueError("INVALID_BUY_MARKET_STRUCTURE_SL_TP")
                 if direction == "SELL" and not (0 < target < entry < stop):
                     raise ValueError("INVALID_SELL_MARKET_STRUCTURE_SL_TP")
-                info = self.adapter.symbol_info(symbol)
                 if not info or not info.get("visible") or not info.get("trade_allowed"):
                     raise ValueError("SYMBOL_NOT_TRADABLE")
                 volume = float(info["volume_min"])
