@@ -10,7 +10,6 @@ _FOREX_MAJORS = (
 _CRASH_BOOM_PATHS = frozenset({
     "CRASH BOOM INDICES",
     "VOLATILITY CRASH/BOOM INDICES",
-    "CRASH BOOM FLIP INDICES",
 })
 _BOOM_NAME = re.compile(r"\bBOOM\b", re.IGNORECASE)
 _CRASH_NAME = re.compile(r"\bCRASH\b", re.IGNORECASE)
