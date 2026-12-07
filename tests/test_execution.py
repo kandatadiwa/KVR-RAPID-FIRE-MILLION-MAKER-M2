@@ -277,13 +277,13 @@ def test_engine_blocks_entries_when_any_open_position_has_no_stop_loss():
 
 
 def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
-    adapter = FakeExecutionAdapter(fail_tick_symbols={"BROKEN"})
+    adapter = FakeExecutionAdapter(fail_tick_symbols={"EURUSD"})
     engine = build_engine(adapter, positions_per_setup=2)
-    report = engine.process([candidate("BROKEN"), candidate("HEALTHY")])
+    report = engine.process([candidate("EURUSD"), candidate("GBPUSD")])
 
     assert report["submitted"] == 2
-    assert all(order["symbol"] == "HEALTHY" for order in report["orders"])
-    assert report["blocked"][0]["symbol"] == "BROKEN"
+    assert all(order["symbol"] == "GBPUSD" for order in report["orders"])
+    assert report["blocked"][0]["symbol"] == "EURUSD"
     assert "simulated tick failure" in report["blocked"][0]["reason"]
 
 
