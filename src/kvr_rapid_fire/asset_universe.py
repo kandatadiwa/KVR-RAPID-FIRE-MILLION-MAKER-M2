@@ -12,8 +12,8 @@ _CRASH_BOOM_PATHS = frozenset({
     "VOLATILITY CRASH/BOOM INDICES",
     "CRASH BOOM FLIP INDICES",
 })
-_BOOM_NAME = re.compile(r"\\bBOOM\\b", re.IGNORECASE)
-_CRASH_NAME = re.compile(r"\\bCRASH\\b", re.IGNORECASE)
+_BOOM_NAME = re.compile(r"\bBOOM\b", re.IGNORECASE)
+_CRASH_NAME = re.compile(r"\bCRASH\b", re.IGNORECASE)
 
 
 def _compact(value: str) -> str:
