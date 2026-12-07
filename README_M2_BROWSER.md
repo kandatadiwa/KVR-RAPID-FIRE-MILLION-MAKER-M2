@@ -4,7 +4,7 @@
 
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
 - M1 is the primary entry timeframe: completed M1 candles determine direction and structural SL/TP, completed M5 EMA9/EMA21 confirms direction, and M15 remains observational context.
-- All visible Market Watch instruments are discovered dynamically.
+- The live trading scanner discovers Market Watch dynamically, then trades only the seven forex majors and approved Deriv Boom/Crash indices.
 - DEMO order entry is armed by default after MT5 confirms a DEMO account. REAL, CONTEST, and unknown account modes are always rejected.
 - A fresh symbol setup opens exactly three broker-minimum-volume positions. Same-direction pyramid continuations add exactly one position per new qualifying M1 signal; there is no fixed pyramid-level cap.
 - Each position is rejected if estimated stop risk exceeds $4. The account-wide combined open stop-risk ceiling remains $15, so new pyramid entries are blocked when the remaining risk budget is insufficient.
@@ -26,7 +26,7 @@ Double-click `KVR_START.bat`. It starts the local FastAPI service and opens the 
 
 `http://127.0.0.1:5173`
 
-The dashboard refreshes status every three seconds. The backend scans the full visible Market Watch universe every 20 seconds. Use **Refresh scan** for an immediate scan. Export results with **Export CSV**.
+The dashboard refreshes status every three seconds. The backend scans the approved live trading universe every 20 seconds: forex majors first, then Boom, then Crash. Use **Refresh scan** for an immediate scan. Export results with **Export CSV**.
 
 
 ## Historical M1 research backtest
@@ -70,6 +70,13 @@ dashboard closes trades.
 M2 combines market intelligence, historical research, and an optional DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep execution disabled while validating the strategy on broker DEMO data.
 
 
+## Live trading asset restrictions
+
+- Forex majors: EURUSD, GBPUSD, USDJPY, USDCHF, USDCAD, AUDUSD and NZDUSD; BUY and SELL.
+- Boom indices: BUY only.
+- Crash indices: SELL only.
+- All other instruments are excluded from automated trading. Historical research tools may still enumerate additional visible symbols, but they do not expand the live execution whitelist.
+
 ## Full Market Watch research batch
 
 The **Full Market Watch research** section runs the historical backtest for
@@ -102,7 +109,7 @@ must also provide the historical candles.
 
 ## Optional DEMO automatic execution
 
-The system continues to scan the entire visible Market Watch universe. When explicitly armed in local .env, each completed scan cycle can submit orders for every instrument with a confirmed M1 trend-pullback-breakout setup. The setup requires EMA 9/21/50 alignment, a previous closed candle pulling back to EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
+The live trading scanner is restricted to the seven forex majors (BUY/SELL), Deriv Boom indices (BUY only), and Deriv Crash indices (SELL only). Gold, crypto, forex crosses, unrelated CFDs, other synthetic families and mixed Crash/Boom products are excluded. The execution engine repeats the whitelist and direction checks immediately before order processing. When armed in local .env on a verified DEMO account, each completed scan cycle can submit orders only for an approved instrument with a confirmed setup. The setup requires EMA 9/21/50 alignment, a previous closed candle pulling back to EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
 
 Execution auto-arms after MT5 positively confirms `trade_mode=DEMO`; `ACCOUNT_MODE=DEMO`, `TRADING_ENABLED=true`, and `EXECUTION_ARMED=true` are the defaults.
 
