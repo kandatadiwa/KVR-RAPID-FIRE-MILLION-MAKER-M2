@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from math import isfinite
 from typing import Any
 
-from kvr_rapid_fire.asset_universe import filter_tradable_symbols
+from kvr_rapid_fire.asset_universe import direction_permitted, filter_tradable_symbols
 from kvr_rapid_fire.ema_journal import EMAInteractionJournal
 from kvr_rapid_fire.ema_monitor import EMATouchMonitor
 from kvr_rapid_fire.intelligence import (
@@ -364,6 +364,19 @@ class MarketScanner:
                     max_spread_atr_fraction=self.max_spread_atr_fraction,
                     min_tick_age_seconds=self.min_tick_age_seconds,
                 )
+                asset_class = asset_classes[symbol]
+                if assessment.direction in {"BUY", "SELL"} and not direction_permitted(
+                    asset_class, assessment.direction,
+                ):
+                    assessment = replace(
+                        assessment,
+                        eligible=False,
+                        setup=False,
+                        score=0.0,
+                        reason="DIRECTION_NOT_PERMITTED_FOR_ASSET",
+                        stop_loss=0.0,
+                        take_profit=0.0,
+                    )
                 if (info is not None and tick is not None
                         and assessment.atr > 0 and assessment.ema9 > 0):
                     (
