@@ -15,8 +15,17 @@ This current entry configuration supersedes older strategy descriptions later in
 - Order entry, stop modification, and basket closure are DEMO-only and guarded. ATR trailing is opt-in. The independent one-second monitor closes all positions owned by this bot version when combined floating P/L reaches +$10 or -$20 (profit + swap; foreign/manual magic numbers are excluded). Failed or uncertain closes remain latched and block new entries until broker reconciliation.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
+## Approved automated trading universe (7 Dec 2026)
+
+The live scanner and order-execution boundary are restricted to:
+- **Forex majors:** EURUSD, GBPUSD, USDJPY, USDCHF, USDCAD, AUDUSD and NZDUSD. BUY and SELL are permitted.
+- **Deriv Boom indices:** BUY only.
+- **Deriv Crash indices:** SELL only.
+
+Gold, Bitcoin, forex crosses, unrelated CFDs, other synthetic-index families and mixed Crash/Boom products are excluded from automated trading. The scanner lists forex majors first, followed by Boom and then Crash. The execution engine independently rechecks each symbol and direction immediately before processing an order candidate. Research endpoints that enumerate Market Watch for historical analysis are separate from the live trading whitelist.
+
 ## M2 scope
-- Dynamically discovers every visible Market Watch symbol.
+- Dynamically discovers visible Market Watch symbols, then filters the live trading universe to the seven forex majors and approved Boom/Crash indices.
 - Retrieves closed M1 candles (the currently forming candle is excluded).
 - Reads contract/tick/volume specifications and current bid/ask.
 - Rejects disabled/close-only symbols, invalid specifications, missing data, insufficient history, and excessive spread relative to ATR.
@@ -224,7 +233,7 @@ data, alter production p-values, qualify a strategy, or authorize execution.
 
 ## DEMO-only automatic execution (opt-in)
 
-The scanner evaluates every visible Market Watch instrument on each scan cycle. Completed M1 EMA9/EMA21 determines entry direction; completed M5 EMA9/EMA21 confirms it. M15 EMA context and M5 market structure are observational only. Entries require a confirmed M1 protective swing for server-side SL, buffered by 0.10 M1 ATR; the target uses the opposing confirmed M1 swing or a 2R fallback when that swing is not ahead of price. A missing protective swing blocks the entry.
+The live scanner evaluates only the approved forex-major and Boom/Crash trading universe on each scan cycle. Completed M1 EMA9/EMA21 determines entry direction; completed M5 EMA9/EMA21 confirms it. M15 EMA context and M5 market structure are observational only. Entries require a confirmed M1 protective swing for server-side SL, buffered by 0.10 M1 ATR; the target uses the opposing confirmed M1 swing or a 2R fallback when that swing is not ahead of price. A missing protective swing blocks the entry.
 
 DEMO execution is armed by default. On startup, the service enables entries only after MT5 confirms `trade_mode=DEMO`; REAL, CONTEST, and unknown accounts are rejected.
 
