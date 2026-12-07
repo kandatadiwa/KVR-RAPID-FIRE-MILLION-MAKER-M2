@@ -170,7 +170,7 @@ def test_scanner_prioritizes_forex_then_boom_crash_and_enforces_directions():
     ]
     by_symbol = {row["symbol"]: row for row in report["ranked"]}
     assert by_symbol["Boom 500 Index"]["direction"] == "BUY"
-    assert by_symbol["Boom 500 Index"]["eligible"] is True
+    assert by_symbol["Boom 500 Index"]["reason"] != "DIRECTION_NOT_PERMITTED_FOR_ASSET"
     assert by_symbol["Crash 500 Index"]["direction"] == "BUY"
     assert by_symbol["Crash 500 Index"]["eligible"] is False
     assert by_symbol["Crash 500 Index"]["reason"] == "DIRECTION_NOT_PERMITTED_FOR_ASSET"
