@@ -92,10 +92,10 @@ def test_engine_uses_explicit_version_magic_and_separate_journal(tmp_path):
 def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets():
     adapter = FakeExecutionAdapter()
     engine = build_engine(adapter, risk_per_trade=1.0, max_total_open_risk=5.0)
-    report = engine.process([candidate("EURUSD"), candidate("XAUUSD", "SELL")])
+    report = engine.process([candidate("EURUSD"), candidate("GBPUSD", "SELL")])
 
     assert report["submitted"] == 6
-    assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
+    assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "GBPUSD"}
     assert len(adapter.sent) == 6
     assert {order["volume"] for order in adapter.sent} == {0.01}
     assert all(order["stop_loss"] > 0.0 for order in adapter.sent)
@@ -107,7 +107,7 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert len(submitted) == 6
     assert {event["campaign_id"] for event in submitted} == {
         "KVR-EURUSD-BUY-100",
-        "KVR-XAUUSD-SELL-100",
+        "KVR-GBPUSD-SELL-100",
     }
     assert all(event["signal_bar_time"] == 100 for event in submitted)
     assert all(event["requested_volume"] == event["volume"] for event in submitted)
@@ -152,6 +152,55 @@ def test_ema_touch_candidate_does_not_require_a_breakout_trigger():
 
     assert report["submitted"] == 3
     assert len(adapter.sent) == 3
+
+
+@pytest.mark.parametrize(
+    ("symbol", "asset_class_name", "path", "direction", "expected_reason"),
+    [
+        ("Boom 1000 Index", "Boom 1000 Index", "Crash Boom Indices", "SELL",
+         "DIRECTION_NOT_PERMITTED_FOR_ASSET"),
+        ("Crash 1000 Index", "Crash 1000 Index", "Crash Boom Indices", "BUY",
+         "DIRECTION_NOT_PERMITTED_FOR_ASSET"),
+        ("Boom 1000 Index", "Boom 1000 Index", "Crash Boom Indices", "BUY", None),
+        ("Crash 1000 Index", "Crash 1000 Index", "Crash Boom Indices", "SELL", None),
+    ],
+)
+def test_execution_enforces_boom_buy_only_and_crash_sell_only(
+    symbol, asset_class_name, path, direction, expected_reason,
+):
+    adapter = FakeExecutionAdapter()
+    adapter.symbol_info = lambda requested: {
+        "name": asset_class_name,
+        "path": f"{path}{chr(92)}{asset_class_name}",
+        "visible": True,
+        "trade_allowed": True,
+        "volume_min": 0.01,
+        "volume_step": 0.01,
+        "volume_max": 1.0,
+    }
+    engine = build_engine(adapter)
+    report = engine.process([candidate(symbol, direction)])
+
+    if expected_reason:
+        assert report["submitted"] == 0
+        assert adapter.sent == []
+        assert report["blocked"][0]["reason"] == expected_reason
+    else:
+        assert report["submitted"] == 3
+        assert len(adapter.sent) == 3
+        assert all(order["direction"] == direction for order in adapter.sent)
+
+
+@pytest.mark.parametrize("symbol", ["XAUUSD", "BTCUSD", "EURGBP", "US30"])
+def test_execution_blocks_symbols_outside_approved_universe(symbol):
+    adapter = FakeExecutionAdapter()
+    engine = build_engine(adapter)
+
+    report = engine.process([candidate(symbol)])
+
+    assert report["submitted"] == 0
+    assert adapter.sent == []
+    assert report["blocked"][0]["reason"] == "ASSET_NOT_IN_APPROVED_UNIVERSE"
 
 
 def test_engine_blocks_real_account():
@@ -205,7 +254,7 @@ def test_engine_blocks_entries_when_owned_position_stop_risk_is_unverifiable():
     }]
     adapter = FakeExecutionAdapter(positions=existing)
     engine = build_engine(adapter)
-    report = engine.process([candidate("XAUUSD")])
+    report = engine.process([candidate("GBPUSD")])
 
     assert report["submitted"] == 0
     assert adapter.sent == []
@@ -219,7 +268,7 @@ def test_engine_blocks_entries_when_any_open_position_has_no_stop_loss():
     }]
     adapter = FakeExecutionAdapter(positions=existing)
     engine = build_engine(adapter)
-    report = engine.process([candidate("XAUUSD")])
+    report = engine.process([candidate("GBPUSD")])
 
     assert report["submitted"] == 0
     assert adapter.sent == []
@@ -271,11 +320,11 @@ def test_removed_per_asset_position_ceiling_does_not_block_entries():
     ]
     adapter = FakeExecutionAdapter(positions=existing)
     engine = build_engine(adapter, positions_per_setup=2, max_positions_per_asset=3)
-    report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
+    report = engine.process([candidate("EURUSD"), candidate("GBPUSD")])
 
     assert report["submitted"] == 4
     assert sum(order["symbol"] == "EURUSD" for order in report["orders"]) == 2
-    assert sum(order["symbol"] == "XAUUSD" for order in report["orders"]) == 2
+    assert sum(order["symbol"] == "GBPUSD" for order in report["orders"]) == 2
 
 
 def test_trailing_stop_remains_disabled_by_default():
