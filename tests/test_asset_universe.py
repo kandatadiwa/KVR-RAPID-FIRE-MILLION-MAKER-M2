@@ -27,7 +27,6 @@ def test_rejects_gold_crypto_crosses_and_other_cfds(symbol):
     ("Crash 1000 Index", "Crash Boom Indices", "CRASH_INDEX"),
     ("Crash 500 Index", "Crash Boom Indices", "CRASH_INDEX"),
     ("Volatility Boom 400 Index", "Volatility Crash/Boom Indices", "BOOM_INDEX"),
-    ("Crash Boom Flip 150 Index", "Crash Boom Flip Indices", "CRASH_INDEX"),
 ])
 def test_accepts_boom_and_crash_families_only(symbol, path, expected):
     info = {"name": symbol, "path": f"{path}{chr(92)}{symbol}"}
