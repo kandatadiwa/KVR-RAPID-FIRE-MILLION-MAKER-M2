@@ -90,7 +90,6 @@ def _scan_once_locked() -> dict[str, Any]:
         raise RuntimeError("MT5 scanner is not connected.")
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
-    basket_report = snapshot().get("basket_report", {"target_usd": 2.0, "symbols": []})
     if settings.trading_enabled:
         if execution_engine is None or basket_harvester is None:
             raise RuntimeError("DEMO execution and basket engines are not initialized.")
@@ -121,7 +120,6 @@ def _scan_once_locked() -> dict[str, Any]:
         eligible_count=report["eligible_count"],
         execution_mode=report["execution_mode"],
         execution_report=report["execution"],
-        basket_report=basket_report,
         ranked=report["ranked"],
         errors=report["errors"],
         last_scan=report["generated_at"],
