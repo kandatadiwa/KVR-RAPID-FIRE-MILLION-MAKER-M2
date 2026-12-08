@@ -61,6 +61,7 @@ state: dict[str, Any] = {
     "execution_mode": "READ_ONLY",
     "execution_report": None,
     "execution_active": False,
+    "selected_lot_size": None,
     "entry_timeframe": "M1",
     "virtual_capital_usd": settings.virtual_capital_usd,
     "basket_profit_target_usd": settings.basket_profit_target_usd,
@@ -280,9 +281,10 @@ async def lifespan(_: FastAPI):
             version_trade_history_count=len(initial_version_positions),
             broker_archive_count=broker_archive.archived_ticket_count,
         )
-        # Auto-arm only after the broker connection is positively identified as DEMO.
-        auto_armed = settings.trading_enabled and settings.execution_armed
-        update_state(execution_active=auto_armed)
+        # Always wait for an explicit dashboard START and lot-size selection.
+        # EXECUTION_ARMED permits DEMO execution but never starts it automatically.
+        execution_engine.selected_lot_size = None
+        update_state(execution_active=False, selected_lot_size=None)
         update_state(
             connection="CONNECTED",
             account_mode="DEMO",
@@ -377,7 +379,7 @@ async def refresh_scan() -> dict[str, Any]:
 
 
 @app.post("/api/control/start")
-def start_execution() -> dict[str, Any]:
+def start_execution(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     if snapshot()["connection"] != "CONNECTED" or execution_engine is None:
         raise HTTPException(status_code=503, detail="DEMO engine is not connected.")
     if not settings.trading_enabled or not settings.execution_armed:
@@ -392,9 +394,17 @@ def start_execution() -> dict[str, Any]:
     account = adapter.account_snapshot() if adapter else {}
     if account.get("trade_mode") != "DEMO":
         raise HTTPException(status_code=403, detail="START is DEMO-only.")
-    update_state(execution_active=True)
-    execution_engine._journal("CONTROL_START", mode="DEMO")
-    return {"ok": True, "execution_active": True, "message": "DEMO entries enabled."}
+    try:
+        lot_size = float(payload.get("lot_size", 0))
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="A valid lot_size is required.") from exc
+    if not (lot_size > 0 and lot_size < float("inf")):
+        raise HTTPException(status_code=422, detail="Lot size must be a finite value greater than zero.")
+    execution_engine.selected_lot_size = lot_size
+    update_state(execution_active=True, selected_lot_size=lot_size)
+    execution_engine._journal("CONTROL_START", mode="DEMO", selected_lot_size=lot_size)
+    return {"ok": True, "execution_active": True, "selected_lot_size": lot_size,
+            "message": f"DEMO entries enabled at {lot_size:g} lots per position, subject to broker and risk checks."}
 
 
 @app.post("/api/control/stop")
