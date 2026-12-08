@@ -59,7 +59,7 @@ class PerSymbolBasketHarvester:
         }
         self.journal_path.parent.mkdir(parents=True, exist_ok=True)
         with self.journal_path.open("a", encoding="utf-8") as journal:
-            journal.write(json.dumps(record, separators=(",", ":")) + "\\n")
+            journal.write(json.dumps(record, separators=(",", ":")) + "\n")
             journal.flush()
         self._last_realised_by_symbol[symbol] = realised
         self._realised_by_symbol[symbol] += realised
@@ -132,6 +132,7 @@ class PerSymbolBasketHarvester:
                 else:
                     rows = []
                     net = 0.0
+                    realised: float | None = None
                     try:
                         realised = self._pending_journal.get(symbol)
                         if realised is None:
@@ -140,7 +141,7 @@ class PerSymbolBasketHarvester:
                             symbol, realised, status_context="BROKER_CLOSED"
                         )
                     except Exception as exc:
-                        if "realised" in locals() and realised is not None:
+                        if realised is not None:
                             self._pending_journal[symbol] = float(realised)
                         close_errors.append(f"realised/journal reconciliation: {exc}")
                         status = "JOURNAL_WRITE_FAILED" if symbol in self._pending_journal else "RECONCILIATION_FAILED"
