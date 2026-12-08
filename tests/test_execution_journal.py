@@ -24,6 +24,7 @@ def test_journal_summary_calculates_basket_statistics(tmp_path):
     for value, timestamp in zip(
         (2.0, 2.2, -1.0),
         ("2026-12-08T10:00:00+00:00", "2026-12-08T11:00:00+00:00", "2026-12-08T12:00:00+00:00"),
+        strict=True,
     ):
         journal.record(
             "BASKET_HARVEST", realised_pnl=value,
