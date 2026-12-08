@@ -134,7 +134,14 @@ def test_real_account_is_rejected_before_any_close():
 def test_completed_basket_journal_survives_manager_restart(tmp_path):
     journal = tmp_path / "basket-harvest.jsonl"
     adapter = FakeBasketAdapter([position(1, "XAUUSD", 2.40, commission=-0.20)])
-    PerSymbolBasketHarvester(journal_path=journal).process(adapter)
+    manager = PerSymbolBasketHarvester(journal_path=journal)
+    manager.record_entry_context("XAUUSD", {
+        "direction": "BUY",
+        "ema9": 2350.0,
+        "ema21": 2349.0,
+        "entry_vs_ema9_atr": 0.18,
+    })
+    manager.process(adapter)
 
     restarted = PerSymbolBasketHarvester(journal_path=journal)
     report = restarted.process(adapter)
@@ -149,6 +156,8 @@ def test_completed_basket_journal_survives_manager_restart(tmp_path):
     assert record["mae_net_pnl"] == 0.0
     assert record["time_to_target_seconds"] >= 0.0
     assert record["realised_minus_trigger_pnl"] == 0.0
+    assert record["entry_contexts"][0]["ema9"] == 2350.0
+    assert record["entry_contexts"][0]["entry_vs_ema9_atr"] == 0.18
     assert record["spread_points_at_trigger"] == 2.0
     assert abs(record["spread_cost_estimate_usd"] - 0.01) < 1e-6
     assert record["close_slippage_points"] == -0.5
