@@ -75,6 +75,17 @@ def update_state(**values: Any) -> None:
         state.update(values)
 
 
+def publish_basket_status(basket_report: dict[str, Any]) -> None:
+    current = snapshot().get("execution_report") or {}
+    update_state(execution_report={
+        **current,
+        "mode": "DEMO_AUTO",
+        "submitted": current.get("submitted", 0),
+        "blocked": current.get("blocked", []),
+        "basket_harvesting": basket_report,
+    })
+
+
 def scan_once() -> dict[str, Any]:
     with scan_lock:
         return _scan_once_locked()
@@ -148,6 +159,7 @@ async def lifespan(_: FastAPI):
                 max_positions_per_asset=settings.max_positions_per_asset,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
             )
+            execution_engine.basket_harvester.status_callback = publish_basket_status
         update_state(
             connection="CONNECTED",
             account_mode="DEMO",
