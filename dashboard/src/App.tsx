@@ -473,6 +473,12 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [refreshJournalProgress]);
 
+  useEffect(() => {
+    if (data.selected_lot_size != null) {
+      setSelectedLotSize(String(data.selected_lot_size));
+    }
+  }, [data.selected_lot_size]);
+
   const runScan = async () => {
     setLoading(true); setMessage("Refreshing the full Market Watch universe…");
     try {
