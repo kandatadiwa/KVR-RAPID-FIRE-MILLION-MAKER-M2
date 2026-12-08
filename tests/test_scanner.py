@@ -131,7 +131,8 @@ def test_scanner_includes_per_symbol_history_quality():
 def test_scanner_prioritizes_forex_then_boom_crash_and_enforces_directions():
     adapter = FakeAdapter()
     symbols = [
-        "Crash 500 Index", "XAUUSD", "Boom 500 Index", "EURUSD", "EURGBP",
+        "Crash 500 Index", "XAUUSD", "Boom 500 Index", "EURUSD",
+        "EURGBP", "Volatility 75 Index",
     ]
     metadata = {
         "Crash 500 Index": {
@@ -145,6 +146,10 @@ def test_scanner_prioritizes_forex_then_boom_crash_and_enforces_directions():
         "EURUSD": {"name": "EURUSD"},
         "XAUUSD": {"name": "XAUUSD"},
         "EURGBP": {"name": "EURGBP"},
+        "Volatility 75 Index": {
+            "name": "Volatility 75 Index",
+            "path": f"Volatility Indices{chr(92)}Volatility 75 Index",
+        },
     }
     adapter.market_watch_symbols = lambda: symbols
     adapter.symbol_info = lambda symbol: {
@@ -160,13 +165,16 @@ def test_scanner_prioritizes_forex_then_boom_crash_and_enforces_directions():
 
     assert report["ranked"]
     assert report["asset_classes"] == {
+        "XAUUSD": "GOLD",
         "EURUSD": "FOREX_MAJOR",
         "Boom 500 Index": "BOOM_INDEX",
         "Crash 500 Index": "CRASH_INDEX",
+        "Volatility 75 Index": "DERIV_SYNTHETIC",
     }
-    assert report["rejected_symbols"] == ["XAUUSD", "EURGBP"]
+    assert report["rejected_symbols"] == ["EURGBP"]
     assert [row["symbol"] for row in report["ranked"]] == [
-        "EURUSD", "Boom 500 Index", "Crash 500 Index",
+        "XAUUSD", "EURUSD", "Boom 500 Index", "Crash 500 Index",
+        "Volatility 75 Index",
     ]
     by_symbol = {row["symbol"]: row for row in report["ranked"]}
     assert by_symbol["Boom 500 Index"]["direction"] == "BUY"
