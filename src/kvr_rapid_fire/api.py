@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from kvr_rapid_fire.broker_archive import (
@@ -379,7 +379,7 @@ async def refresh_scan() -> dict[str, Any]:
 
 
 @app.post("/api/control/start")
-def start_execution(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+def start_execution(payload: dict[str, Any]) -> dict[str, Any]:
     if snapshot()["connection"] != "CONNECTED" or execution_engine is None:
         raise HTTPException(status_code=503, detail="DEMO engine is not connected.")
     if not settings.trading_enabled or not settings.execution_armed:
@@ -399,12 +399,22 @@ def start_execution(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
     except (TypeError, ValueError) as exc:
         raise HTTPException(status_code=422, detail="A valid lot_size is required.") from exc
     if not (lot_size > 0 and lot_size < float("inf")):
-        raise HTTPException(status_code=422, detail="Lot size must be a finite value greater than zero.")
+        raise HTTPException(
+            status_code=422,
+            detail="Lot size must be a finite value greater than zero.",
+        )
     execution_engine.selected_lot_size = lot_size
     update_state(execution_active=True, selected_lot_size=lot_size)
     execution_engine._journal("CONTROL_START", mode="DEMO", selected_lot_size=lot_size)
-    return {"ok": True, "execution_active": True, "selected_lot_size": lot_size,
-            "message": f"DEMO entries enabled at {lot_size:g} lots per position, subject to broker and risk checks."}
+    return {
+        "ok": True,
+        "execution_active": True,
+        "selected_lot_size": lot_size,
+        "message": (
+            f"DEMO entries enabled at {lot_size:g} lots per position, "
+            "subject to broker and risk checks."
+        ),
+    }
 
 
 @app.post("/api/control/stop")
