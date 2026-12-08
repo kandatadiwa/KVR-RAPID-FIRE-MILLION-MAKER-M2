@@ -31,6 +31,9 @@ class PerSymbolBasketHarvester:
         self._triggered_at_by_symbol: dict[str, float] = {}
         self._mfe_net_by_symbol: dict[str, float] = defaultdict(float)
         self._mae_net_by_symbol: dict[str, float] = defaultdict(float)
+        self._spread_points_by_symbol: dict[str, float] = {}
+        self._spread_cost_by_symbol: dict[str, float] = {}
+        self._slippage_points_by_symbol: dict[str, float] = defaultdict(float)
         self._load_journal()
 
     def _load_journal(self) -> None:
@@ -69,6 +72,11 @@ class PerSymbolBasketHarvester:
             ),
             "mfe_net_pnl": round(self._mfe_net_by_symbol[symbol], 2),
             "mae_net_pnl": round(self._mae_net_by_symbol[symbol], 2),
+            "spread_points_at_trigger": self._spread_points_by_symbol.get(symbol),
+            "spread_cost_estimate_usd": self._spread_cost_by_symbol.get(symbol),
+            "close_slippage_points": round(
+                self._slippage_points_by_symbol[symbol], 2
+            ),
             "realised_net_pnl": round(realised, 2),
             "realised_minus_trigger_pnl": round(
                 realised - self._trigger_net_by_symbol.get(symbol, 0.0), 2
@@ -89,6 +97,9 @@ class PerSymbolBasketHarvester:
         self._triggered_at_by_symbol.pop(symbol, None)
         self._mfe_net_by_symbol.pop(symbol, None)
         self._mae_net_by_symbol.pop(symbol, None)
+        self._spread_points_by_symbol.pop(symbol, None)
+        self._spread_cost_by_symbol.pop(symbol, None)
+        self._slippage_points_by_symbol.pop(symbol, None)
         self._harvesting.discard(symbol)
 
     def process(self, adapter: Any) -> dict[str, Any]:
@@ -143,6 +154,32 @@ class PerSymbolBasketHarvester:
                     self._trigger_net_by_symbol[symbol] = net
                     self._trigger_positions_by_symbol[symbol] = len(rows)
                     self._triggered_at_by_symbol[symbol] = datetime.now(UTC).timestamp()
+                    try:
+                        tick = adapter.tick(symbol)
+                        info = adapter.symbol_info(symbol)
+                        if tick and info and float(info.get("point") or 0.0) > 0:
+                            point = float(info["point"])
+                            bid, ask = float(tick["bid"]), float(tick["ask"])
+                            self._spread_points_by_symbol[symbol] = (
+                                ask - bid
+                            ) / point
+                            midpoint = (ask + bid) / 2.0
+                            spread_cost = 0.0
+                            for position in rows:
+                                direction = str(position["type"])
+                                liquidation = bid if direction == "BUY" else ask
+                                estimate = adapter.calculate_profit(
+                                    direction,
+                                    symbol,
+                                    float(position["volume"]),
+                                    midpoint,
+                                    liquidation,
+                                )
+                                if estimate is not None:
+                                    spread_cost += max(0.0, -float(estimate))
+                            self._spread_cost_by_symbol[symbol] = spread_cost
+                    except Exception:
+                        pass
                 self._harvesting.add(symbol)
                 status = "HARVESTING"
                 if self.status_callback is not None:
@@ -174,7 +211,11 @@ class PerSymbolBasketHarvester:
                 for row in rows:
                     try:
                         result = adapter.close_position(row)
-                        if not result.get("success"):
+                        if result.get("success"):
+                            self._slippage_points_by_symbol[symbol] += float(
+                                result.get("slippage_points", 0.0)
+                            )
+                        else:
                             close_errors.append(
                                 f"ticket {row.get('ticket')}: {result.get('error', 'CLOSE_FAILED')}"
                             )
