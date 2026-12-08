@@ -94,8 +94,16 @@ def _scan_once_locked() -> dict[str, Any]:
     if settings.trading_enabled:
         if execution_engine is None or basket_harvester is None:
             raise RuntimeError("DEMO execution and basket engines are not initialized.")
+        current_baskets = snapshot().get("basket_report", {}).get("symbols", [])
+        blocked_symbols = {
+            str(item["symbol"])
+            for item in current_baskets
+            if item.get("harvest_status") == "CLOSED_PENDING_RECONCILIATION"
+        }
         with execution_lock:
-            execution_report = execution_engine.process(report["ranked"])
+            execution_report = execution_engine.process(
+                report["ranked"], blocked_symbols=blocked_symbols
+            )
         report["execution_mode"] = "DEMO_AUTO"
         report["execution"] = execution_report
     else:

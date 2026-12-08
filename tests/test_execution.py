@@ -196,3 +196,17 @@ def test_opposite_direction_is_blocked_when_symbol_basket_is_open():
     assert report["blocked"][0]["reason"] == (
         "OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN"
     )
+
+
+def test_entries_wait_until_previous_basket_deal_history_is_reconciled():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process(
+        [candidate("XAUUSD")],
+        blocked_symbols={"XAUUSD"},
+    )
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == (
+        "PREVIOUS_BASKET_AWAITING_BROKER_RECONCILIATION"
+    )
+    assert adapter.sent == []

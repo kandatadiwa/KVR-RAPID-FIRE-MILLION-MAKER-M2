@@ -40,7 +40,12 @@ class DemoExecutionEngine:
             return None
         return max(0.0, -float(pnl))
 
-    def process(self, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    def process(
+        self,
+        candidates: list[dict[str, Any]],
+        *,
+        blocked_symbols: set[str] | None = None,
+    ) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
@@ -83,6 +88,7 @@ class DemoExecutionEngine:
             "open_positions": len(positions),
             "open_risk": round(total_open_risk, 2),
         }
+        blocked_symbols = blocked_symbols or set()
         positions_by_symbol: dict[str, int] = {}
         directions_by_symbol: dict[str, set[str]] = {}
         for position in positions:
@@ -109,6 +115,12 @@ class DemoExecutionEngine:
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
             if not candidate.get("setup"):
+                continue
+            if symbol in blocked_symbols:
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "PREVIOUS_BASKET_AWAITING_BROKER_RECONCILIATION",
+                })
                 continue
             signal_time = int(candidate.get("signal_bar_time") or 0)
             if not symbol or signal_time <= 0:
