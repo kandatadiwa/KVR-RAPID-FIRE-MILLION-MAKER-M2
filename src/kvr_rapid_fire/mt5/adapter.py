@@ -138,8 +138,19 @@ class MT5Adapter:
             identifier = int(getattr(row, "identifier", row.ticket))
             deals = self._mt5.history_deals_get(position=identifier)
             if deals is None:
-                raise RuntimeError(f"Position deal history unavailable for {identifier}: {self._mt5.last_error()}")
-            commission = sum(float(getattr(deal, "commission", 0.0)) for deal in deals if int(getattr(deal, "entry", -1)) in {int(getattr(self._mt5, "DEAL_ENTRY_IN", 0)), int(getattr(self._mt5, "DEAL_ENTRY_INOUT", 2))})
+                raise RuntimeError(
+                    f"Position deal history unavailable for {identifier}: "
+                    f"{self._mt5.last_error()}"
+                )
+            opening_entries = {
+                int(getattr(self._mt5, "DEAL_ENTRY_IN", 0)),
+                int(getattr(self._mt5, "DEAL_ENTRY_INOUT", 2)),
+            }
+            commission = sum(
+                float(getattr(deal, "commission", 0.0))
+                for deal in deals
+                if int(getattr(deal, "entry", -1)) in opening_entries
+            )
             positions.append({
                 "ticket": int(row.ticket), "identifier": identifier,
                 "symbol": str(row.symbol),
@@ -184,26 +195,47 @@ class MT5Adapter:
         }
         check = self._mt5.order_check(request)
         if check is None or int(check.retcode) != 0:
-            detail = self._mt5.last_error() if check is None else getattr(check, "comment", str(check.retcode))
+            detail = (
+                self._mt5.last_error()
+                if check is None
+                else getattr(check, "comment", str(check.retcode))
+            )
             return {"success": False, "error": f"CLOSE_ORDER_CHECK_FAILED: {detail}"}
         result = self._mt5.order_send(request)
         if result is None:
             return {"success": False, "error": f"CLOSE_ORDER_SEND_FAILED: {self._mt5.last_error()}"}
-        accepted = {int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009)), int(getattr(self._mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010))}
+        accepted = {
+            int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009)),
+            int(getattr(self._mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)),
+        }
         if int(result.retcode) not in accepted:
-            return {"success": False, "error": f"CLOSE_REJECTED: {result.retcode} {result.comment}"}
-        self._closed_position_ids_by_symbol.setdefault(symbol, set()).add(int(current["identifier"]))
+            return {
+                "success": False,
+                "error": f"CLOSE_REJECTED: {result.retcode} {result.comment}",
+            }
+        self._closed_position_ids_by_symbol.setdefault(symbol, set()).add(
+            int(current["identifier"])
+        )
         return {"success": True, "ticket": ticket, "deal": int(getattr(result, "deal", 0))}
 
     def realised_net_for_symbol(self, symbol: str) -> float:
-        """Read broker deals for completed positions, including profit, commission, swap and fees."""
+        """Read completed-position broker net P&L, including all costs."""
         identifiers = getattr(self, "_closed_position_ids_by_symbol", {}).get(symbol, set())
         total = 0.0
         for position_id in identifiers:
             deals = self._mt5.history_deals_get(position=position_id)
             if deals is None:
-                raise RuntimeError(f"Realised deal history unavailable for {position_id}: {self._mt5.last_error()}")
-            total += sum(float(getattr(d, "profit", 0.0)) + float(getattr(d, "commission", 0.0)) + float(getattr(d, "swap", 0.0)) + float(getattr(d, "fee", 0.0)) for d in deals)
+                raise RuntimeError(
+                    f"Realised deal history unavailable for {position_id}: "
+                    f"{self._mt5.last_error()}"
+                )
+            total += sum(
+                float(getattr(deal, "profit", 0.0))
+                + float(getattr(deal, "commission", 0.0))
+                + float(getattr(deal, "swap", 0.0))
+                + float(getattr(deal, "fee", 0.0))
+                for deal in deals
+            )
         self._closed_position_ids_by_symbol.pop(symbol, None)
         return total
     def pending_orders(self) -> list[dict[str, Any]]:
