@@ -1153,7 +1153,10 @@ def test_ema_reaction_outcome_endpoint_replays_individual_tick_journal_rows(
 def test_broker_universe_diagnostics_reports_real_demo_metadata_and_direction_rules(monkeypatch):
     monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
     fake = FakeResearchAdapter()
-    fake.market_watch_symbols = lambda: ["EURUSD", "Boom 1000 Index", "Crash 500 Index", "Volatility 75 Index", "BTCUSD"]
+    fake.market_watch_symbols = lambda: [
+        "EURUSD", "Boom 1000 Index", "Crash 500 Index",
+        "Volatility 75 Index", "BTCUSD",
+    ]
     metadata = {
         "EURUSD": {
             "name": "EURUSD", "path": "Forex\\Majors", "description": "Euro vs US Dollar",
