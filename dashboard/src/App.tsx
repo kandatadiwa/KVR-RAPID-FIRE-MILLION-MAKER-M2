@@ -722,6 +722,24 @@ export default function App() {
 
     <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>EMA M1 entries</span><span>Basket protection active when armed</span></section>
 
+    <section className="panel execution-controls">
+      <div className="research-heading">
+        <div><h2>DEMO Execution Controls</h2><p className="muted">Choose lot size before starting. Broker volume rules and existing risk limits are enforced on every order.</p></div>
+        <span className="research-tag">{data.trading_enabled ? "EXECUTING DEMO" : "ENTRIES STOPPED"}</span>
+      </div>
+      <div className="research-controls">
+        <label>Lot size (lots)
+          <input aria-label="Selected lot size" type="number" min="0.001" step="0.001" value={lotSize} onChange={e => setLotSize(e.target.value)} disabled={!!data.trading_enabled || executionBusy} />
+        </label>
+        <button onClick={() => void startExecution()} disabled={!connected || !data.execution_armed || !!data.trading_enabled || executionBusy}>
+          {executionBusy ? "Please wait…" : "Start DEMO"}
+        </button>
+        <button className="secondary" onClick={() => void stopExecution()} disabled={!data.trading_enabled || executionBusy}>Stop New Entries</button>
+        <button className="secondary" onClick={() => void downloadExecutionJournal()}>Download Journal</button>
+      </div>
+      <p className="muted">Selected lot: {data.selected_lot_size ?? "Not set"} · Entry timeframe: M1 · Account mode: DEMO only · Stop keeps basket protection active for open positions.</p>
+    </section>
+
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
       <Metric label="Broker balance" value={data.broker_balance == null ? "—" : `${fmt(data.broker_balance,2)} ${data.currency ?? ""}`} sub={data.server ?? "Waiting for DEMO connection"} />
