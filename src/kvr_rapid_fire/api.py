@@ -302,7 +302,10 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
     if lot_size <= 0:
         raise HTTPException(status_code=422, detail="lot_size must be greater than zero.")
     if not settings.execution_armed:
-        raise HTTPException(status_code=403, detail="Execution is not armed in the DEMO configuration.")
+        raise HTTPException(
+            status_code=403,
+            detail="Execution is not armed in the DEMO configuration.",
+        )
     if adapter is None or snapshot().get("connection") != "CONNECTED":
         raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
     account = await asyncio.to_thread(adapter.account_snapshot)
@@ -315,7 +318,10 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
         if info and info.get("visible") and info.get("trade_allowed"):
             tradable_specs.append((symbol, info))
     if not tradable_specs:
-        raise HTTPException(status_code=409, detail="No tradable Market Watch instruments are available.")
+        raise HTTPException(
+            status_code=409,
+            detail="No tradable Market Watch instruments are available.",
+        )
     if execution_engine is None or basket_harvester is None:
         raise HTTPException(status_code=503, detail="DEMO execution services were not initialized.")
     execution_engine.requested_volume = lot_size
@@ -329,7 +335,10 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
         "success": True,
         "mode": "DEMO_AUTO",
         "lot_size": lot_size,
-        "note": "The selected volume is checked against each symbol's broker min/max/step and all existing risk caps before submission.",
+        "note": (
+            "The selected volume is checked against each symbol's broker min/max/step "
+            "and all existing risk caps before submission."
+        ),
     }
 
 
@@ -351,9 +360,13 @@ def safety() -> dict[str, Any]:
         "execution_mode": "DEMO_AUTO" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
         "trading_enabled": bool(snapshot().get("trading_enabled")),
         "execution_armed": settings.execution_armed,
-        "order_submission_available": bool(snapshot().get("trading_enabled")) and settings.execution_armed,
+        "order_submission_available": (
+            bool(snapshot().get("trading_enabled")) and settings.execution_armed
+        ),
         "order_modification_available": False,
-        "position_closing_available": bool(snapshot().get("trading_enabled")) and settings.execution_armed,
+        "position_closing_available": (
+            bool(snapshot().get("trading_enabled")) and settings.execution_armed
+        ),
         "independent_symbol_basket_harvesting": (
             bool(snapshot().get("trading_enabled")) and settings.execution_armed
         ),
