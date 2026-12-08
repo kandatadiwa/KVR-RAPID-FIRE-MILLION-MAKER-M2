@@ -257,7 +257,9 @@ def safety() -> dict[str, Any]:
         "order_submission_available": settings.trading_enabled and settings.execution_armed,
         "order_modification_available": False,
         "position_closing_available": settings.trading_enabled and settings.execution_armed,
-        "independent_symbol_basket_harvesting": settings.trading_enabled and settings.execution_armed,
+        "independent_symbol_basket_harvesting": (
+            settings.trading_enabled and settings.execution_armed
+        ),
         "basket_target_usd": 2.0,
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
