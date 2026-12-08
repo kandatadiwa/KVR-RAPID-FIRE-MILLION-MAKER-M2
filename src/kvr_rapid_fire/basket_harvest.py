@@ -14,6 +14,7 @@ class PerSymbolBasketHarvester:
         self._harvesting: set[str] = set()
         self._realised_by_symbol: dict[str, float] = defaultdict(float)
         self._completed_by_symbol: dict[str, int] = defaultdict(int)
+        self._last_realised_by_symbol: dict[str, float] = defaultdict(float)
 
     def process(self, adapter: Any) -> dict[str, Any]:
         account = adapter.account_snapshot()
@@ -49,11 +50,14 @@ class PerSymbolBasketHarvester:
                 self._harvesting.add(symbol)
                 status = "HARVESTING"
                 for row in rows:
-                    result = adapter.close_position(row)
-                    if not result.get("success"):
-                        close_errors.append(
-                            f"ticket {row.get('ticket')}: {result.get('error', 'CLOSE_FAILED')}"
-                        )
+                    try:
+                        result = adapter.close_position(row)
+                        if not result.get("success"):
+                            close_errors.append(
+                                f"ticket {row.get('ticket')}: {result.get('error', 'CLOSE_FAILED')}"
+                            )
+                    except Exception as exc:
+                        close_errors.append(f"ticket {row.get('ticket')}: {exc}")
 
                 # Re-read broker state; a success response alone is not proof
                 # that every ticket was fully closed.
@@ -70,13 +74,23 @@ class PerSymbolBasketHarvester:
                         for row in rows
                     )
                 else:
-                    realised = float(adapter.realised_net_for_symbol(symbol))
-                    self._realised_by_symbol[symbol] += realised
-                    self._completed_by_symbol[symbol] += 1
-                    self._harvesting.discard(symbol)
-                    rows = []
-                    net = 0.0
-                    status = "HARVESTED"
+                    try:
+                        realised = float(adapter.realised_net_for_symbol(symbol))
+                    except Exception as exc:
+                        close_errors.append(f"realised P&L reconciliation: {exc}")
+                        status = "RECONCILIATION_FAILED"
+                    else:
+                        self._last_realised_by_symbol[symbol] = realised
+                        self._realised_by_symbol[symbol] += realised
+                        self._completed_by_symbol[symbol] += 1
+                        self._harvesting.discard(symbol)
+                        rows = []
+                        net = 0.0
+                        status = (
+                            "HARVESTED"
+                            if realised >= self.target_usd
+                            else "HARVESTED_BELOW_TARGET"
+                        )
             baskets.append({
                 "symbol": symbol,
                 "direction": (
@@ -89,6 +103,7 @@ class PerSymbolBasketHarvester:
                 "target_usd": self.target_usd,
                 "harvest_status": status,
                 "realised_pnl": round(self._realised_by_symbol[symbol], 2),
+                "last_basket_realised_pnl": round(self._last_realised_by_symbol[symbol], 2),
                 "completed_baskets": self._completed_by_symbol[symbol],
                 "harvest_errors": close_errors,
             })
