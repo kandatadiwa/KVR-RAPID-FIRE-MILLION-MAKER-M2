@@ -662,6 +662,25 @@ export default function App() {
     link.click(); URL.revokeObjectURL(url);
   };
 
+  const downloadBasketJournal = async () => {
+    try {
+      const response = await fetch("/api/baskets/journal");
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Journal download failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "KVR_DEMO_basket_harvest_journal.jsonl";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Journal download failed.");
+    }
+  };
+
   const connected = data.connection === "CONNECTED";
   return <main className="shell">
     <header className="topbar">
@@ -703,7 +722,10 @@ export default function App() {
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
       {data.execution_report && <p className="muted">Execution cycle: {data.execution_report.submitted} order(s) submitted · {data.execution_report.blocked.length} blocked · mode {data.execution_report.mode}</p>}
       {data.execution_report?.basket_harvesting && <div className="panel-subsection">
-        <h3>Independent Symbol Baskets · $2.00 Net Target</h3>
+        <div className="row-actions">
+          <h3>Independent Symbol Baskets · $2.00 Net Target</h3>
+          <button className="secondary" onClick={downloadBasketJournal}>Download Basket Journal</button>
+        </div>
         <div className="table-wrap"><table><thead><tr>
           <th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating Net</th>
           <th>Target</th><th>Harvest Status</th><th>Realised P&amp;L</th><th>Completed</th>
