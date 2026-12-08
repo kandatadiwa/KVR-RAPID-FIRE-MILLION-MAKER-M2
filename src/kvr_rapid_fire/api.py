@@ -404,7 +404,10 @@ async def close_kvr_positions() -> dict[str, Any]:
         "new_entries": "STOPPED",
         "closed_tickets": closed,
         "failed": failed,
-        "note": "Only KVR-tagged DEMO positions were targeted; manual/non-KVR positions were left untouched.",
+        "note": (
+            "Only KVR-tagged DEMO positions were targeted; "
+            "manual/non-KVR positions were left untouched."
+        ),
     }
 
 
