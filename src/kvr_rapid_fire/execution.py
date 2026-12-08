@@ -84,9 +84,28 @@ class DemoExecutionEngine:
             "open_risk": round(total_open_risk, 2),
         }
         positions_by_symbol: dict[str, int] = {}
+        directions_by_symbol: dict[str, set[str]] = {}
         for position in positions:
             symbol = str(position["symbol"])
             positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+            directions_by_symbol.setdefault(symbol, set()).add(str(position["type"]))
+
+        forex_majors = {
+            "EURUSD", "GBPUSD", "USDJPY", "USDCHF",
+            "USDCAD", "AUDUSD", "NZDUSD",
+        }
+
+        def permitted_symbol_direction(symbol: str, direction: str) -> bool:
+            normalized = "".join(character for character in symbol.upper() if character.isalnum())
+            if "BOOM" in normalized:
+                return direction == "BUY"
+            if "CRASH" in normalized:
+                return direction == "SELL"
+            if normalized.startswith("XAUUSD"):
+                return direction in {"BUY", "SELL"}
+            return any(normalized.startswith(pair) for pair in forex_majors) and direction in {
+                "BUY", "SELL"
+            }
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
             if not candidate.get("setup"):
@@ -108,6 +127,11 @@ class DemoExecutionEngine:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
+                if not permitted_symbol_direction(symbol, direction):
+                    raise ValueError("SYMBOL_OR_DIRECTION_NOT_PERMITTED")
+                existing_directions = directions_by_symbol.get(symbol, set())
+                if existing_directions and direction not in existing_directions:
+                    raise ValueError("OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN")
                 stop = float(candidate["stop_loss"])
                 trigger = float(candidate.get("trigger_price") or 0.0)
                 live_tick = self.adapter.tick(symbol)
@@ -198,6 +222,7 @@ class DemoExecutionEngine:
                     raise ValueError(result.get("error", "ORDER_REJECTED"))
                 report["submitted"] += 1
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+                directions_by_symbol.setdefault(symbol, set()).add(direction)
                 total_open_risk += new_risk
                 report["orders"].append({
                     "symbol": symbol,

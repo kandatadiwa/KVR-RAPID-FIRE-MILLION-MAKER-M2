@@ -1,0 +1,97 @@
+from __future__ import annotations
+
+from kvr_rapid_fire.basket_harvest import IndependentBasketHarvester
+
+
+class FakeBasketAdapter:
+    def __init__(self, positions, *, fail_tickets=None, unavailable_history=False):
+        self.open_positions = list(positions)
+        self.fail_tickets = set(fail_tickets or [])
+        self.unavailable_history = unavailable_history
+        self.closed = []
+        self.mode = "DEMO"
+
+    def account_snapshot(self):
+        return {"trade_mode": self.mode}
+
+    def positions(self):
+        return list(self.open_positions)
+
+    def close_position(self, ticket):
+        if ticket in self.fail_tickets:
+            return {"success": False, "error": "simulated broker rejection"}
+        position = next(p for p in self.open_positions if p["ticket"] == ticket)
+        self.open_positions.remove(position)
+        self.closed.append(ticket)
+        return {"success": True, "ticket": ticket}
+
+    def position_deals(self, position_id):
+        if self.unavailable_history:
+            return None
+        return [{"profit": 2.1, "commission": -0.05, "swap": -0.05}]
+
+
+def pos(ticket, symbol, profit, *, commission=-0.02, swap=0.0, side="BUY"):
+    return {
+        "ticket": ticket, "identifier": ticket, "symbol": symbol, "type": side,
+        "profit": profit, "commission": commission, "swap": swap,
+    }
+
+
+def test_harvests_only_symbol_that_reaches_net_target():
+    adapter = FakeBasketAdapter([
+        pos(1, "XAUUSD", 1.10), pos(2, "XAUUSD", 1.00),
+        pos(3, "EURUSD", -1.50),
+    ])
+    report = IndependentBasketHarvester(adapter).manage()
+    rows = {row["symbol"]: row for row in report["symbols"]}
+    assert adapter.closed == [1, 2]
+    assert rows["XAUUSD"]["harvest_status"] == "HARVESTED"
+    assert rows["XAUUSD"]["completed_baskets"] == 1
+    assert rows["EURUSD"]["harvest_status"] == "ACTIVE"
+    assert rows["EURUSD"]["open_positions"] == 1
+
+
+def test_net_target_includes_commission_and_swap():
+    adapter = FakeBasketAdapter([pos(1, "GBPUSD", 2.03, commission=-0.02, swap=-0.02)])
+    report = IndependentBasketHarvester(adapter).manage()
+    assert adapter.closed == []
+    assert report["symbols"][0]["floating_net_pnl"] == 1.99
+
+
+def test_partial_close_failure_is_retried_without_losing_closed_position_id():
+    adapter = FakeBasketAdapter([
+        pos(1, "XAUUSD", 1.2), pos(2, "XAUUSD", 1.0),
+    ], fail_tickets={2})
+    engine = IndependentBasketHarvester(adapter)
+    first = engine.manage()["symbols"][0]
+    assert adapter.closed == [1]
+    assert first["harvest_status"] == "CLOSE_PARTIAL_FAILURE"
+    assert first["open_positions"] == 1
+    adapter.fail_tickets.clear()
+    second = engine.manage()["symbols"][0]
+    assert second["harvest_status"] == "HARVESTED"
+    assert second["completed_baskets"] == 1
+
+
+def test_closed_basket_waits_for_actual_deal_reconciliation():
+    adapter = FakeBasketAdapter([pos(1, "XAUUSD", 2.1)], unavailable_history=True)
+    engine = IndependentBasketHarvester(adapter)
+    first = engine.manage()["symbols"][0]
+    assert first["harvest_status"] == "CLOSED_PENDING_RECONCILIATION"
+    assert first["completed_baskets"] == 0
+    adapter.unavailable_history = False
+    second = engine.manage()["symbols"][0]
+    assert second["harvest_status"] == "HARVESTED"
+    assert second["realised_pnl"] == 2.0
+
+
+def test_real_account_is_rejected():
+    adapter = FakeBasketAdapter([pos(1, "XAUUSD", 3.0)])
+    adapter.mode = "REAL"
+    try:
+        IndependentBasketHarvester(adapter).manage()
+    except RuntimeError as exc:
+        assert "not DEMO" in str(exc)
+    else:
+        raise AssertionError("REAL account must be rejected")

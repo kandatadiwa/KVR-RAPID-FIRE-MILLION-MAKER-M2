@@ -12,6 +12,7 @@ from fastapi import Body, FastAPI, HTTPException, Query
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
+from kvr_rapid_fire.basket_harvest import IndependentBasketHarvester
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.portfolio_robustness import (
@@ -41,6 +42,7 @@ state: dict[str, Any] = {
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
     "execution_report": None,
+    "basket_report": {"target_usd": 2.0, "symbols": []},
     "entry_timeframe": "M1",
     "virtual_capital_usd": settings.virtual_capital_usd,
     "broker_balance": None,
@@ -61,6 +63,7 @@ scan_lock = threading.Lock()
 adapter: MT5Adapter | None = None
 scanner: MarketScanner | None = None
 execution_engine: DemoExecutionEngine | None = None
+basket_harvester: IndependentBasketHarvester | None = None
 poll_task: asyncio.Task[None] | None = None
 
 
@@ -84,9 +87,11 @@ def _scan_once_locked() -> dict[str, Any]:
         raise RuntimeError("MT5 scanner is not connected.")
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
+    basket_report = {"target_usd": 2.0, "symbols": []}
     if settings.trading_enabled:
-        if execution_engine is None:
-            raise RuntimeError("DEMO execution engine is not initialized.")
+        if execution_engine is None or basket_harvester is None:
+            raise RuntimeError("DEMO execution and basket engines are not initialized.")
+        basket_report = basket_harvester.manage()
         execution_report = execution_engine.process(report["ranked"])
         report["execution_mode"] = "DEMO_AUTO"
         report["execution"] = execution_report
@@ -105,6 +110,7 @@ def _scan_once_locked() -> dict[str, Any]:
         eligible_count=report["eligible_count"],
         execution_mode=report["execution_mode"],
         execution_report=report["execution"],
+        basket_report=basket_report,
         ranked=report["ranked"],
         errors=report["errors"],
         last_scan=report["generated_at"],
@@ -125,7 +131,7 @@ async def scan_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global adapter, scanner, execution_engine, poll_task
+    global adapter, scanner, execution_engine, basket_harvester, poll_task
     try:
         assert_read_only_demo(settings)
         adapter = MT5Adapter(terminal_path=settings.mt5_path or None)
@@ -140,6 +146,7 @@ async def lifespan(_: FastAPI):
             min_tick_age_seconds=settings.min_tick_age_seconds,
         )
         if settings.trading_enabled:
+            basket_harvester = IndependentBasketHarvester(adapter, target_usd=2.0)
             execution_engine = DemoExecutionEngine(
                 adapter,
                 risk_per_trade=settings.risk_per_trade,
@@ -219,7 +226,9 @@ def safety() -> dict[str, Any]:
         "execution_armed": settings.execution_armed,
         "order_submission_available": settings.trading_enabled and settings.execution_armed,
         "order_modification_available": False,
-        "position_closing_available": False,
+        "position_closing_available": settings.trading_enabled and settings.execution_armed,
+        "independent_symbol_basket_harvesting": settings.trading_enabled and settings.execution_armed,
+        "basket_target_usd": 2.0,
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
         "max_positions_per_asset": settings.max_positions_per_asset,

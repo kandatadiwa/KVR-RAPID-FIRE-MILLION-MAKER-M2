@@ -163,3 +163,36 @@ def test_engine_caps_each_asset_at_three_open_positions_independently():
         and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
         for item in report["blocked"]
     )
+
+
+def test_boom_and_crash_directional_restrictions_are_enforced():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([
+        candidate("Boom 1000 Index", "SELL"),
+        candidate("Crash 1000 Index", "BUY"),
+        candidate("Boom 1000 Index", "BUY", 101),
+        candidate("Crash 1000 Index", "SELL", 102),
+    ])
+    assert report["submitted"] == 2
+    assert {item["symbol"] for item in adapter.sent} == {
+        "Boom 1000 Index", "Crash 1000 Index"
+    }
+    assert sum(
+        item["reason"] == "SYMBOL_OR_DIRECTION_NOT_PERMITTED"
+        for item in report["blocked"]
+    ) == 2
+
+
+def test_opposite_direction_is_blocked_when_symbol_basket_is_open():
+    existing = [{
+        "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+    }]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([candidate("EURUSD", "SELL")])
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == (
+        "OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN"
+    )
