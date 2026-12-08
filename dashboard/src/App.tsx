@@ -728,6 +728,12 @@ export default function App() {
         <span>Win rate: {data.journal_summary?.win_rate == null ? "—" : formatPercent(data.journal_summary.win_rate)} · Expectancy: {data.journal_summary?.expectancy == null ? "—" : fmt(data.journal_summary.expectancy,2)}</span>
         <button onClick={() => void downloadExecutionJournal()}>Download Execution Journal</button>
       </div>
+      <p className="muted">
+        Realised net: {fmt(data.journal_summary?.realised_net_pnl ?? 0,2)} · Max drawdown: {fmt(data.journal_summary?.max_realised_drawdown ?? 0,2)} ·
+        Avg spread cost: {data.journal_summary?.average_spread_cost_usd == null ? "—" : fmt(data.journal_summary.average_spread_cost_usd,3)} ·
+        Avg slippage cost: {data.journal_summary?.average_slippage_cost_usd == null ? "—" : fmt(data.journal_summary.average_slippage_cost_usd,3)} ·
+        Avg time to target: {data.journal_summary?.average_time_to_target_seconds == null ? "—" : fmt(data.journal_summary.average_time_to_target_seconds,1) + "s"}
+      </p>
       <div className="table-wrap"><table>
         <thead><tr><th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating net P&amp;L</th><th>Target</th><th>Harvest status</th><th>Realised P&amp;L</th><th>Completed baskets</th><th>MFE</th><th>MAE</th><th>Time to target</th></tr></thead>
         <tbody>

@@ -135,3 +135,18 @@ def test_harvest_journal_records_excursion_and_time_to_target():
     assert event["realised_pnl"] == 2.0
     assert event["max_favorable_excursion"] >= 2.0
     assert event["time_to_target_seconds"] is not None
+
+
+def test_per_symbol_realised_totals_restore_from_persistent_journal(tmp_path):
+    from kvr_rapid_fire.execution_journal import ExecutionJournal
+
+    journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
+    journal.record("BASKET_HARVEST", symbol="XAUUSD", realised_pnl=2.15)
+    journal.record("BASKET_HARVEST", symbol="XAUUSD", realised_pnl=1.95)
+    report = IndependentBasketHarvester(
+        FakeBasketAdapter([]), journal=journal
+    ).manage(["XAUUSD"])
+    row = report["symbols"][0]
+    assert row["completed_baskets"] == 2
+    assert row["realised_pnl"] == 4.1
+    assert row["harvest_status"] == "HARVESTED"

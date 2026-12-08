@@ -17,6 +17,18 @@ class IndependentBasketHarvester:
         self.target_usd = float(target_usd)
         self.journal = journal
         self._baskets: dict[str, dict[str, Any]] = {}
+        if journal is not None:
+            try:
+                for row in journal.rows():
+                    if row.get("event") != "BASKET_HARVEST" or not row.get("symbol"):
+                        continue
+                    state = self._state(str(row["symbol"]))
+                    state["realised_pnl"] += float(row.get("realised_pnl") or 0.0)
+                    state["completed_baskets"] += 1
+                    state["harvest_status"] = "HARVESTED"
+            except Exception:
+                # Journal read failures must not disable DEMO safety controls or the API.
+                pass
 
     @staticmethod
     def _net(position: dict[str, Any]) -> float:
