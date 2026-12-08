@@ -14,6 +14,7 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
+from kvr_rapid_fire.asset_universe import classify_tradable_symbol, direction_permitted
 from kvr_rapid_fire.broker_archive import (
     BrokerDealArchive,
     account_scoped_archive_path,
@@ -23,7 +24,6 @@ from kvr_rapid_fire.broker_journal import (
     reconcile_broker_deals,
     summarize_closed_positions,
 )
-from kvr_rapid_fire.asset_universe import classify_tradable_symbol, direction_permitted
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.ema_outcomes import evaluate_ema_reaction_outcomes
