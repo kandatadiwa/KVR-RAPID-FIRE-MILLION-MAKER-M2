@@ -4,7 +4,7 @@ from typing import Any
 
 
 class MT5Adapter:
-    """Read-only adapter. Intentionally exposes no order_send/modify/close methods."""
+    """DEMO-guarded MT5 market-data and execution adapter."""
 
     def __init__(self, terminal_path: str | None = None) -> None:
         self.terminal_path = terminal_path
@@ -139,7 +139,7 @@ class MT5Adapter:
             deals = self._mt5.history_deals_get(position=identifier)
             if deals is None:
                 raise RuntimeError(f"Position deal history unavailable for {identifier}: {self._mt5.last_error()}")
-            commission = sum(float(getattr(deal, "commission", 0.0)) for deal in deals)
+            commission = sum(float(getattr(deal, "commission", 0.0)) for deal in deals if int(getattr(deal, "entry", -1)) in {int(getattr(self._mt5, "DEAL_ENTRY_IN", 0)), int(getattr(self._mt5, "DEAL_ENTRY_INOUT", 2))})
             positions.append({
                 "ticket": int(row.ticket), "identifier": identifier,
                 "symbol": str(row.symbol),
