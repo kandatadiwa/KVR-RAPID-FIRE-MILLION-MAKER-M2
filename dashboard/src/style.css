@@ -31,3 +31,5 @@
 #research-backtest,#research-market,#research-ema,#research-walkforward,#research-modelbatch,#research-journal{scroll-margin-top:116px}
 .research-anchor{height:1px;scroll-margin-top:116px}
 @media(max-width:700px){.research-subnav{top:52px;margin:0 -13px 14px;padding:8px 13px}}
+
+.lot-size-control{display:flex;flex-direction:column;gap:7px;min-width:190px;margin:12px 0;color:#8d9db4;font-size:10px;font-weight:750;letter-spacing:.6px}.lot-size-control input{width:100%;border:1px solid #41617f;border-radius:8px;background:#101c2e;color:#f0f5fb;padding:11px 12px;font:600 14px ui-monospace,monospace}.lot-size-control input:disabled{opacity:.65}.lot-size-control small{max-width:540px;color:#8395ad;font-size:10px;font-weight:400;letter-spacing:0;line-height:1.5}.control-panel{flex-wrap:wrap}.control-panel>div:first-child{flex:1 1 260px}.control-actions{flex:1 1 480px}@media(max-width:850px){.lot-size-control{width:100%;max-width:320px}.control-actions{flex-basis:100%}}
