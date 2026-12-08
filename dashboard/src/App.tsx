@@ -18,7 +18,8 @@ type Status = {
         research_status:string;win_rate:number|null;average_profit_usd:number|null;
         average_loss_usd:number|null;expectancy_usd:number|null;max_drawdown_usd:number;
         average_time_to_target_seconds:number|null;average_spread_cost_estimate_usd:number|null;
-        average_close_slippage_points:number|null}}} | null; entry_timeframe: string;
+        average_close_slippage_points:number|null;average_mfe_net_pnl_usd:number|null;
+        average_mae_net_pnl_usd:number|null;baskets_per_hour:number|null}}} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -739,6 +740,9 @@ export default function App() {
           <div><span>Average loss</span><strong>{data.execution_report.basket_harvesting.research.average_loss_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_loss_usd.toFixed(2)}</strong></div>
           <div><span>Max drawdown</span><strong>{"$" + data.execution_report.basket_harvesting.research.max_drawdown_usd.toFixed(2)}</strong></div>
           <div><span>Avg. time to target</span><strong>{data.execution_report.basket_harvesting.research.average_time_to_target_seconds === null ? "—" : data.execution_report.basket_harvesting.research.average_time_to_target_seconds.toFixed(1) + "s"}</strong></div>
+          <div><span>Average MFE</span><strong>{data.execution_report.basket_harvesting.research.average_mfe_net_pnl_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_mfe_net_pnl_usd.toFixed(2)}</strong></div>
+          <div><span>Average MAE</span><strong>{data.execution_report.basket_harvesting.research.average_mae_net_pnl_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_mae_net_pnl_usd.toFixed(2)}</strong></div>
+          <div><span>Harvest frequency</span><strong>{data.execution_report.basket_harvesting.research.baskets_per_hour === null ? "—" : data.execution_report.basket_harvesting.research.baskets_per_hour.toFixed(2) + " / hr"}</strong></div>
           <div><span>Avg. spread cost</span><strong>{data.execution_report.basket_harvesting.research.average_spread_cost_estimate_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_spread_cost_estimate_usd.toFixed(3)}</strong></div>
           <div><span>Avg. close slippage</span><strong>{data.execution_report.basket_harvesting.research.average_close_slippage_points === null ? "—" : data.execution_report.basket_harvesting.research.average_close_slippage_points.toFixed(2) + " pts"}</strong></div>
           <div><span>Research status</span><strong>{data.execution_report.basket_harvesting.research.research_status}</strong></div>
