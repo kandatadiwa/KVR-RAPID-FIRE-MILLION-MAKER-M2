@@ -14,7 +14,7 @@ class FakeBasketAdapter:
         self.fail_tickets = set()
 
     def account_snapshot(self):
-        return {"trade_mode": "DEMO"}
+        return {"trade_mode": "DEMO", "currency": "USD"}
 
     def positions(self):
         return list(self.open_positions)
