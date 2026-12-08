@@ -1,0 +1,43 @@
+from __future__ import annotations
+
+from kvr_rapid_fire.execution_journal import ExecutionJournal
+
+
+def test_journal_appends_events_and_exports_csv(tmp_path):
+    journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
+    journal.record("ENTRY", symbol="XAUUSD", spread_cost_usd=0.12)
+    journal.record(
+        "BASKET_HARVEST",
+        symbol="XAUUSD",
+        realised_pnl=2.05,
+        time_to_target_seconds=18.0,
+    )
+
+    rows = journal.rows()
+    assert len(rows) == 2
+    assert rows[0]["symbol"] == "XAUUSD"
+    assert "spread_cost_usd" in journal.export_csv()
+
+
+def test_journal_summary_calculates_basket_statistics(tmp_path):
+    journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
+    for value, timestamp in zip(
+        (2.0, 2.2, -1.0),
+        ("2026-12-08T10:00:00+00:00", "2026-12-08T11:00:00+00:00", "2026-12-08T12:00:00+00:00"),
+        strict=True,
+    ):
+        journal.record(
+            "BASKET_HARVEST", realised_pnl=value,
+            time_to_target_seconds=10, recorded_at=timestamp,
+        )
+    journal.record("ENTRY", spread_cost_usd=0.1, slippage_cost_usd=0.02)
+
+    report = journal.summary()
+    assert report["completed_baskets"] == 3
+    assert report["remaining_to_target"] == 497
+    assert report["win_rate"] == 2 / 3
+    assert round(report["expectancy"], 4) == 1.0667
+    assert report["max_realised_drawdown"] == 1.0
+    assert report["average_spread_cost_usd"] == 0.1
+    assert report["average_slippage_cost_usd"] == 0.02
+    assert report["harvest_frequency_per_hour"] == 1.5

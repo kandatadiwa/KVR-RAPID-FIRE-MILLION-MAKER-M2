@@ -8,10 +8,13 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import Response
 
+from kvr_rapid_fire.basket_harvest import IndependentBasketHarvester
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
+from kvr_rapid_fire.execution_journal import ExecutionJournal
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.portfolio_robustness import (
@@ -32,6 +35,7 @@ from kvr_rapid_fire.safety import assert_read_only_demo
 from kvr_rapid_fire.scanner import MarketScanner
 
 settings = get_settings()
+journal = ExecutionJournal(settings.journal_path)
 configure_logging(settings.log_level)
 logger = logging.getLogger("kvr.api")
 
@@ -41,6 +45,16 @@ state: dict[str, Any] = {
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
     "execution_report": None,
+    "basket_report": {
+        "target_usd": 2.0,
+        "global_portfolio": {
+            "target_usd": 5.0, "realised_pnl_since_last_harvest": 0.0,
+            "floating_net_pnl": 0.0, "combined_net_pnl": 0.0,
+            "harvest_status": "IDLE", "completed_global_harvests": 0,
+        },
+        "symbols": [],
+    },
+    "journal_summary": journal.summary(),
     "entry_timeframe": "M1",
     "virtual_capital_usd": settings.virtual_capital_usd,
     "broker_balance": None,
@@ -55,13 +69,17 @@ state: dict[str, Any] = {
     "last_scan": None,
     "last_error": None,
     "scan_interval_seconds": settings.scan_interval_seconds,
+    "basket_poll_interval_seconds": settings.basket_poll_interval_seconds,
 }
 state_lock = threading.RLock()
 scan_lock = threading.Lock()
+execution_lock = threading.RLock()
 adapter: MT5Adapter | None = None
 scanner: MarketScanner | None = None
 execution_engine: DemoExecutionEngine | None = None
+basket_harvester: IndependentBasketHarvester | None = None
 poll_task: asyncio.Task[None] | None = None
+basket_task: asyncio.Task[None] | None = None
 
 
 def snapshot() -> dict[str, Any]:
@@ -85,9 +103,31 @@ def _scan_once_locked() -> dict[str, Any]:
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
     if settings.trading_enabled:
-        if execution_engine is None:
-            raise RuntimeError("DEMO execution engine is not initialized.")
-        execution_report = execution_engine.process(report["ranked"])
+        if execution_engine is None or basket_harvester is None:
+            raise RuntimeError("DEMO execution and basket engines are not initialized.")
+        with execution_lock:
+            current_baskets = snapshot().get("basket_report", {}).get("symbols", [])
+            blocked_symbols = {
+                str(item["symbol"])
+                for item in current_baskets
+                if item.get("harvest_status") in {
+                    "CLOSED_PENDING_RECONCILIATION", "GLOBAL_HARVESTING"
+                }
+            }
+            global_status = (
+                snapshot().get("basket_report", {}).get("global_portfolio", {}).get(
+                    "harvest_status"
+                )
+            )
+            if global_status in {
+                "HARVESTING", "CLOSE_PARTIAL_FAILURE", "CLOSED_PENDING_RECONCILIATION"
+            }:
+                blocked_symbols.update(
+                    str(item.get("symbol", "")) for item in snapshot().get("ranked", [])
+                )
+            execution_report = execution_engine.process(
+                report["ranked"], blocked_symbols=blocked_symbols
+            )
         report["execution_mode"] = "DEMO_AUTO"
         report["execution"] = execution_report
     else:
@@ -113,6 +153,33 @@ def _scan_once_locked() -> dict[str, Any]:
     return report
 
 
+def _manage_baskets() -> dict[str, Any]:
+    if basket_harvester is None or scanner is None:
+        return {
+            "target_usd": 2.0,
+            "global_portfolio": {"target_usd": 5.0, "harvest_status": "IDLE"},
+            "symbols": [],
+        }
+    symbols = [str(item.get("symbol", "")) for item in snapshot().get("ranked", [])]
+    with execution_lock:
+        report = basket_harvester.manage(
+            symbols,
+            on_status=lambda value: update_state(basket_report=value),
+        )
+    update_state(journal_summary=journal.summary())
+    return report
+
+
+async def basket_loop() -> None:
+    while True:
+        try:
+            report = await asyncio.to_thread(_manage_baskets)
+            update_state(basket_report=report)
+        except Exception:
+            logger.exception("Independent DEMO basket-management cycle failed")
+        await asyncio.sleep(settings.basket_poll_interval_seconds)
+
+
 async def scan_loop() -> None:
     while True:
         try:
@@ -125,7 +192,7 @@ async def scan_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global adapter, scanner, execution_engine, poll_task
+    global adapter, scanner, execution_engine, basket_harvester, poll_task, basket_task
     try:
         assert_read_only_demo(settings)
         adapter = MT5Adapter(terminal_path=settings.mt5_path or None)
@@ -140,12 +207,17 @@ async def lifespan(_: FastAPI):
             min_tick_age_seconds=settings.min_tick_age_seconds,
         )
         if settings.trading_enabled:
+            basket_harvester = IndependentBasketHarvester(
+                adapter, target_usd=2.0, global_target_usd=5.0, journal=journal
+            )
             execution_engine = DemoExecutionEngine(
                 adapter,
                 risk_per_trade=settings.risk_per_trade,
                 max_total_open_risk=settings.max_total_open_risk,
                 max_positions_per_asset=settings.max_positions_per_asset,
+                max_total_open_positions=settings.max_total_open_positions,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
+                journal=journal,
             )
         update_state(
             connection="CONNECTED",
@@ -157,6 +229,8 @@ async def lifespan(_: FastAPI):
             last_error=None,
         )
         poll_task = asyncio.create_task(scan_loop())
+        if settings.trading_enabled and settings.execution_armed:
+            basket_task = asyncio.create_task(basket_loop())
     except Exception as exc:
         logger.exception("M2 startup connection failed")
         update_state(connection="ERROR", last_error=str(exc))
@@ -167,6 +241,10 @@ async def lifespan(_: FastAPI):
             poll_task.cancel()
             with suppress(asyncio.CancelledError):
                 await poll_task
+        if basket_task:
+            basket_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await basket_task
         if adapter:
             await asyncio.to_thread(adapter.shutdown)
 
@@ -219,7 +297,12 @@ def safety() -> dict[str, Any]:
         "execution_armed": settings.execution_armed,
         "order_submission_available": settings.trading_enabled and settings.execution_armed,
         "order_modification_available": False,
-        "position_closing_available": False,
+        "position_closing_available": settings.trading_enabled and settings.execution_armed,
+        "independent_symbol_basket_harvesting": (
+            settings.trading_enabled and settings.execution_armed
+        ),
+        "basket_target_usd": 2.0,
+        "global_portfolio_harvest_target_usd": 5.0,
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
         "max_positions_per_asset": settings.max_positions_per_asset,
@@ -227,6 +310,20 @@ def safety() -> dict[str, Any]:
         "virtual_capital_usd": settings.virtual_capital_usd,
     }
 
+
+
+@app.get("/api/journal/summary")
+def get_journal_summary() -> dict[str, Any]:
+    return journal.summary()
+
+
+@app.get("/api/journal/export")
+def export_execution_journal() -> Response:
+    return Response(
+        content=journal.export_csv(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="KVR_execution_journal.csv"'},
+    )
 
 
 @app.post("/api/research/backtest/{symbol}")

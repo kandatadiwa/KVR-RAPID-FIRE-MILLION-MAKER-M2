@@ -13,18 +13,29 @@ class DemoExecutionEngine:
         *,
         risk_per_trade: float = 4.0,
         max_total_open_risk: float = 15.0,
-        max_positions_per_asset: int = 3,
+        max_positions_per_asset: int = 2,
+        max_total_open_positions: int = 6,
         max_spread_atr_fraction: float = 0.15,
         magic: int = 26112901,
+        journal: Any = None,
     ) -> None:
-        if risk_per_trade <= 0 or max_total_open_risk <= 0 or max_positions_per_asset < 1:
-            raise ValueError("Execution risk limits must be positive.")
+        if (
+            risk_per_trade <= 0
+            or max_total_open_risk <= 0
+            or not 1 <= max_positions_per_asset <= 2
+            or not 1 <= max_total_open_positions <= 6
+        ):
+            raise ValueError(
+                "Execution limits must be positive and respect the 2-per-symbol / 6-total caps."
+            )
         self.adapter = adapter
         self.risk_per_trade = risk_per_trade
         self.max_total_open_risk = max_total_open_risk
         self.max_positions_per_asset = max_positions_per_asset
+        self.max_total_open_positions = max_total_open_positions
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.magic = magic
+        self.journal = journal
         self._last_signal_bar: dict[str, int] = {}
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
@@ -40,7 +51,12 @@ class DemoExecutionEngine:
             return None
         return max(0.0, -float(pnl))
 
-    def process(self, candidates: list[dict[str, Any]]) -> dict[str, Any]:
+    def process(
+        self,
+        candidates: list[dict[str, Any]],
+        *,
+        blocked_symbols: set[str] | None = None,
+    ) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
@@ -75,6 +91,7 @@ class DemoExecutionEngine:
             open_risks.append(risk)
 
         total_open_risk = sum(open_risks)
+        current_open_positions = len(positions)
         report: dict[str, Any] = {
             "mode": "DEMO_AUTO",
             "submitted": 0,
@@ -83,19 +100,51 @@ class DemoExecutionEngine:
             "open_positions": len(positions),
             "open_risk": round(total_open_risk, 2),
         }
+        blocked_symbols = blocked_symbols or set()
         positions_by_symbol: dict[str, int] = {}
+        directions_by_symbol: dict[str, set[str]] = {}
         for position in positions:
             symbol = str(position["symbol"])
             positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+            directions_by_symbol.setdefault(symbol, set()).add(str(position["type"]))
+
+        forex_majors = {
+            "EURUSD", "GBPUSD", "USDJPY", "USDCHF",
+            "USDCAD", "AUDUSD", "NZDUSD",
+        }
+
+        def permitted_symbol_direction(symbol: str, direction: str) -> bool:
+            normalized = "".join(character for character in symbol.upper() if character.isalnum())
+            if "BOOM" in normalized:
+                return direction == "BUY"
+            if "CRASH" in normalized:
+                return direction == "SELL"
+            if normalized.startswith("XAUUSD"):
+                return direction in {"BUY", "SELL"}
+            return any(normalized.startswith(pair) for pair in forex_majors) and direction in {
+                "BUY", "SELL"
+            }
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
             if not candidate.get("setup"):
+                continue
+            if symbol in blocked_symbols:
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "PREVIOUS_BASKET_AWAITING_BROKER_RECONCILIATION",
+                })
                 continue
             signal_time = int(candidate.get("signal_bar_time") or 0)
             if not symbol or signal_time <= 0:
                 report["blocked"].append({"symbol": symbol, "reason": "INVALID_SIGNAL"})
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
+                continue
+            if current_open_positions >= self.max_total_open_positions:
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "MAX_TOTAL_OPEN_POSITIONS_REACHED",
+                })
                 continue
             if positions_by_symbol.get(symbol, 0) >= self.max_positions_per_asset:
                 report["blocked"].append({
@@ -108,6 +157,13 @@ class DemoExecutionEngine:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
+                if not permitted_symbol_direction(symbol, direction):
+                    raise ValueError("SYMBOL_OR_DIRECTION_NOT_PERMITTED")
+                existing_directions = directions_by_symbol.get(symbol, set())
+                if len(existing_directions) > 1:
+                    raise ValueError("MIXED_DIRECTION_BASKET_BLOCKS_NEW_ENTRIES")
+                if existing_directions and direction not in existing_directions:
+                    raise ValueError("OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN")
                 stop = float(candidate["stop_loss"])
                 trigger = float(candidate.get("trigger_price") or 0.0)
                 live_tick = self.adapter.tick(symbol)
@@ -197,7 +253,62 @@ class DemoExecutionEngine:
                 if not result.get("success"):
                     raise ValueError(result.get("error", "ORDER_REJECTED"))
                 report["submitted"] += 1
+                if self.journal is not None:
+                    try:
+                        fill_price = float(result.get("fill_price") or entry)
+                        opposite_quote = bid if direction == "BUY" else ask
+                        spread_pnl = self.adapter.calculate_profit(
+                            direction, symbol, chosen, entry, opposite_quote
+                        )
+                        slippage_pnl = self.adapter.calculate_profit(
+                            direction, symbol, chosen, entry, fill_price
+                        )
+                        ema9 = float(candidate.get("ema9") or 0.0)
+                        ema21 = float(candidate.get("ema21") or 0.0)
+                        self.journal.record(
+                            "ENTRY",
+                            symbol=symbol,
+                            direction=direction,
+                            ticket=result.get("ticket"),
+                            volume=chosen,
+                            signal_bar_time=signal_time,
+                            signal_age_seconds=max(0.0, time.time() - signal_time),
+                            expected_entry_price=entry,
+                            fill_price=fill_price,
+                            spread_price=ask - bid,
+                            spread_cost_usd=(
+                                max(0.0, -float(spread_pnl))
+                                if spread_pnl is not None else None
+                            ),
+                            slippage_cost_usd=(
+                                max(0.0, -float(slippage_pnl))
+                                if slippage_pnl is not None else None
+                            ),
+                            atr=atr_value,
+                            ema9=ema9 or None,
+                            ema21=ema21 or None,
+                            ema50=candidate.get("ema50"),
+                            ema9_touch_distance_atr=(
+                                abs(entry - ema9) / atr_value if ema9 else None
+                            ),
+                            ema21_touch_distance_atr=(
+                                abs(entry - ema21) / atr_value if ema21 else None
+                            ),
+                            signal_close=candidate.get("close"),
+                            score=candidate.get("score"),
+                            regime=candidate.get("regime"),
+                            trigger_price=trigger,
+                            stop_loss=stop,
+                            take_profit=target,
+                        )
+                    except Exception as journal_error:
+                        report.setdefault("journal_errors", []).append({
+                            "symbol": symbol, "error": str(journal_error)
+                        })
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+                current_open_positions += 1
+                report["open_positions"] = current_open_positions
+                directions_by_symbol.setdefault(symbol, set()).add(direction)
                 total_open_risk += new_risk
                 report["orders"].append({
                     "symbol": symbol,
@@ -209,5 +320,6 @@ class DemoExecutionEngine:
             except Exception as exc:
                 report["blocked"].append({"symbol": symbol, "reason": str(exc)})
 
+        report["open_positions_after_cycle"] = current_open_positions
         report["open_risk_after_cycle"] = round(total_open_risk, 2)
         return report

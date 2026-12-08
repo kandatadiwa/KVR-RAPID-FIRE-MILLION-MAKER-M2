@@ -7,7 +7,7 @@ type Assessment = {
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -228,7 +228,7 @@ type PredictiveWalkForwardBatchReport = {
   interpretation: string;
 };
 const empty: Status = {
-  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
+  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
@@ -280,9 +280,28 @@ export default function App() {
 
   useEffect(() => {
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 3000);
+    const timer = window.setInterval(() => void refresh(), 1000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  const downloadExecutionJournal = async () => {
+    try {
+      const response = await fetch("/api/journal/export", { cache: "no-store" });
+      if (!response.ok) throw new Error("Journal export failed (" + response.status + ")");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "KVR_execution_journal.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setMessage("Execution journal exported.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Journal export failed");
+    }
+  };
 
   const runScan = async () => {
     setLoading(true); setMessage("Refreshing the full Market Watch universe…");
@@ -699,6 +718,55 @@ export default function App() {
       {data.execution_report?.blocked.length ? <div className="notice">{data.execution_report.blocked.map(item => item.symbol + ": " + item.reason).join(" · ")}</div> : null}
     </section>
 
+    <section className="panel">
+      <div className="research-heading">
+        <div><h2>Independent Symbol Basket Harvesting</h2><p className="muted">M1 DEMO execution · each symbol managed separately · net target $2.00</p></div>
+        <span className="research-tag">PER-SYMBOL</span>
+      </div>
+      <div className="table-foot">
+        <span>Completed: {data.journal_summary?.completed_baskets ?? 0}/500 · Remaining: {data.journal_summary?.remaining_to_target ?? 500}</span>
+        <span>Win rate: {data.journal_summary?.win_rate == null ? "—" : formatPercent(data.journal_summary.win_rate)} · Expectancy: {data.journal_summary?.expectancy == null ? "—" : fmt(data.journal_summary.expectancy,2)} ·
+          Avg profit: {data.journal_summary?.average_profit == null ? "—" : fmt(data.journal_summary.average_profit,2)} ·
+          Avg loss: {data.journal_summary?.average_loss == null ? "—" : fmt(data.journal_summary.average_loss,2)} ·
+          Profit factor: {data.journal_summary?.profit_factor == null ? "—" : fmt(data.journal_summary.profit_factor,2)} ·
+          Harvests/hour: {data.journal_summary?.harvest_frequency_per_hour == null ? "—" : fmt(data.journal_summary.harvest_frequency_per_hour,2)}</span>
+        <button onClick={() => void downloadExecutionJournal()}>Download Execution Journal</button>
+      </div>
+      <div className="research-heading">
+        <div><h3>Global Portfolio Harvest</h3><p className="muted">Combined realised symbol harvests since the last global reset + all currently floating net P&amp;L</p></div>
+        <span className="research-tag">ACCOUNT-WIDE · $5.00</span>
+      </div>
+      <div className="table-foot">
+        <span>Cycle net: {fmt(data.basket_report?.global_portfolio?.combined_net_pnl ?? 0,2)} / $5.00</span>
+        <span>Realised this cycle: {fmt(data.basket_report?.global_portfolio?.realised_pnl_since_last_harvest ?? 0,2)} · Floating now: {fmt(data.basket_report?.global_portfolio?.floating_net_pnl ?? 0,2)}</span>
+        <span>Status: {data.basket_report?.global_portfolio?.harvest_status ?? "IDLE"} · Completed global harvests: {data.basket_report?.global_portfolio?.completed_global_harvests ?? 0}</span>
+      </div>
+      {data.basket_report?.global_portfolio?.harvest_status === "HARVESTING" || data.basket_report?.global_portfolio?.harvest_status === "CLOSE_PARTIAL_FAILURE" ?
+        <div className="notice">GLOBAL $5.00 TARGET REACHED · CLOSING ALL REMAINING OPEN SYMBOL POSITIONS</div> : null}
+      {data.basket_report?.global_portfolio?.close_errors?.length ?
+        <div className="notice">{data.basket_report.global_portfolio.close_errors.map(error => error.symbol + " ticket " + error.ticket + ": " + error.error).join(" · ")}</div> : null}
+      <p className="muted">
+        Realised net: {fmt(data.journal_summary?.realised_net_pnl ?? 0,2)} · Max drawdown: {fmt(data.journal_summary?.max_realised_drawdown ?? 0,2)} ·
+        Avg spread cost: {data.journal_summary?.average_spread_cost_usd == null ? "—" : fmt(data.journal_summary.average_spread_cost_usd,3)} ·
+        Avg slippage cost: {data.journal_summary?.average_slippage_cost_usd == null ? "—" : fmt(data.journal_summary.average_slippage_cost_usd,3)} ·
+        Avg time to target: {data.journal_summary?.average_time_to_target_seconds == null ? "—" : fmt(data.journal_summary.average_time_to_target_seconds,1) + "s"}
+      </p>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating net P&amp;L</th><th>Target</th><th>Harvest status</th><th>Realised P&amp;L</th><th>Completed baskets</th><th>MFE</th><th>MAE</th><th>Time to target</th></tr></thead>
+        <tbody>
+          {(data.basket_report?.symbols ?? []).map(row => <tr key={row.symbol}>
+            <td><b>{row.symbol}</b></td><td>{row.direction}</td><td>{row.open_positions}</td>
+            <td className={row.floating_net_pnl >= 0 ? "positive" : "negative"}>{row.floating_net_pnl >= 0 ? "+" : ""}{fmt(row.floating_net_pnl,2)}</td>
+            <td>{fmt(row.target_usd,2)}</td>
+            <td>{row.harvest_status === "HARVESTING" ? "TARGET REACHED · CLOSING" : row.harvest_status === "GLOBAL_HARVESTING" ? "GLOBAL TARGET · CLOSING" : row.harvest_status}</td>
+            <td>{row.realised_pnl >= 0 ? "+" : ""}{fmt(row.realised_pnl,2)}</td><td>{row.completed_baskets}</td><td>{row.max_favorable_excursion == null ? "—" : fmt(row.max_favorable_excursion,2)}</td><td>{row.max_adverse_excursion == null ? "—" : fmt(row.max_adverse_excursion,2)}</td><td>{row.time_to_target_seconds == null ? "—" : fmt(row.time_to_target_seconds,1) + "s"}</td>
+          </tr>)}
+          {!(data.basket_report?.symbols?.length) && <tr><td colSpan={11} className="empty">Basket telemetry appears when DEMO execution is armed and the API completes its first scan.</td></tr>}
+        </tbody></table></div>
+        {(data.basket_report?.symbols ?? []).some(row => row.close_errors?.length) &&
+          <div className="notice">{(data.basket_report?.symbols ?? []).flatMap(row => (row.close_errors ?? []).map(error => row.symbol + " ticket " + error.ticket + ": " + error.error)).join(" · ")}</div>}
+    </section>
+
 
     <section className="panel research-panel">
       <div className="research-heading">
@@ -970,12 +1038,12 @@ export default function App() {
     </section>
 
     <section className="lower-grid">
-      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>No order, modify, or close methods exposed by adapter</li></ul></article>
+      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>All automated entries and basket closes are guarded by DEMO account verification</li><li>Per-symbol harvest accounting includes floating profit, opening commission and swap</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
       </article>
     </section>
-    <footer>Research first. Validate every edge. Execution remains disabled by design.</footer>
+    <footer>DEMO-only execution. Per-symbol basket harvesting. Validate every edge before live consideration.</footer>
   </main>;
 }
 function Metric({label,value,sub}:{label:string;value:string;sub:string}) {

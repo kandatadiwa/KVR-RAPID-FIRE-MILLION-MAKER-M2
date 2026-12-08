@@ -132,16 +132,110 @@ class MT5Adapter:
         rows = self._mt5.positions_get()
         if rows is None:
             raise RuntimeError(f"MT5 positions_get failed: {self._mt5.last_error()}")
+        result = []
+        for row in rows:
+            identifier = int(getattr(row, "identifier", row.ticket))
+            deals = self.position_deals(identifier)
+            if deals is None:
+                raise RuntimeError(
+                    f"POSITION_DEAL_HISTORY_UNAVAILABLE: {row.symbol} #{identifier}"
+                )
+            entry_in = int(getattr(self._mt5, "DEAL_ENTRY_IN", 0))
+            opening_commission = sum(
+                float(deal.get("commission") or 0.0)
+                for deal in deals if deal.get("entry") == entry_in
+            )
+            result.append({
+                "ticket": int(row.ticket),
+                "identifier": identifier,
+                "symbol": str(row.symbol),
+                "type": "BUY" if int(row.type) == int(self._mt5.POSITION_TYPE_BUY) else "SELL",
+                "volume": float(row.volume),
+                "time": int(getattr(row, "time", 0)),
+                "price_open": float(row.price_open),
+                "sl": float(row.sl),
+                "tp": float(row.tp),
+                "magic": int(row.magic),
+                "profit": float(getattr(row, "profit", 0.0)),
+                "swap": float(getattr(row, "swap", 0.0)),
+                "commission": opening_commission,
+            })
+        return result
+
+    def position_deals(self, position_id: int) -> list[dict[str, Any]] | None:
+        """Return broker deal-ledger values for one MT5 position identifier."""
+        self._require_connection()
+        rows = self._mt5.history_deals_get(position=int(position_id))
+        if rows is None:
+            return None
         return [{
             "ticket": int(row.ticket),
-            "symbol": str(row.symbol),
-            "type": "BUY" if int(row.type) == int(self._mt5.POSITION_TYPE_BUY) else "SELL",
-            "volume": float(row.volume),
-            "price_open": float(row.price_open),
-            "sl": float(row.sl),
-            "tp": float(row.tp),
-            "magic": int(row.magic),
+            "entry": int(row.entry),
+            "profit": float(row.profit),
+            "commission": float(row.commission),
+            "swap": float(row.swap),
         } for row in rows]
+
+    def close_position(self, ticket: int) -> dict[str, Any]:
+        """Close one position at market; execution is strictly DEMO-only."""
+        self._require_connection()
+        account = self.account_snapshot()
+        if account.get("trade_mode") != "DEMO":
+            raise RuntimeError("Position close blocked: MT5 account is not DEMO.")
+        rows = self._mt5.positions_get(ticket=int(ticket))
+        if rows is None:
+            return {"success": False, "error": f"POSITIONS_GET_FAILED: {self._mt5.last_error()}"}
+        if not rows:
+            return {"success": True, "already_closed": True, "ticket": int(ticket)}
+        position = rows[0]
+        symbol = str(position.symbol)
+        info = self._mt5.symbol_info(symbol)
+        tick = self._mt5.symbol_info_tick(symbol)
+        if info is None or tick is None:
+            return {"success": False, "error": "SYMBOL_OR_TICK_UNAVAILABLE"}
+        is_buy = int(position.type) == int(self._mt5.POSITION_TYPE_BUY)
+        order_type = self._mt5.ORDER_TYPE_SELL if is_buy else self._mt5.ORDER_TYPE_BUY
+        price = float(tick.bid if is_buy else tick.ask)
+        filling_flags = int(getattr(info, "filling_mode", 0))
+        if filling_flags & int(getattr(self._mt5, "SYMBOL_FILLING_IOC", 2)):
+            filling = self._mt5.ORDER_FILLING_IOC
+        elif filling_flags & int(getattr(self._mt5, "SYMBOL_FILLING_FOK", 1)):
+            filling = self._mt5.ORDER_FILLING_FOK
+        else:
+            filling = self._mt5.ORDER_FILLING_RETURN
+        request = {
+            "action": self._mt5.TRADE_ACTION_DEAL,
+            "symbol": symbol,
+            "position": int(position.ticket),
+            "volume": float(position.volume),
+            "type": order_type,
+            "price": price,
+            "deviation": 20,
+            "magic": int(getattr(position, "magic", 0)),
+            "comment": "KVR-M2-DEMO-HARVEST",
+            "type_time": self._mt5.ORDER_TIME_GTC,
+            "type_filling": filling,
+        }
+        check = self._mt5.order_check(request)
+        if check is None or int(check.retcode) != 0:
+            detail = self._mt5.last_error() if check is None else getattr(
+                check, "comment", str(check.retcode)
+            )
+            return {"success": False, "error": f"CLOSE_CHECK_FAILED: {detail}"}
+        result = self._mt5.order_send(request)
+        if result is None:
+            return {"success": False, "error": f"CLOSE_SEND_FAILED: {self._mt5.last_error()}"}
+        done = int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009))
+        if int(result.retcode) != done:
+            return {
+                "success": False,
+                "error": f"CLOSE_REJECTED: {result.retcode} {result.comment}",
+            }
+        return {
+            "success": True,
+            "ticket": int(position.ticket),
+            "deal": int(getattr(result, "deal", 0)),
+        }
 
     def pending_orders(self) -> list[dict[str, Any]]:
         self._require_connection()
@@ -232,7 +326,12 @@ class MT5Adapter:
                 "error": f"ORDER_REJECTED: {result.retcode} {result.comment}",
             }
         ticket = int(getattr(result, "order", 0) or getattr(result, "deal", 0))
-        return {"success": True, "ticket": ticket}
+        return {
+            "success": True,
+            "ticket": ticket,
+            "requested_price": price,
+            "fill_price": float(getattr(result, "price", 0.0) or price),
+        }
 
     def shutdown(self) -> None:
         if self._connected and self._mt5 is not None:
