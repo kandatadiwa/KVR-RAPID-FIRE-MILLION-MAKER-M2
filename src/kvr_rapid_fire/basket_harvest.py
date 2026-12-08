@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+import json
 from collections import defaultdict
 from datetime import UTC, datetime
-import json
 from pathlib import Path
 from typing import Any
 
@@ -144,7 +144,11 @@ class PerSymbolBasketHarvester:
                         if realised is not None:
                             self._pending_journal[symbol] = float(realised)
                         close_errors.append(f"realised/journal reconciliation: {exc}")
-                        status = "JOURNAL_WRITE_FAILED" if symbol in self._pending_journal else "RECONCILIATION_FAILED"
+                        status = (
+                            "JOURNAL_WRITE_FAILED"
+                            if symbol in self._pending_journal
+                            else "RECONCILIATION_FAILED"
+                        )
                     else:
                         rows = []
                         net = 0.0
