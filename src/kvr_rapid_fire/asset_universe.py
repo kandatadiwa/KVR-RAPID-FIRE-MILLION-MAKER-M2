@@ -7,12 +7,14 @@ _FOREX_MAJORS = (
     "EURUSD", "GBPUSD", "USDJPY", "USDCHF",
     "USDCAD", "AUDUSD", "NZDUSD",
 )
-_CRASH_BOOM_PATHS = frozenset({
-    "CRASH BOOM INDICES",
-    "VOLATILITY CRASH/BOOM INDICES",
-})
-_BOOM_NAME = re.compile(r"\bBOOM\b", re.IGNORECASE)
-_CRASH_NAME = re.compile(r"\bCRASH\b", re.IGNORECASE)
+_GOLD_SYMBOLS = ("XAUUSD", "GOLD")
+_SYNTHETIC_PATH_MARKERS = (
+    "SYNTHETIC", "DERIVED", "VOLATILITY", "CRASH BOOM",
+    "STEP INDICES", "JUMP INDICES", "RANGE BREAK",
+    "DAILY RESET", "HYBRID INDICES", "DEX",
+)
+_BOOM_NAME = re.compile(r"\\bBOOM\\b", re.IGNORECASE)
+_CRASH_NAME = re.compile(r"\\bCRASH\\b", re.IGNORECASE)
 
 
 def _compact(value: str) -> str:
@@ -20,12 +22,12 @@ def _compact(value: str) -> str:
 
 
 def classify_tradable_symbol(symbol: str, info: dict[str, Any] | None) -> str | None:
-    """Classify only the seven FX majors and Deriv Boom/Crash indices.
+    """Classify Gold, seven FX majors and Deriv synthetic indices.
 
-    Forex symbols allow broker suffixes but must begin with an exact major pair.
-    Boom/Crash symbols require a recognised Deriv Crash/Boom product path and
-    matching instrument name. Gold, crypto, other synthetics, CFDs and crosses
-    are intentionally outside this execution universe.
+    Broker suffixes are allowed for known FX and Gold symbols. Synthetic
+    instruments are recognised from their MT5 category/path metadata. Pure
+    Boom and Crash products receive their own directional classes; other
+    synthetic families are permitted in either direction.
     """
     if not symbol or info is None:
         return None
@@ -33,26 +35,33 @@ def classify_tradable_symbol(symbol: str, info: dict[str, Any] | None) -> str | 
     compact = _compact(symbol)
     if any(compact.startswith(pair) for pair in _FOREX_MAJORS):
         return "FOREX_MAJOR"
+    if any(compact.startswith(gold) for gold in _GOLD_SYMBOLS):
+        return "GOLD"
 
     name = str(info.get("name") or symbol)
     path = str(info.get("path") or "")
     description = str(info.get("description") or "")
-    category = path.partition(chr(92))[0].strip().upper()
-    if category not in _CRASH_BOOM_PATHS:
+    metadata = " ".join((name, symbol, description))
+    upper_path = path.upper()
+    if not any(marker in upper_path for marker in _SYNTHETIC_PATH_MARKERS):
         return None
 
-    metadata = " ".join((name, symbol, description))
     has_boom = bool(_BOOM_NAME.search(metadata))
     has_crash = bool(_CRASH_NAME.search(metadata))
-    if has_boom == has_crash:
+    # Mixed/flip products are not unambiguously Boom-only or Crash-only.
+    if has_boom and has_crash:
         return None
-    return "BOOM_INDEX" if has_boom else "CRASH_INDEX"
+    if has_boom:
+        return "BOOM_INDEX"
+    if has_crash:
+        return "CRASH_INDEX"
+    return "DERIV_SYNTHETIC"
 
 
 def direction_permitted(asset_class: str | None, direction: str) -> bool:
-    """Enforce the one-way Boom/Crash rules; forex majors permit both sides."""
+    """Enforce Boom BUY-only and Crash SELL-only; other approved classes are two-way."""
     normalized = direction.strip().upper()
-    if asset_class == "FOREX_MAJOR":
+    if asset_class in {"FOREX_MAJOR", "GOLD", "DERIV_SYNTHETIC"}:
         return normalized in {"BUY", "SELL"}
     if asset_class == "BOOM_INDEX":
         return normalized == "BUY"
@@ -64,7 +73,7 @@ def direction_permitted(asset_class: str | None, direction: str) -> bool:
 def filter_tradable_symbols(
     symbols: list[str], symbol_info: Any,
 ) -> tuple[list[str], dict[str, str], list[str]]:
-    """Return the approved universe in FX-major then Boom/Crash order."""
+    """Return Gold/FX first, then Boom/Crash and other Deriv synthetics."""
     classes: dict[str, str] = {}
     rejected: list[str] = []
     for symbol in symbols:
@@ -74,7 +83,10 @@ def filter_tradable_symbols(
         else:
             classes[symbol] = asset_class
 
-    order = {"FOREX_MAJOR": 0, "BOOM_INDEX": 1, "CRASH_INDEX": 2}
+    order = {
+        "GOLD": 0, "FOREX_MAJOR": 1, "BOOM_INDEX": 2,
+        "CRASH_INDEX": 3, "DERIV_SYNTHETIC": 4,
+    }
     allowed = sorted(
         classes,
         key=lambda symbol: (order[classes[symbol]], symbols.index(symbol)),
