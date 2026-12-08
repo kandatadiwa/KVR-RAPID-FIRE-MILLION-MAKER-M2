@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 from kvr_rapid_fire.basket_harvest import PerSymbolBasketHarvester
 
 
@@ -126,7 +128,7 @@ def test_completed_basket_journal_survives_manager_restart(tmp_path):
     assert basket["realised_pnl"] == 2.20
     assert basket["last_basket_realised_pnl"] == 2.20
     assert len(journal.read_text(encoding="utf-8").splitlines()) == 1
-    record = __import__("json").loads(journal.read_text(encoding="utf-8"))
+    record = json.loads(journal.read_text(encoding="utf-8"))
     assert record["mfe_net_pnl"] == 2.20
     assert record["mae_net_pnl"] == 0.0
     assert record["time_to_target_seconds"] >= 0.0
