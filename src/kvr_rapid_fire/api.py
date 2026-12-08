@@ -10,6 +10,7 @@ from typing import Annotated, Any
 from fastapi import Body, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 
+from kvr_rapid_fire.basket_harvest import summarize_basket_journal
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
@@ -193,6 +194,18 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+
+@app.get("/api/baskets/research")
+def basket_research_summary() -> dict[str, Any]:
+    if execution_engine is None:
+        raise HTTPException(
+            status_code=503,
+            detail="DEMO basket execution is not initialized.",
+        )
+    return summarize_basket_journal(
+        execution_engine.basket_harvester.journal_path
+    )
 
 
 @app.get("/api/baskets/journal")
