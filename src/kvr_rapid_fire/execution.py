@@ -18,6 +18,7 @@ class DemoExecutionEngine:
         max_spread_atr_fraction: float = 0.15,
         magic: int = 26112901,
         journal: Any = None,
+        requested_volume: float | None = None,
     ) -> None:
         if (
             risk_per_trade <= 0
@@ -36,6 +37,7 @@ class DemoExecutionEngine:
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.magic = magic
         self.journal = journal
+        self.requested_volume = requested_volume
         self._last_signal_bar: dict[str, int] = {}
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
@@ -214,19 +216,40 @@ class DemoExecutionEngine:
                     raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
 
                 chosen: float | None = None
-                while volume <= maximum + step * 1e-8:
+                if self.requested_volume is not None:
+                    requested = float(self.requested_volume)
+                    steps = (requested - float(info["volume_min"])) / step
+                    if (
+                        requested < float(info["volume_min"]) - 1e-9
+                        or requested > maximum + 1e-9
+                        or abs(steps - round(steps)) > 1e-7
+                    ):
+                        raise ValueError(
+                            "SELECTED_LOT_SIZE_NOT_VALID_FOR_BROKER_SYMBOL_VOLUME_RULES"
+                        )
                     loss = self.adapter.calculate_profit(
-                        direction, symbol, volume, entry, stop
+                        direction, symbol, requested, entry, stop
                     )
                     if loss is None:
                         raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
                     risk = max(0.0, -float(loss))
                     if risk > self.risk_per_trade:
-                        break
-                    chosen = volume
-                    volume = round(volume + step, 8)
-                if chosen is None:
-                    raise ValueError("BROKER_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK")
+                        raise ValueError("SELECTED_LOT_SIZE_EXCEEDS_PER_TRADE_RISK_CAP")
+                    chosen = requested
+                else:
+                    while volume <= maximum + step * 1e-8:
+                        loss = self.adapter.calculate_profit(
+                            direction, symbol, volume, entry, stop
+                        )
+                        if loss is None:
+                            raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
+                        risk = max(0.0, -float(loss))
+                        if risk > self.risk_per_trade:
+                            break
+                        chosen = volume
+                        volume = round(volume + step, 8)
+                    if chosen is None:
+                        raise ValueError("BROKER_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK")
 
                 estimated = self.adapter.calculate_profit(
                     direction, symbol, chosen, entry, stop
