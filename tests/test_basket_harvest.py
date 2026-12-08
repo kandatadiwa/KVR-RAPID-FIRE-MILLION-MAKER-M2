@@ -6,6 +6,7 @@ from kvr_rapid_fire.basket_harvest import PerSymbolBasketHarvester
 class FakeBasketAdapter:
     def __init__(self, positions):
         self.open_positions = list(positions)
+        self.symbols = sorted({p["symbol"] for p in positions})
         self.closed = []
         self.realised = {}
         self.fail_tickets = set()
@@ -15,6 +16,9 @@ class FakeBasketAdapter:
 
     def positions(self):
         return list(self.open_positions)
+
+    def market_watch_symbols(self):
+        return self.symbols
 
     def close_position(self, position):
         ticket = position["ticket"]
@@ -40,12 +44,12 @@ def position(ticket, symbol, profit, *, swap=0.0, commission=0.0, side="BUY"):
     }
 
 
-def test_harvests_profitable_symbol_without_touching_losing_symbol():
+def test_harvests_profitable_symbol_without_touching_losing_symbol(tmp_path):
     adapter = FakeBasketAdapter([
         position(1, "XAUUSD", 2.30, commission=-0.20),
         position(2, "EURUSD", -1.50),
     ])
-    manager = PerSymbolBasketHarvester(2.0)
+    manager = PerSymbolBasketHarvester(2.0, tmp_path / "baskets.jsonl")
 
     report = manager.process(adapter)
     by_symbol = {item["symbol"]: item for item in report["baskets"]}
@@ -73,13 +77,13 @@ def test_net_target_includes_swap_and_commission():
     assert adapter.closed == []
 
 
-def test_partial_close_failure_retries_without_losing_harvest_state():
+def test_partial_close_failure_retries_without_losing_harvest_state(tmp_path):
     adapter = FakeBasketAdapter([
         position(1, "XAUUSD", 1.20),
         position(2, "XAUUSD", 1.10),
     ])
     adapter.fail_tickets.add(2)
-    manager = PerSymbolBasketHarvester(2.0)
+    manager = PerSymbolBasketHarvester(2.0, tmp_path / "baskets.jsonl")
 
     first = manager.process(adapter)
     assert first["harvesting_symbols"] == ["XAUUSD"]
@@ -107,3 +111,18 @@ def test_real_account_is_rejected_before_any_close():
     else:
         raise AssertionError("REAL account must be rejected")
     assert adapter.closed == []
+
+
+def test_completed_basket_journal_survives_manager_restart(tmp_path):
+    journal = tmp_path / "basket-harvest.jsonl"
+    adapter = FakeBasketAdapter([position(1, "XAUUSD", 2.40, commission=-0.20)])
+    PerSymbolBasketHarvester(journal_path=journal).process(adapter)
+
+    restarted = PerSymbolBasketHarvester(journal_path=journal)
+    report = restarted.process(adapter)
+    basket = next(item for item in report["baskets"] if item["symbol"] == "XAUUSD")
+
+    assert basket["completed_baskets"] == 1
+    assert basket["realised_pnl"] == 2.20
+    assert basket["last_basket_realised_pnl"] == 2.20
+    assert len(journal.read_text(encoding="utf-8").splitlines()) == 1
