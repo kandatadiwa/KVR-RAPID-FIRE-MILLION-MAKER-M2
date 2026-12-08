@@ -22,6 +22,19 @@ class FakeBasketAdapter:
     def market_watch_symbols(self):
         return self.symbols
 
+    def tick(self, symbol):
+        return {"bid": 99.99, "ask": 100.01}
+
+    def symbol_info(self, symbol):
+        return {"point": 0.01}
+
+    def calculate_profit(self, direction, symbol, volume, entry, exit_price):
+        return (
+            (exit_price - entry) * volume * 100
+            if direction == "BUY"
+            else (entry - exit_price) * volume * 100
+        )
+
     def close_position(self, position):
         ticket = position["ticket"]
         if ticket in self.fail_tickets:
@@ -33,7 +46,7 @@ class FakeBasketAdapter:
             + position.get("commission", 0.0)
         )
         self.open_positions = [p for p in self.open_positions if p["ticket"] != ticket]
-        return {"success": True}
+        return {"success": True, "slippage_points": -0.5}
 
     def realised_net_for_symbol(self, symbol):
         return self.realised.get(symbol, 0.0)
@@ -41,7 +54,7 @@ class FakeBasketAdapter:
 
 def position(ticket, symbol, profit, *, swap=0.0, commission=0.0, side="BUY"):
     return {
-        "ticket": ticket, "symbol": symbol, "type": side,
+        "ticket": ticket, "symbol": symbol, "type": side, "volume": 0.01,
         "profit": profit, "swap": swap, "commission": commission,
     }
 
@@ -133,3 +146,6 @@ def test_completed_basket_journal_survives_manager_restart(tmp_path):
     assert record["mae_net_pnl"] == 0.0
     assert record["time_to_target_seconds"] >= 0.0
     assert record["realised_minus_trigger_pnl"] == 0.0
+    assert record["spread_points_at_trigger"] == 2.0
+    assert record["spread_cost_estimate_usd"] == 0.01
+    assert record["close_slippage_points"] == -0.5
