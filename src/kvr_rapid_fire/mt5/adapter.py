@@ -169,11 +169,10 @@ class MT5Adapter:
         if self.account_snapshot().get("trade_mode") != "DEMO":
             raise RuntimeError("Position closure blocked: MT5 account is not DEMO.")
         symbol, ticket = str(position["symbol"]), int(position["ticket"])
+        identifier = int(position.get("identifier", ticket))
+        self._closed_position_ids_by_symbol.setdefault(symbol, set()).add(identifier)
         current = next((p for p in self.positions() if int(p["ticket"]) == ticket), None)
         if current is None:
-            self._closed_position_ids_by_symbol.setdefault(symbol, set()).add(
-                int(position.get("identifier", ticket))
-            )
             return {"success": True, "already_closed": True}
         info, tick = self._mt5.symbol_info(symbol), self._mt5.symbol_info_tick(symbol)
         if info is None or tick is None:
@@ -217,9 +216,6 @@ class MT5Adapter:
                 "success": False,
                 "error": f"CLOSE_REJECTED: {result.retcode} {result.comment}",
             }
-        self._closed_position_ids_by_symbol.setdefault(symbol, set()).add(
-            int(current["identifier"])
-        )
         fill_price = float(getattr(result, "price", price) or price)
         point = float(info.point or tick_size)
         signed_slippage = (
