@@ -2,10 +2,11 @@
 
 Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execution, with a React/TypeScript dashboard shell.
 
-## M1 safety boundary (retained)
+## M1 safety boundary
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
-- Execution is disabled by default; automatic orders require both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
-- Orders are DEMO-only and risk-capped. Automated position modification and closure are not implemented.
+- DEMO execution is armed by default; both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true` are required.
+- Order submission and basket closure are guarded by the broker's DEMO account mode.
+- Existing stop-loss, per-trade risk, total open-risk, position-count, spread, and stale-tick controls remain in force.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## M2 scope
@@ -43,7 +44,7 @@ pytest
 
 ## M2 settings
 - `ACCOUNT_MODE=DEMO` (mandatory)
-- `TRADING_ENABLED=false` (mandatory)
+- `TRADING_ENABLED=true` and `EXECUTION_ARMED=true` (DEMO only)
 - `VIRTUAL_CAPITAL_USD=100.00` (displayed allocation only; not broker balance)
 - `M1_BARS=300` (closed M1 bars requested per symbol)
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
@@ -77,13 +78,14 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 ## M2 limitations / next hardening
 - The first scoring model is deliberately transparent and rule-based; it is not statistically validated.
 - Broker-specific session calendars, tick-value currency conversion, margin estimates, and volume-aware hypothetical risk sizing require further work before virtual trade sizing is enabled.
-- The dashboard is connected to the local scanner and read-only historical research API.
-- The application is read-only and must remain so throughout M2.
+- The dashboard is connected to the local scanner, DEMO execution engine, basket monitor, and read-only historical research API.
+- Independent per-symbol basket harvesting targets +$2.00 net in USD, with broker deal-history reconciliation and a persistent JSONL journal.
+- Automated basket execution remains DEMO-only and requires live terminal validation before the feature is promoted.
 
 
 ## M2 Browser Control Center
 
-See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. The service remains read-only.
+See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. The service remains DEMO-only; REAL accounts are rejected.
 
 
 ## Multi-asset historical research

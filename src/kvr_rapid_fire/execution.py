@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime
 from typing import Any
+
+from kvr_rapid_fire.basket_harvest import PerSymbolBasketHarvester
 
 
 class DemoExecutionEngine:
@@ -26,6 +29,7 @@ class DemoExecutionEngine:
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.magic = magic
         self._last_signal_bar: dict[str, int] = {}
+        self.basket_harvester = PerSymbolBasketHarvester(target_usd=2.0)
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
         stop = float(position.get("sl") or 0.0)
@@ -44,6 +48,7 @@ class DemoExecutionEngine:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
+        basket_report = self.basket_harvester.process(self.adapter)
         positions = self.adapter.positions()
         pending_orders = self.adapter.pending_orders()
         if pending_orders:
@@ -57,6 +62,7 @@ class DemoExecutionEngine:
                 "open_positions": len(positions),
                 "pending_orders": len(pending_orders),
                 "open_risk": None,
+                "basket_harvesting": basket_report,
             }
         open_risks: list[float] = []
         for position in positions:
@@ -71,6 +77,7 @@ class DemoExecutionEngine:
                     }],
                     "open_positions": len(positions),
                     "open_risk": None,
+                    "basket_harvesting": basket_report,
                 }
             open_risks.append(risk)
 
@@ -82,11 +89,14 @@ class DemoExecutionEngine:
             "orders": [],
             "open_positions": len(positions),
             "open_risk": round(total_open_risk, 2),
+            "basket_harvesting": basket_report,
         }
         positions_by_symbol: dict[str, int] = {}
+        directions_by_symbol: dict[str, set[str]] = {}
         for position in positions:
             symbol = str(position["symbol"])
             positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+            directions_by_symbol.setdefault(symbol, set()).add(str(position["type"]))
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
             if not candidate.get("setup"):
@@ -97,6 +107,29 @@ class DemoExecutionEngine:
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
                 continue
+            direction = str(candidate.get("direction", ""))
+            upper_symbol = symbol.upper()
+            if upper_symbol.startswith("BOOM") and direction != "BUY":
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "BOOM_BUY_ONLY_DIRECTION_RESTRICTION",
+                })
+                continue
+            if upper_symbol.startswith("CRASH") and direction != "SELL":
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "CRASH_SELL_ONLY_DIRECTION_RESTRICTION",
+                })
+                continue
+            existing_directions = directions_by_symbol.get(symbol, set())
+            if len(existing_directions) > 1 or (
+                existing_directions and direction not in existing_directions
+            ):
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN",
+                })
+                continue
             if positions_by_symbol.get(symbol, 0) >= self.max_positions_per_asset:
                 report["blocked"].append({
                     "symbol": symbol,
@@ -105,7 +138,6 @@ class DemoExecutionEngine:
                 continue
 
             try:
-                direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
                 stop = float(candidate["stop_loss"])
@@ -196,8 +228,40 @@ class DemoExecutionEngine:
                 self._last_signal_bar[symbol] = signal_time
                 if not result.get("success"):
                     raise ValueError(result.get("error", "ORDER_REJECTED"))
+                self.basket_harvester.record_entry_context(symbol, {
+                    "entry_time": datetime.now(UTC).isoformat(),
+                    "signal_bar_time": signal_time,
+                    "direction": direction,
+                    "entry_price": entry,
+                    "trigger_price": trigger,
+                    "stop_loss": stop,
+                    "take_profit": target,
+                    "volume": chosen,
+                    "estimated_stop_risk_usd": round(new_risk, 4),
+                    "atr": atr_value,
+                    "ema9": candidate.get("ema9"),
+                    "ema21": candidate.get("ema21"),
+                    "ema50": candidate.get("ema50"),
+                    "entry_vs_ema9_atr": (
+                        (entry - float(candidate["ema9"])) / atr_value
+                        if candidate.get("ema9") is not None else None
+                    ),
+                    "entry_vs_ema21_atr": (
+                        (entry - float(candidate["ema21"])) / atr_value
+                        if candidate.get("ema21") is not None else None
+                    ),
+                    "entry_vs_ema50_atr": (
+                        (entry - float(candidate["ema50"])) / atr_value
+                        if candidate.get("ema50") is not None else None
+                    ),
+                    "spread": candidate.get("spread"),
+                    "spread_atr_fraction": candidate.get("spread_atr_fraction"),
+                    "score": candidate.get("score"),
+                    "regime": candidate.get("regime"),
+                })
                 report["submitted"] += 1
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+                directions_by_symbol.setdefault(symbol, set()).add(direction)
                 total_open_risk += new_risk
                 report["orders"].append({
                     "symbol": symbol,

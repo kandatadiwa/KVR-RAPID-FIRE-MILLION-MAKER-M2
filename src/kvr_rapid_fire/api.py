@@ -8,7 +8,9 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
 
+from kvr_rapid_fire.basket_harvest import summarize_basket_journal
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
@@ -72,6 +74,17 @@ def snapshot() -> dict[str, Any]:
 def update_state(**values: Any) -> None:
     with state_lock:
         state.update(values)
+
+
+def publish_basket_status(basket_report: dict[str, Any]) -> None:
+    current = snapshot().get("execution_report") or {}
+    update_state(execution_report={
+        **current,
+        "mode": "DEMO_AUTO",
+        "submitted": current.get("submitted", 0),
+        "blocked": current.get("blocked", []),
+        "basket_harvesting": basket_report,
+    })
 
 
 def scan_once() -> dict[str, Any]:
@@ -147,6 +160,7 @@ async def lifespan(_: FastAPI):
                 max_positions_per_asset=settings.max_positions_per_asset,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
             )
+            execution_engine.basket_harvester.status_callback = publish_basket_status
         update_state(
             connection="CONNECTED",
             account_mode="DEMO",
@@ -180,6 +194,35 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+
+@app.get("/api/baskets/research")
+def basket_research_summary() -> dict[str, Any]:
+    if execution_engine is None:
+        raise HTTPException(
+            status_code=503,
+            detail="DEMO basket execution is not initialized.",
+        )
+    return summarize_basket_journal(
+        execution_engine.basket_harvester.journal_path
+    )
+
+
+@app.get("/api/baskets/journal")
+def download_basket_journal() -> FileResponse:
+    if execution_engine is None:
+        raise HTTPException(
+            status_code=503,
+            detail="DEMO basket execution is not initialized.",
+        )
+    journal_path = execution_engine.basket_harvester.journal_path
+    if not journal_path.is_file():
+        raise HTTPException(status_code=404, detail="No completed basket journal exists yet.")
+    return FileResponse(
+        path=journal_path,
+        media_type="application/x-ndjson",
+        filename="KVR_DEMO_basket_harvest_journal.jsonl",
+    )
 
 
 @app.get("/api/health")
@@ -219,7 +262,9 @@ def safety() -> dict[str, Any]:
         "execution_armed": settings.execution_armed,
         "order_submission_available": settings.trading_enabled and settings.execution_armed,
         "order_modification_available": False,
-        "position_closing_available": False,
+        "position_closing_available": settings.trading_enabled and settings.execution_armed,
+        "basket_harvesting_available": settings.trading_enabled and settings.execution_armed,
+        "basket_target_usd_per_symbol": 2.0,
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
         "max_positions_per_asset": settings.max_positions_per_asset,

@@ -6,8 +6,20 @@ type Assessment = {
   spread: number; spread_atr_fraction: number; bars: number;
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
+type BasketStatus = {
+  symbol: string; direction: string; open_positions: number; floating_net_pnl: number;
+  target_usd: number; harvest_status: string; realised_pnl: number; completed_baskets: number;
+};
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string;
+  execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[];
+    basket_harvesting?: {target_usd:number;baskets:BasketStatus[];harvesting_symbols:string[];
+      research?: {completed_baskets:number;research_sample_target:number;remaining_to_target:number;
+        research_status:string;win_rate:number|null;average_profit_usd:number|null;
+        average_loss_usd:number|null;expectancy_usd:number|null;max_drawdown_usd:number;
+        average_time_to_target_seconds:number|null;average_spread_cost_estimate_usd:number|null;
+        average_close_slippage_points:number|null;average_mfe_net_pnl_usd:number|null;
+        average_mae_net_pnl_usd:number|null;baskets_per_hour:number|null}}} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -656,6 +668,25 @@ export default function App() {
     link.click(); URL.revokeObjectURL(url);
   };
 
+  const downloadBasketJournal = async () => {
+    try {
+      const response = await fetch("/api/baskets/journal");
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new Error(body.detail ?? `Journal download failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "KVR_DEMO_basket_harvest_journal.jsonl";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Journal download failed.");
+    }
+  };
+
   const connected = data.connection === "CONNECTED";
   return <main className="shell">
     <header className="topbar">
@@ -696,6 +727,38 @@ export default function App() {
         </tbody></table></div>
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
       {data.execution_report && <p className="muted">Execution cycle: {data.execution_report.submitted} order(s) submitted · {data.execution_report.blocked.length} blocked · mode {data.execution_report.mode}</p>}
+      {data.execution_report?.basket_harvesting && <div className="panel-subsection">
+        <div className="row-actions">
+          <h3>Independent Symbol Baskets · $2.00 Net Target</h3>
+          <button className="secondary" onClick={downloadBasketJournal}>Download Basket Journal</button>
+        </div>
+        {data.execution_report.basket_harvesting.research && <div className="metrics-grid">
+          <div><span>DEMO baskets</span><strong>{data.execution_report.basket_harvesting.research.completed_baskets} / {data.execution_report.basket_harvesting.research.research_sample_target}</strong></div>
+          <div><span>Win rate</span><strong>{data.execution_report.basket_harvesting.research.win_rate === null ? "—" : (data.execution_report.basket_harvesting.research.win_rate * 100).toFixed(1) + "%"}</strong></div>
+          <div><span>Expectancy</span><strong>{data.execution_report.basket_harvesting.research.expectancy_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.expectancy_usd.toFixed(2)}</strong></div>
+          <div><span>Average win</span><strong>{data.execution_report.basket_harvesting.research.average_profit_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_profit_usd.toFixed(2)}</strong></div>
+          <div><span>Average loss</span><strong>{data.execution_report.basket_harvesting.research.average_loss_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_loss_usd.toFixed(2)}</strong></div>
+          <div><span>Max drawdown</span><strong>{"$" + data.execution_report.basket_harvesting.research.max_drawdown_usd.toFixed(2)}</strong></div>
+          <div><span>Avg. time to target</span><strong>{data.execution_report.basket_harvesting.research.average_time_to_target_seconds === null ? "—" : data.execution_report.basket_harvesting.research.average_time_to_target_seconds.toFixed(1) + "s"}</strong></div>
+          <div><span>Average MFE</span><strong>{data.execution_report.basket_harvesting.research.average_mfe_net_pnl_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_mfe_net_pnl_usd.toFixed(2)}</strong></div>
+          <div><span>Average MAE</span><strong>{data.execution_report.basket_harvesting.research.average_mae_net_pnl_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_mae_net_pnl_usd.toFixed(2)}</strong></div>
+          <div><span>Harvest frequency</span><strong>{data.execution_report.basket_harvesting.research.baskets_per_hour === null ? "—" : data.execution_report.basket_harvesting.research.baskets_per_hour.toFixed(2) + " / hr"}</strong></div>
+          <div><span>Avg. spread cost</span><strong>{data.execution_report.basket_harvesting.research.average_spread_cost_estimate_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_spread_cost_estimate_usd.toFixed(3)}</strong></div>
+          <div><span>Avg. close slippage</span><strong>{data.execution_report.basket_harvesting.research.average_close_slippage_points === null ? "—" : data.execution_report.basket_harvesting.research.average_close_slippage_points.toFixed(2) + " pts"}</strong></div>
+          <div><span>Research status</span><strong>{data.execution_report.basket_harvesting.research.research_status}</strong></div>
+        </div>}
+        <div className="table-wrap"><table><thead><tr>
+          <th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating Net</th>
+          <th>Target</th><th>Harvest Status</th><th>Realised P&amp;L</th><th>Completed</th>
+        </tr></thead><tbody>
+          {data.execution_report.basket_harvesting.baskets.map(basket => <tr key={basket.symbol}>
+            <td>{basket.symbol}</td><td>{basket.direction}</td><td>{basket.open_positions}</td>
+            <td>{basket.floating_net_pnl.toFixed(2)}</td><td>{basket.target_usd.toFixed(2)}</td>
+            <td>{basket.harvest_status === "HARVESTING" || basket.harvest_status === "CLOSING" ? "TARGET HIT · CLOSING" : basket.harvest_status}</td>
+            <td>{basket.realised_pnl.toFixed(2)}</td><td>{basket.completed_baskets}</td>
+          </tr>)}
+        </tbody></table></div>
+      </div>}
       {data.execution_report?.blocked.length ? <div className="notice">{data.execution_report.blocked.map(item => item.symbol + ": " + item.reason).join(" · ")}</div> : null}
     </section>
 

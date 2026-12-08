@@ -4,12 +4,13 @@ from typing import Any
 
 
 class MT5Adapter:
-    """Read-only adapter. Intentionally exposes no order_send/modify/close methods."""
+    """DEMO-guarded MT5 market-data and execution adapter."""
 
     def __init__(self, terminal_path: str | None = None) -> None:
         self.terminal_path = terminal_path
         self._mt5: Any = None
         self._connected = False
+        self._closed_position_ids_by_symbol: dict[str, set[int]] = {}
 
     def connect(self) -> None:
         try:
@@ -132,17 +133,123 @@ class MT5Adapter:
         rows = self._mt5.positions_get()
         if rows is None:
             raise RuntimeError(f"MT5 positions_get failed: {self._mt5.last_error()}")
-        return [{
-            "ticket": int(row.ticket),
-            "symbol": str(row.symbol),
-            "type": "BUY" if int(row.type) == int(self._mt5.POSITION_TYPE_BUY) else "SELL",
-            "volume": float(row.volume),
-            "price_open": float(row.price_open),
-            "sl": float(row.sl),
-            "tp": float(row.tp),
-            "magic": int(row.magic),
-        } for row in rows]
+        positions = []
+        for row in rows:
+            identifier = int(getattr(row, "identifier", row.ticket))
+            deals = self._mt5.history_deals_get(position=identifier)
+            if deals is None:
+                raise RuntimeError(
+                    f"Position deal history unavailable for {identifier}: "
+                    f"{self._mt5.last_error()}"
+                )
+            opening_entries = {
+                int(getattr(self._mt5, "DEAL_ENTRY_IN", 0)),
+                int(getattr(self._mt5, "DEAL_ENTRY_INOUT", 2)),
+            }
+            commission = sum(
+                float(getattr(deal, "commission", 0.0))
+                for deal in deals
+                if int(getattr(deal, "entry", -1)) in opening_entries
+            )
+            positions.append({
+                "ticket": int(row.ticket), "identifier": identifier,
+                "symbol": str(row.symbol),
+                "type": "BUY" if int(row.type) == int(self._mt5.POSITION_TYPE_BUY) else "SELL",
+                "volume": float(row.volume), "price_open": float(row.price_open),
+                "sl": float(row.sl), "tp": float(row.tp), "magic": int(row.magic),
+                "profit": float(row.profit), "swap": float(row.swap),
+                "commission": commission, "time_open": int(row.time),
+                "price_current": float(row.price_current),
+            })
+        return positions
 
+    def close_position(self, position: dict[str, Any]) -> dict[str, Any]:
+        """Close one position; the basket manager verifies broker state afterwards."""
+        self._require_connection()
+        if self.account_snapshot().get("trade_mode") != "DEMO":
+            raise RuntimeError("Position closure blocked: MT5 account is not DEMO.")
+        symbol, ticket = str(position["symbol"]), int(position["ticket"])
+        identifier = int(position.get("identifier", ticket))
+        self._closed_position_ids_by_symbol.setdefault(symbol, set()).add(identifier)
+        current = next((p for p in self.positions() if int(p["ticket"]) == ticket), None)
+        if current is None:
+            return {"success": True, "already_closed": True}
+        info, tick = self._mt5.symbol_info(symbol), self._mt5.symbol_info_tick(symbol)
+        if info is None or tick is None:
+            return {"success": False, "error": "CLOSE_SYMBOL_OR_TICK_UNAVAILABLE"}
+        is_buy = current["type"] == "BUY"
+        order_type = self._mt5.ORDER_TYPE_SELL if is_buy else self._mt5.ORDER_TYPE_BUY
+        raw_price = float(tick.bid if is_buy else tick.ask)
+        tick_size = float(info.trade_tick_size or info.point)
+        price = round(round(raw_price / tick_size) * tick_size, int(info.digits))
+        flags = int(getattr(info, "filling_mode", 0))
+        if flags & int(getattr(self._mt5, "SYMBOL_FILLING_IOC", 2)):
+            filling = self._mt5.ORDER_FILLING_IOC
+        elif flags & int(getattr(self._mt5, "SYMBOL_FILLING_FOK", 1)):
+            filling = self._mt5.ORDER_FILLING_FOK
+        else:
+            filling = self._mt5.ORDER_FILLING_RETURN
+        request = {
+            "action": self._mt5.TRADE_ACTION_DEAL, "symbol": symbol,
+            "position": ticket, "volume": float(current["volume"]),
+            "type": order_type, "price": price, "deviation": 20,
+            "magic": int(current["magic"]), "comment": "KVR-M2-DEMO-HARVEST",
+            "type_time": self._mt5.ORDER_TIME_GTC, "type_filling": filling,
+        }
+        check = self._mt5.order_check(request)
+        if check is None or int(check.retcode) != 0:
+            detail = (
+                self._mt5.last_error()
+                if check is None
+                else getattr(check, "comment", str(check.retcode))
+            )
+            return {"success": False, "error": f"CLOSE_ORDER_CHECK_FAILED: {detail}"}
+        result = self._mt5.order_send(request)
+        if result is None:
+            return {"success": False, "error": f"CLOSE_ORDER_SEND_FAILED: {self._mt5.last_error()}"}
+        accepted = {
+            int(getattr(self._mt5, "TRADE_RETCODE_DONE", 10009)),
+            int(getattr(self._mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)),
+        }
+        if int(result.retcode) not in accepted:
+            return {
+                "success": False,
+                "error": f"CLOSE_REJECTED: {result.retcode} {result.comment}",
+            }
+        fill_price = float(getattr(result, "price", price) or price)
+        point = float(info.point or tick_size)
+        signed_slippage = (
+            fill_price - price if is_buy else price - fill_price
+        ) / point
+        return {
+            "success": True,
+            "ticket": ticket,
+            "deal": int(getattr(result, "deal", 0)),
+            "requested_price": price,
+            "fill_price": fill_price,
+            "slippage_points": signed_slippage,
+        }
+
+    def realised_net_for_symbol(self, symbol: str) -> float:
+        """Read completed-position broker net P&L, including all costs."""
+        identifiers = getattr(self, "_closed_position_ids_by_symbol", {}).get(symbol, set())
+        total = 0.0
+        for position_id in identifiers:
+            deals = self._mt5.history_deals_get(position=position_id)
+            if deals is None:
+                raise RuntimeError(
+                    f"Realised deal history unavailable for {position_id}: "
+                    f"{self._mt5.last_error()}"
+                )
+            total += sum(
+                float(getattr(deal, "profit", 0.0))
+                + float(getattr(deal, "commission", 0.0))
+                + float(getattr(deal, "swap", 0.0))
+                + float(getattr(deal, "fee", 0.0))
+                for deal in deals
+            )
+        self._closed_position_ids_by_symbol.pop(symbol, None)
+        return total
     def pending_orders(self) -> list[dict[str, Any]]:
         self._require_connection()
         rows = self._mt5.orders_get()
