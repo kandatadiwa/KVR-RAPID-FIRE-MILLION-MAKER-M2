@@ -24,6 +24,10 @@ class PerSymbolBasketHarvester:
         grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for position in positions:
             grouped[str(position["symbol"])].append(position)
+        market_watch = getattr(adapter, "market_watch_symbols", None)
+        if callable(market_watch):
+            for symbol in market_watch():
+                grouped.setdefault(str(symbol), [])
 
         # Continue closing symbols already in HARVESTING even if partial closure
         # reduced their remaining floating P&L below the target.
@@ -40,10 +44,10 @@ class PerSymbolBasketHarvester:
                 for row in rows
             )
             status = "IDLE" if not rows else "ACTIVE"
+            close_errors: list[str] = []
             if symbol in self._harvesting or (rows and net >= self.target_usd):
                 self._harvesting.add(symbol)
                 status = "HARVESTING"
-                close_errors: list[str] = []
                 for row in rows:
                     result = adapter.close_position(row)
                     if not result.get("success"):
@@ -58,11 +62,20 @@ class PerSymbolBasketHarvester:
                 ]
                 if remaining:
                     status = "CLOSE_PARTIAL_FAILURE" if close_errors else "CLOSING"
+                    rows = remaining
+                    net = sum(
+                        float(row.get("profit", 0.0))
+                        + float(row.get("swap", 0.0))
+                        + float(row.get("commission", 0.0))
+                        for row in rows
+                    )
                 else:
                     realised = float(adapter.realised_net_for_symbol(symbol))
                     self._realised_by_symbol[symbol] += realised
                     self._completed_by_symbol[symbol] += 1
                     self._harvesting.discard(symbol)
+                    rows = []
+                    net = 0.0
                     status = "HARVESTED"
             baskets.append({
                 "symbol": symbol,
@@ -77,6 +90,7 @@ class PerSymbolBasketHarvester:
                 "harvest_status": status,
                 "realised_pnl": round(self._realised_by_symbol[symbol], 2),
                 "completed_baskets": self._completed_by_symbol[symbol],
+                "harvest_errors": close_errors,
             })
         return {
             "target_usd": self.target_usd,
