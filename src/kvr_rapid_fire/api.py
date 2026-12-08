@@ -209,7 +209,7 @@ async def lifespan(_: FastAPI):
             max_spread_atr_fraction=settings.max_spread_atr_fraction,
             min_tick_age_seconds=settings.min_tick_age_seconds,
         )
-        if bool(snapshot().get("trading_enabled")):
+        if settings.execution_armed:
             basket_harvester = IndependentBasketHarvester(
                 adapter, target_usd=2.0, global_target_usd=5.0, journal=journal
             )
@@ -353,9 +353,9 @@ def safety() -> dict[str, Any]:
         "execution_armed": settings.execution_armed,
         "order_submission_available": bool(snapshot().get("trading_enabled")) and settings.execution_armed,
         "order_modification_available": False,
-        "position_closing_available": settings.execution_armed,
+        "position_closing_available": bool(snapshot().get("trading_enabled")) and settings.execution_armed,
         "independent_symbol_basket_harvesting": (
-            settings.execution_armed
+            bool(snapshot().get("trading_enabled")) and settings.execution_armed
         ),
         "basket_target_usd": 2.0,
         "global_portfolio_harvest_target_usd": 5.0,
