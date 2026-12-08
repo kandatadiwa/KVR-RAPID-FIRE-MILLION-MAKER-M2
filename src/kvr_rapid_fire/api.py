@@ -24,6 +24,7 @@ from kvr_rapid_fire.broker_journal import (
     summarize_closed_positions,
 )
 from kvr_rapid_fire.config import get_settings
+from kvr_rapid_fire.asset_universe import classify_tradable_symbol, direction_permitted
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.ema_outcomes import evaluate_ema_reaction_outcomes
 from kvr_rapid_fire.execution import DemoExecutionEngine
@@ -345,6 +346,67 @@ def health() -> dict[str, Any]:
 def get_status() -> dict[str, Any]:
     return snapshot()
 
+
+
+@app.get("/api/universe/diagnostics")
+async def broker_universe_diagnostics() -> dict[str, Any]:
+    """Read-only DEMO audit of visible broker symbols and their classification."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="Universe diagnostics require a DEMO account.")
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    rows: list[dict[str, Any]] = []
+    errors: list[dict[str, str]] = []
+    for symbol in symbols:
+        try:
+            info = await asyncio.to_thread(adapter.symbol_info, symbol)
+            asset_class = classify_tradable_symbol(symbol, info)
+            if info is None:
+                errors.append({"symbol": symbol, "error": "Broker returned no symbol metadata."})
+                continue
+            rows.append({
+                "symbol": symbol,
+                "asset_class": asset_class,
+                "approved": asset_class is not None,
+                "allowed_directions": (
+                    [direction for direction in ("BUY", "SELL")
+                     if direction_permitted(asset_class, direction)]
+                    if asset_class is not None else []
+                ),
+                "name": info.get("name"),
+                "path": info.get("path"),
+                "description": info.get("description"),
+                "trade_mode": info.get("trade_mode"),
+                "trade_allowed": info.get("trade_allowed"),
+                "volume_min": info.get("volume_min"),
+                "volume_max": info.get("volume_max"),
+                "volume_step": info.get("volume_step"),
+                "contract_size": info.get("contract_size"),
+                "digits": info.get("digits"),
+                "tick_size": info.get("tick_size"),
+                "tick_value": info.get("tick_value"),
+            })
+        except Exception as exc:
+            errors.append({"symbol": symbol, "error": f"{type(exc).__name__}: {exc}"})
+    order = {"GOLD": 0, "FOREX_MAJOR": 1, "BOOM_INDEX": 2, "CRASH_INDEX": 3, "DERIV_SYNTHETIC": 4}
+    rows.sort(key=lambda item: (
+        order.get(str(item.get("asset_class")), 99), str(item["symbol"])
+    ))
+    return {
+        "account_mode": "DEMO",
+        "server": account.get("server"),
+        "currency": account.get("currency"),
+        "generated_at": datetime.now(UTC).isoformat(),
+        "visible_symbol_count": len(symbols),
+        "approved_count": sum(bool(item["approved"]) for item in rows),
+        "rejected_count": sum(not bool(item["approved"]) for item in rows),
+        "symbols": rows,
+        "errors": errors,
+        "execution_mode": "READ_ONLY",
+    }
 
 
 @app.get("/api/positions")
