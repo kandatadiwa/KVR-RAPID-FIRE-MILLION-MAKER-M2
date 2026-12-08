@@ -12,7 +12,7 @@ This current entry configuration supersedes older strategy descriptions later in
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
 - DEMO execution is armed by default after MT5 confirms a DEMO account; REAL, CONTEST, and unknown account modes are rejected.
-- Order entry, stop modification, and basket closure are DEMO-only and guarded. ATR trailing is opt-in. The independent one-second monitor closes all positions owned by this bot version when combined floating P/L reaches +$10 or -$20 (profit + swap; foreign/manual magic numbers are excluded). Failed or uncertain closes remain latched and block new entries until broker reconciliation.
+- Order entry, stop modification, and basket closure are DEMO-only and guarded. ATR trailing is opt-in. The independent one-second monitor closes all positions owned by this bot version when combined floating P/L reaches +$30 or -$20 (profit + swap; foreign/manual magic numbers are excluded). Failed or uncertain closes remain latched and block new entries until broker reconciliation.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## Approved automated trading universe (8 Dec 2026)
@@ -63,7 +63,7 @@ pytest
 - `TRADING_ENABLED=true` and `EXECUTION_ARMED=true` by default for DEMO-only automatic execution.
 - `VIRTUAL_CAPITAL_USD=100.00` (displayed allocation only; not broker balance)
 - `MAX_BASKET_LOSS_USD=20.00` (aggregate floating-loss close threshold for this version's KVR-owned positions)
-- `BASKET_PROFIT_TARGET_USD=10.00` (aggregate floating-profit harvest threshold)
+- `BASKET_PROFIT_TARGET_USD=30.00` (aggregate floating-profit harvest threshold)
 - `M1_BARS=300` (closed M1 bars requested per symbol)
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
 - `MIN_TICK_AGE_SECONDS=120` (reject ticks older than this threshold)
@@ -240,7 +240,7 @@ DEMO execution is armed by default. On startup, the service enables entries only
 
 Initial fixed-dollar guardrails (in the MT5 account currency) are `RISK_PER_TRADE=4.00` maximum estimated stop risk per new position and `MAX_TOTAL_OPEN_RISK=15.00` maximum combined open stop risk across all account positions. These are exposure ceilings, not early-close thresholds. A setup is rejected if its minimum broker volume exceeds the per-position budget or if the full initial batch / next pyramid position cannot fit within the remaining aggregate budget. Any open account position without a verifiable stop blocks new entries. The first qualifying setup opens three broker-minimum-volume positions; each later same-direction qualifying M1 signal adds exactly one position. `MAX_POSITIONS_PER_ASSET=0` means no fixed per-symbol or pyramid-level ceiling; the aggregate risk budget remains the controlling limit. Opposite-direction KVR-owned positions on the same symbol block new entries until the existing side is closed. Each signal is processed once per completed M1 bar per symbol, and orders carry server-side SL/TP.
 
-This is experimental DEMO execution, not a validated profitable strategy. Basket harvesting closes KVR-magic positions when their aggregate floating profit reaches the configured +10.00 account-currency target or the configured -20.00 floating-loss limit; the independent manager reconciles broker positions and retries unresolved closes. ATR trailing can modify KVR-owned stops only when explicitly enabled. Manual and foreign-magic positions are excluded from these management actions. REAL, CONTEST, and unknown account modes are rejected. Verify broker symbol specifications, contract sizing, close behaviour, and DEMO execution before arming.
+This is experimental DEMO execution, not a validated profitable strategy. Basket harvesting closes KVR-magic positions when their aggregate floating profit reaches the configured +30.00 account-currency target or the configured -20.00 floating-loss limit; the independent manager reconciles broker positions and retries unresolved closes. ATR trailing can modify KVR-owned stops only when explicitly enabled. Manual and foreign-magic positions are excluded from these management actions. REAL, CONTEST, and unknown account modes are rejected. Verify broker symbol specifications, contract sizing, close behaviour, and DEMO execution before arming.
 
 ## Causal M1 feature dataset export
 
