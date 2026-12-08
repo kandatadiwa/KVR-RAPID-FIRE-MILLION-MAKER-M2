@@ -150,7 +150,7 @@ def test_completed_basket_journal_survives_manager_restart(tmp_path):
     assert record["time_to_target_seconds"] >= 0.0
     assert record["realised_minus_trigger_pnl"] == 0.0
     assert record["spread_points_at_trigger"] == 2.0
-    assert record["spread_cost_estimate_usd"] == 0.01
+    assert abs(record["spread_cost_estimate_usd"] - 0.01) < 1e-6
     assert record["close_slippage_points"] == -0.5
 
     summary = summarize_basket_journal(journal)
