@@ -13,7 +13,12 @@ type BasketStatus = {
 type Status = {
   connection: string; account_mode: string; execution_mode: string;
   execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[];
-    basket_harvesting?: {target_usd:number;baskets:BasketStatus[];harvesting_symbols:string[]}} | null; entry_timeframe: string;
+    basket_harvesting?: {target_usd:number;baskets:BasketStatus[];harvesting_symbols:string[];
+      research?: {completed_baskets:number;research_sample_target:number;remaining_to_target:number;
+        research_status:string;win_rate:number|null;average_profit_usd:number|null;
+        average_loss_usd:number|null;expectancy_usd:number|null;max_drawdown_usd:number;
+        average_time_to_target_seconds:number|null;average_spread_cost_estimate_usd:number|null;
+        average_close_slippage_points:number|null}}} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -726,6 +731,16 @@ export default function App() {
           <h3>Independent Symbol Baskets · $2.00 Net Target</h3>
           <button className="secondary" onClick={downloadBasketJournal}>Download Basket Journal</button>
         </div>
+        {data.execution_report.basket_harvesting.research && <div className="metrics-grid">
+          <div><span>DEMO baskets</span><strong>{data.execution_report.basket_harvesting.research.completed_baskets} / {data.execution_report.basket_harvesting.research.research_sample_target}</strong></div>
+          <div><span>Win rate</span><strong>{data.execution_report.basket_harvesting.research.win_rate === null ? "—" : (data.execution_report.basket_harvesting.research.win_rate * 100).toFixed(1) + "%"}</strong></div>
+          <div><span>Expectancy</span><strong>{data.execution_report.basket_harvesting.research.expectancy_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.expectancy_usd.toFixed(2)}</strong></div>
+          <div><span>Max drawdown</span><strong>{"$" + data.execution_report.basket_harvesting.research.max_drawdown_usd.toFixed(2)}</strong></div>
+          <div><span>Avg. time to target</span><strong>{data.execution_report.basket_harvesting.research.average_time_to_target_seconds === null ? "—" : data.execution_report.basket_harvesting.research.average_time_to_target_seconds.toFixed(1) + "s"}</strong></div>
+          <div><span>Avg. spread cost</span><strong>{data.execution_report.basket_harvesting.research.average_spread_cost_estimate_usd === null ? "—" : "$" + data.execution_report.basket_harvesting.research.average_spread_cost_estimate_usd.toFixed(3)}</strong></div>
+          <div><span>Avg. close slippage</span><strong>{data.execution_report.basket_harvesting.research.average_close_slippage_points === null ? "—" : data.execution_report.basket_harvesting.research.average_close_slippage_points.toFixed(2) + " pts"}</strong></div>
+          <div><span>Research status</span><strong>{data.execution_report.basket_harvesting.research.research_status}</strong></div>
+        </div>}
         <div className="table-wrap"><table><thead><tr>
           <th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating Net</th>
           <th>Target</th><th>Harvest Status</th><th>Realised P&amp;L</th><th>Completed</th>
