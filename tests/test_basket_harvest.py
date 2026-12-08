@@ -159,3 +159,33 @@ def test_completed_basket_journal_survives_manager_restart(tmp_path):
     assert summary["win_rate"] == 1.0
     assert summary["expectancy_usd"] == 2.2
     assert summary["research_status"] == "COLLECTING_DEMO_BASKETS"
+
+
+def test_new_symbol_basket_can_start_after_previous_basket_is_reset(tmp_path):
+    adapter = FakeBasketAdapter([position(1, "XAUUSD", 2.30, commission=-0.20)])
+    manager = PerSymbolBasketHarvester(
+        journal_path=tmp_path / "basket-harvest.jsonl"
+    )
+    first = manager.process(adapter)
+    assert first["baskets"][0]["harvest_status"] == "HARVESTED"
+
+    adapter.open_positions.append(position(2, "XAUUSD", 0.40))
+    second = manager.process(adapter)
+    basket = next(item for item in second["baskets"] if item["symbol"] == "XAUUSD")
+    assert basket["harvest_status"] == "ACTIVE"
+    assert basket["open_positions"] == 1
+    assert basket["completed_baskets"] == 1
+    assert basket["realised_pnl"] == 2.10
+
+
+def test_actual_realised_net_below_target_is_reported_not_hidden(tmp_path):
+    adapter = FakeBasketAdapter([position(1, "EURUSD", 2.30)])
+    adapter.realised_net_for_symbol = lambda symbol: 1.84
+    report = PerSymbolBasketHarvester(
+        journal_path=tmp_path / "basket-harvest.jsonl"
+    ).process(adapter)
+    basket = report["baskets"][0]
+
+    assert basket["harvest_status"] == "HARVESTED_BELOW_TARGET"
+    assert basket["last_basket_realised_pnl"] == 1.84
+    assert basket["completed_baskets"] == 1
