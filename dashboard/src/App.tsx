@@ -339,6 +339,21 @@ export default function App() {
     } finally { setExecutionBusy(false); }
   };
 
+  const closeKvrPositions = async () => {
+    if (!window.confirm("Stop new entries and close all KVR-tagged DEMO positions? Manual/non-KVR positions will not be touched.")) return;
+    setExecutionBusy(true);
+    try {
+      const response = await fetch("/api/execution/close", { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Close failed (${response.status})`);
+      await refresh();
+      const errors = (body.failed ?? []).length;
+      setMessage(`KVR close request finished: ${(body.closed_tickets ?? []).length} closed, ${errors} failed. New entries are stopped.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not close KVR positions.");
+    } finally { setExecutionBusy(false); }
+  };
+
   const runScan = async () => {
     setLoading(true); setMessage("Refreshing the full Market Watch universe…");
     try {
@@ -735,6 +750,7 @@ export default function App() {
           {executionBusy ? "Please wait…" : "Start DEMO"}
         </button>
         <button className="secondary" onClick={() => void stopExecution()} disabled={!data.trading_enabled || executionBusy}>Stop New Entries</button>
+        <button className="secondary" onClick={() => void closeKvrPositions()} disabled={!connected || !data.execution_armed || executionBusy}>Close KVR Positions</button>
         <button className="secondary" onClick={() => void downloadExecutionJournal()}>Download Journal</button>
       </div>
       <p className="muted">Selected lot: {data.selected_lot_size ?? "Not set"} · Entry timeframe: M1 · Account mode: DEMO only · Stop keeps basket protection active for open positions.</p>
