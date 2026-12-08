@@ -3,6 +3,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from kvr_rapid_fire.basket_harvest import PerSymbolBasketHarvester
+
 
 class DemoExecutionEngine:
     """DEMO-only, account-risk-capped market execution for qualified M1 setups."""
@@ -26,6 +28,7 @@ class DemoExecutionEngine:
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.magic = magic
         self._last_signal_bar: dict[str, int] = {}
+        self.basket_harvester = PerSymbolBasketHarvester(target_usd=2.0)
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
         stop = float(position.get("sl") or 0.0)
@@ -44,6 +47,7 @@ class DemoExecutionEngine:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Execution blocked: account is not DEMO.")
+        basket_report = self.basket_harvester.process(self.adapter)
         positions = self.adapter.positions()
         pending_orders = self.adapter.pending_orders()
         if pending_orders:
@@ -57,6 +61,7 @@ class DemoExecutionEngine:
                 "open_positions": len(positions),
                 "pending_orders": len(pending_orders),
                 "open_risk": None,
+                "basket_harvesting": basket_report,
             }
         open_risks: list[float] = []
         for position in positions:
@@ -82,11 +87,14 @@ class DemoExecutionEngine:
             "orders": [],
             "open_positions": len(positions),
             "open_risk": round(total_open_risk, 2),
+            "basket_harvesting": basket_report,
         }
         positions_by_symbol: dict[str, int] = {}
+        directions_by_symbol: dict[str, set[str]] = {}
         for position in positions:
             symbol = str(position["symbol"])
             positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+            directions_by_symbol.setdefault(symbol, set()).add(str(position["type"]))
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
             if not candidate.get("setup"):
@@ -105,7 +113,6 @@ class DemoExecutionEngine:
                 continue
 
             try:
-                direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
                 stop = float(candidate["stop_loss"])
