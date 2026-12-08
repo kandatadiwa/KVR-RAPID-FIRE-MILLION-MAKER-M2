@@ -45,6 +45,9 @@ state: dict[str, Any] = {
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
     "execution_report": None,
+    "trading_enabled": bool(settings.trading_enabled),
+    "execution_armed": bool(settings.execution_armed),
+    "selected_lot_size": None,
     "basket_report": {
         "target_usd": 2.0,
         "global_portfolio": {
@@ -102,7 +105,7 @@ def _scan_once_locked() -> dict[str, Any]:
         raise RuntimeError("MT5 scanner is not connected.")
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
-    if settings.trading_enabled:
+    if bool(snapshot().get("trading_enabled")):
         if execution_engine is None or basket_harvester is None:
             raise RuntimeError("DEMO execution and basket engines are not initialized.")
         with execution_lock:
@@ -206,7 +209,7 @@ async def lifespan(_: FastAPI):
             max_spread_atr_fraction=settings.max_spread_atr_fraction,
             min_tick_age_seconds=settings.min_tick_age_seconds,
         )
-        if settings.trading_enabled:
+        if bool(snapshot().get("trading_enabled")):
             basket_harvester = IndependentBasketHarvester(
                 adapter, target_usd=2.0, global_target_usd=5.0, journal=journal
             )
@@ -229,7 +232,7 @@ async def lifespan(_: FastAPI):
             last_error=None,
         )
         poll_task = asyncio.create_task(scan_loop())
-        if settings.trading_enabled and settings.execution_armed:
+        if settings.execution_armed:
             basket_task = asyncio.create_task(basket_loop())
     except Exception as exc:
         logger.exception("M2 startup connection failed")
@@ -265,8 +268,8 @@ def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "KVR RAPID FIRE M2",
-        "execution_mode": "DEMO_AUTO" if settings.trading_enabled else "READ_ONLY",
-        "trading_enabled": settings.trading_enabled,
+        "execution_mode": "DEMO_AUTO" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
+        "trading_enabled": bool(snapshot().get("trading_enabled")),
     }
 
 
@@ -288,18 +291,71 @@ async def refresh_scan() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@app.post("/api/execution/start")
+async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
+    """Arm new DEMO entries with a user-selected broker-valid lot size."""
+    requested = payload.get("lot_size")
+    try:
+        lot_size = float(requested)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail="A numeric lot_size is required.") from exc
+    if lot_size <= 0:
+        raise HTTPException(status_code=422, detail="lot_size must be greater than zero.")
+    if not settings.execution_armed:
+        raise HTTPException(status_code=403, detail="Execution is not armed in the DEMO configuration.")
+    if adapter is None or snapshot().get("connection") != "CONNECTED":
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="KVR refuses execution outside a DEMO account.")
+    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    tradable_specs = []
+    for symbol in symbols:
+        info = await asyncio.to_thread(adapter.symbol_info, symbol)
+        if info and info.get("visible") and info.get("trade_allowed"):
+            tradable_specs.append((symbol, info))
+    if not tradable_specs:
+        raise HTTPException(status_code=409, detail="No tradable Market Watch instruments are available.")
+    if execution_engine is None or basket_harvester is None:
+        raise HTTPException(status_code=503, detail="DEMO execution services were not initialized.")
+    execution_engine.requested_volume = lot_size
+    update_state(
+        trading_enabled=True,
+        selected_lot_size=lot_size,
+        execution_mode="DEMO_AUTO",
+        last_error=None,
+    )
+    return {
+        "success": True,
+        "mode": "DEMO_AUTO",
+        "lot_size": lot_size,
+        "note": "The selected volume is checked against each symbol's broker min/max/step and all existing risk caps before submission.",
+    }
+
+
+@app.post("/api/execution/stop")
+def stop_demo_entries() -> dict[str, Any]:
+    """Stop new entries; leave basket protection active for existing positions."""
+    update_state(trading_enabled=False, execution_mode="READ_ONLY")
+    return {
+        "success": True,
+        "mode": "READ_ONLY",
+        "basket_management": "CONTINUES_FOR_EXISTING_POSITIONS",
+    }
+
+
 @app.get("/api/safety")
 def safety() -> dict[str, Any]:
     return {
         "account_mode_required": "DEMO",
-        "execution_mode": "DEMO_AUTO" if settings.trading_enabled else "READ_ONLY",
-        "trading_enabled": settings.trading_enabled,
+        "execution_mode": "DEMO_AUTO" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
+        "trading_enabled": bool(snapshot().get("trading_enabled")),
         "execution_armed": settings.execution_armed,
-        "order_submission_available": settings.trading_enabled and settings.execution_armed,
+        "order_submission_available": bool(snapshot().get("trading_enabled")) and settings.execution_armed,
         "order_modification_available": False,
-        "position_closing_available": settings.trading_enabled and settings.execution_armed,
+        "position_closing_available": settings.execution_armed,
         "independent_symbol_basket_harvesting": (
-            settings.trading_enabled and settings.execution_armed
+            settings.execution_armed
         ),
         "basket_target_usd": 2.0,
         "global_portfolio_harvest_target_usd": 5.0,
