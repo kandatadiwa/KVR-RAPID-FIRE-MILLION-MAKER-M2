@@ -76,6 +76,7 @@ class DemoExecutionEngine:
                     }],
                     "open_positions": len(positions),
                     "open_risk": None,
+                    "basket_harvesting": basket_report,
                 }
             open_risks.append(risk)
 
@@ -104,6 +105,23 @@ class DemoExecutionEngine:
                 report["blocked"].append({"symbol": symbol, "reason": "INVALID_SIGNAL"})
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
+                continue
+            direction = str(candidate.get("direction", ""))
+            upper_symbol = symbol.upper()
+            if upper_symbol.startswith("BOOM") and direction != "BUY":
+                report["blocked"].append({"symbol": symbol, "reason": "BOOM_BUY_ONLY_DIRECTION_RESTRICTION"})
+                continue
+            if upper_symbol.startswith("CRASH") and direction != "SELL":
+                report["blocked"].append({"symbol": symbol, "reason": "CRASH_SELL_ONLY_DIRECTION_RESTRICTION"})
+                continue
+            existing_directions = directions_by_symbol.get(symbol, set())
+            if len(existing_directions) > 1 or (
+                existing_directions and direction not in existing_directions
+            ):
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN",
+                })
                 continue
             if positions_by_symbol.get(symbol, 0) >= self.max_positions_per_asset:
                 report["blocked"].append({
