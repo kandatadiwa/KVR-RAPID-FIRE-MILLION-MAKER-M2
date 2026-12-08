@@ -38,9 +38,11 @@ def main() -> None:
             execution = DemoExecutionEngine(
                 adapter,
                 risk_per_trade=settings.risk_per_trade,
+                positions_per_setup=settings.positions_per_setup,
                 max_total_open_risk=settings.max_total_open_risk,
                 max_positions_per_asset=settings.max_positions_per_asset,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
+                basket_profit_target_usd=settings.basket_profit_target_usd,
             ).process(report["ranked"])
             console.print(
                 f"[bold green]DEMO AUTO:[/bold green] {execution['submitted']} order(s) submitted"
