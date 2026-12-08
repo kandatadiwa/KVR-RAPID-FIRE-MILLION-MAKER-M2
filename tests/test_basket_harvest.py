@@ -7,6 +7,7 @@ class FakeBasketAdapter:
     def __init__(self, positions, *, fail_tickets=None, unavailable_history=False):
         self.open_positions = list(positions)
         self.fail_tickets = set(fail_tickets or [])
+        self.raise_tickets = set()
         self.unavailable_history = unavailable_history
         self.closed = []
         self.mode = "DEMO"
@@ -18,6 +19,8 @@ class FakeBasketAdapter:
         return list(self.open_positions)
 
     def close_position(self, ticket):
+        if ticket in self.raise_tickets:
+            raise RuntimeError("simulated transport failure")
         if ticket in self.fail_tickets:
             return {"success": False, "error": "simulated broker rejection"}
         position = next(p for p in self.open_positions if p["ticket"] == ticket)
@@ -95,3 +98,16 @@ def test_real_account_is_rejected():
         assert "not DEMO" in str(exc)
     else:
         raise AssertionError("REAL account must be rejected")
+
+
+def test_one_position_close_exception_does_not_abort_other_symbols():
+    adapter = FakeBasketAdapter([
+        pos(1, "XAUUSD", 1.2), pos(2, "XAUUSD", 1.0),
+        pos(3, "EURUSD", 2.1),
+    ])
+    adapter.raise_tickets.add(1)
+    report = IndependentBasketHarvester(adapter).manage()
+    rows = {row["symbol"]: row for row in report["symbols"]}
+    assert rows["XAUUSD"]["harvest_status"] == "CLOSE_PARTIAL_FAILURE"
+    assert rows["EURUSD"]["harvest_status"] == "HARVESTED"
+    assert adapter.closed == [2, 3]

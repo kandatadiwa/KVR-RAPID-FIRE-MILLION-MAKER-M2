@@ -105,16 +105,28 @@ class IndependentBasketHarvester:
                 on_status(self._report())
             close_errors: list[dict[str, Any]] = []
             for position in basket_positions:
-                result = self.adapter.close_position(int(position["ticket"]))
-                if not result or not result.get("success"):
+                try:
+                    result = self.adapter.close_position(int(position["ticket"]))
+                    if not result or not result.get("success"):
+                        close_errors.append({
+                            "ticket": int(position["ticket"]),
+                            "error": (result or {}).get("error", "CLOSE_FAILED"),
+                        })
+                except Exception as exc:
                     close_errors.append({
                         "ticket": int(position["ticket"]),
-                        "error": (result or {}).get("error", "CLOSE_FAILED"),
+                        "error": str(exc),
                     })
 
-            remaining = [
-                p for p in self.adapter.positions() if str(p["symbol"]) == symbol
-            ]
+            try:
+                remaining = [
+                    p for p in self.adapter.positions() if str(p["symbol"]) == symbol
+                ]
+            except Exception as exc:
+                state["harvest_status"] = "CLOSE_PARTIAL_FAILURE"
+                close_errors.append({"ticket": 0, "error": f"POSITION_VERIFY_FAILED: {exc}"})
+                state["close_errors"] = close_errors
+                continue
             state["open_positions"] = len(remaining)
             if remaining:
                 state["harvest_status"] = "CLOSE_PARTIAL_FAILURE"

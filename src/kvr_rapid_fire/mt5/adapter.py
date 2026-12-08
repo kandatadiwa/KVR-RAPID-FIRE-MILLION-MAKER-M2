@@ -135,7 +135,11 @@ class MT5Adapter:
         result = []
         for row in rows:
             identifier = int(getattr(row, "identifier", row.ticket))
-            deals = self.position_deals(identifier) or []
+            deals = self.position_deals(identifier)
+            if deals is None:
+                raise RuntimeError(
+                    f"POSITION_DEAL_HISTORY_UNAVAILABLE: {row.symbol} #{identifier}"
+                )
             entry_in = int(getattr(self._mt5, "DEAL_ENTRY_IN", 0))
             opening_commission = sum(
                 float(deal.get("commission") or 0.0)
