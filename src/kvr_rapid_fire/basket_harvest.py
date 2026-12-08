@@ -26,6 +26,10 @@ class PerSymbolBasketHarvester:
         self._trigger_net_by_symbol: dict[str, float] = {}
         self._trigger_positions_by_symbol: dict[str, int] = {}
         self._pending_journal: dict[str, float] = {}
+        self._opened_at_by_symbol: dict[str, float] = {}
+        self._triggered_at_by_symbol: dict[str, float] = {}
+        self._mfe_net_by_symbol: dict[str, float] = defaultdict(float)
+        self._mae_net_by_symbol: dict[str, float] = defaultdict(float)
         self._load_journal()
 
     def _load_journal(self) -> None:
@@ -54,7 +58,20 @@ class PerSymbolBasketHarvester:
             "target_usd": self.target_usd,
             "floating_net_at_trigger": self._trigger_net_by_symbol.get(symbol, 0.0),
             "positions_at_trigger": self._trigger_positions_by_symbol.get(symbol, 0),
+            "time_to_target_seconds": round(
+                max(
+                    0.0,
+                    self._triggered_at_by_symbol.get(symbol, 0.0)
+                    - self._opened_at_by_symbol.get(symbol, 0.0),
+                ),
+                2,
+            ),
+            "mfe_net_pnl": round(self._mfe_net_by_symbol[symbol], 2),
+            "mae_net_pnl": round(self._mae_net_by_symbol[symbol], 2),
             "realised_net_pnl": round(realised, 2),
+            "realised_minus_trigger_pnl": round(
+                realised - self._trigger_net_by_symbol.get(symbol, 0.0), 2
+            ),
             "status_context": status_context,
         }
         self.journal_path.parent.mkdir(parents=True, exist_ok=True)
@@ -67,6 +84,10 @@ class PerSymbolBasketHarvester:
         self._pending_journal.pop(symbol, None)
         self._trigger_net_by_symbol.pop(symbol, None)
         self._trigger_positions_by_symbol.pop(symbol, None)
+        self._opened_at_by_symbol.pop(symbol, None)
+        self._triggered_at_by_symbol.pop(symbol, None)
+        self._mfe_net_by_symbol.pop(symbol, None)
+        self._mae_net_by_symbol.pop(symbol, None)
         self._harvesting.discard(symbol)
 
     def process(self, adapter: Any) -> dict[str, Any]:
@@ -98,11 +119,27 @@ class PerSymbolBasketHarvester:
                 for row in rows
             )
             status = "IDLE" if not rows else "ACTIVE"
+            if rows:
+                opened_at = min(
+                    (float(row.get("time_open") or 0.0) for row in rows),
+                    default=0.0,
+                )
+                if symbol not in self._opened_at_by_symbol:
+                    self._opened_at_by_symbol[symbol] = (
+                        opened_at if opened_at > 0 else datetime.now(UTC).timestamp()
+                    )
+                self._mfe_net_by_symbol[symbol] = max(
+                    self._mfe_net_by_symbol[symbol], net
+                )
+                self._mae_net_by_symbol[symbol] = min(
+                    self._mae_net_by_symbol[symbol], net
+                )
             close_errors: list[str] = []
             if symbol in self._harvesting or (rows and net >= self.target_usd):
                 if symbol not in self._harvesting:
                     self._trigger_net_by_symbol[symbol] = net
                     self._trigger_positions_by_symbol[symbol] = len(rows)
+                    self._triggered_at_by_symbol[symbol] = datetime.now(UTC).timestamp()
                 self._harvesting.add(symbol)
                 status = "HARVESTING"
                 for row in rows:
