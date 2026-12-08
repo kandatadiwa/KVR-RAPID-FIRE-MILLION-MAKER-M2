@@ -15,17 +15,18 @@ This current entry configuration supersedes older strategy descriptions later in
 - Order entry, stop modification, and basket closure are DEMO-only and guarded. ATR trailing is opt-in. The independent one-second monitor closes all positions owned by this bot version when combined floating P/L reaches +$10 or -$20 (profit + swap; foreign/manual magic numbers are excluded). Failed or uncertain closes remain latched and block new entries until broker reconciliation.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
-## Approved automated trading universe (7 Dec 2026)
+## Approved automated trading universe (8 Dec 2026)
 
 The live scanner and order-execution boundary are restricted to:
-- **Forex majors:** EURUSD, GBPUSD, USDJPY, USDCHF, USDCAD, AUDUSD and NZDUSD. BUY and SELL are permitted.
+- **Gold:** XAUUSD / GOLD; BUY and SELL.
+- **Forex majors:** EURUSD, GBPUSD, USDJPY, USDCHF, USDCAD, AUDUSD and NZDUSD; BUY and SELL.
 - **Deriv Boom indices:** BUY only.
 - **Deriv Crash indices:** SELL only.
+- **Other Deriv synthetic indices:** BUY and SELL, subject to valid signals and broker metadata identifying the instrument as a Deriv synthetic.
 
-Gold, Bitcoin, forex crosses, unrelated CFDs, other synthetic-index families and mixed Crash/Boom products are excluded from automated trading. The scanner lists forex majors first, followed by Boom and then Crash. The execution engine independently rechecks each symbol and direction immediately before processing an order candidate. Research endpoints that enumerate Market Watch for historical analysis are separate from the live trading whitelist.
-
+Mixed/flip products whose direction cannot be classified unambiguously are excluded. Crypto, forex crosses, unrelated CFDs and non-Deriv instruments are excluded. The scanner lists Gold and forex majors first, then Boom, Crash and other Deriv synthetics. The execution engine independently rechecks each symbol and direction immediately before order processing. Historical research endpoints may enumerate additional visible symbols but do not expand the live execution whitelist.
 ## M2 scope
-- Dynamically discovers visible Market Watch symbols, then filters the live trading universe to the seven forex majors and approved Boom/Crash indices.
+- Dynamically discovers visible Market Watch symbols, then filters the live trading universe to Gold, the seven forex majors and Deriv synthetic indices with Boom/Crash direction restrictions.
 - Retrieves closed M1 candles (the currently forming candle is excluded).
 - Reads contract/tick/volume specifications and current bid/ask.
 - Rejects disabled/close-only symbols, invalid specifications, missing data, insufficient history, and excessive spread relative to ATR.
