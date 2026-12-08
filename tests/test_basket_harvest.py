@@ -158,7 +158,7 @@ def test_completed_basket_journal_survives_manager_restart(tmp_path):
     assert record["realised_minus_trigger_pnl"] == 0.0
     assert record["entry_contexts"][0]["ema9"] == 2350.0
     assert record["entry_contexts"][0]["entry_vs_ema9_atr"] == 0.18
-    assert record["spread_points_at_trigger"] == 2.0
+    assert abs(record["spread_points_at_trigger"] - 2.0) < 1e-6
     assert abs(record["spread_cost_estimate_usd"] - 0.01) < 1e-6
     assert record["close_slippage_points"] == -0.5
 
