@@ -1,20 +1,73 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import UTC, datetime
+import json
+from pathlib import Path
 from typing import Any
 
 
 class PerSymbolBasketHarvester:
     """Independent net-P&L basket lifecycle; one symbol can never trigger another."""
 
-    def __init__(self, target_usd: float = 2.0) -> None:
+    def __init__(
+        self,
+        target_usd: float = 2.0,
+        journal_path: str | Path = "data/basket_harvest_journal.jsonl",
+    ) -> None:
         if target_usd <= 0:
             raise ValueError("Basket target must be positive.")
         self.target_usd = float(target_usd)
+        self.journal_path = Path(journal_path)
         self._harvesting: set[str] = set()
         self._realised_by_symbol: dict[str, float] = defaultdict(float)
         self._completed_by_symbol: dict[str, int] = defaultdict(int)
         self._last_realised_by_symbol: dict[str, float] = defaultdict(float)
+        self._trigger_net_by_symbol: dict[str, float] = {}
+        self._trigger_positions_by_symbol: dict[str, int] = {}
+        self._pending_journal: dict[str, float] = {}
+        self._load_journal()
+
+    def _load_journal(self) -> None:
+        if not self.journal_path.exists():
+            return
+        with self.journal_path.open(encoding="utf-8") as journal:
+            for line_number, line in enumerate(journal, start=1):
+                try:
+                    record = json.loads(line)
+                    symbol = str(record["symbol"])
+                    realised = float(record["realised_net_pnl"])
+                except (json.JSONDecodeError, KeyError, TypeError, ValueError) as exc:
+                    raise RuntimeError(
+                        f"Basket journal is invalid at line {line_number}: {exc}"
+                    ) from exc
+                self._realised_by_symbol[symbol] += realised
+                self._completed_by_symbol[symbol] += 1
+                self._last_realised_by_symbol[symbol] = realised
+
+    def _persist_completion(
+        self, symbol: str, realised: float, *, status_context: str
+    ) -> None:
+        record = {
+            "completed_at": datetime.now(UTC).isoformat(),
+            "symbol": symbol,
+            "target_usd": self.target_usd,
+            "floating_net_at_trigger": self._trigger_net_by_symbol.get(symbol, 0.0),
+            "positions_at_trigger": self._trigger_positions_by_symbol.get(symbol, 0),
+            "realised_net_pnl": round(realised, 2),
+            "status_context": status_context,
+        }
+        self.journal_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.journal_path.open("a", encoding="utf-8") as journal:
+            journal.write(json.dumps(record, separators=(",", ":")) + "\\n")
+            journal.flush()
+        self._last_realised_by_symbol[symbol] = realised
+        self._realised_by_symbol[symbol] += realised
+        self._completed_by_symbol[symbol] += 1
+        self._pending_journal.pop(symbol, None)
+        self._trigger_net_by_symbol.pop(symbol, None)
+        self._trigger_positions_by_symbol.pop(symbol, None)
+        self._harvesting.discard(symbol)
 
     def process(self, adapter: Any) -> dict[str, Any]:
         account = adapter.account_snapshot()
@@ -47,6 +100,9 @@ class PerSymbolBasketHarvester:
             status = "IDLE" if not rows else "ACTIVE"
             close_errors: list[str] = []
             if symbol in self._harvesting or (rows and net >= self.target_usd):
+                if symbol not in self._harvesting:
+                    self._trigger_net_by_symbol[symbol] = net
+                    self._trigger_positions_by_symbol[symbol] = len(rows)
                 self._harvesting.add(symbol)
                 status = "HARVESTING"
                 for row in rows:
@@ -77,15 +133,18 @@ class PerSymbolBasketHarvester:
                     rows = []
                     net = 0.0
                     try:
-                        realised = float(adapter.realised_net_for_symbol(symbol))
+                        realised = self._pending_journal.get(symbol)
+                        if realised is None:
+                            realised = float(adapter.realised_net_for_symbol(symbol))
+                        self._persist_completion(
+                            symbol, realised, status_context="BROKER_CLOSED"
+                        )
                     except Exception as exc:
-                        close_errors.append(f"realised P&L reconciliation: {exc}")
-                        status = "RECONCILIATION_FAILED"
+                        if "realised" in locals() and realised is not None:
+                            self._pending_journal[symbol] = float(realised)
+                        close_errors.append(f"realised/journal reconciliation: {exc}")
+                        status = "JOURNAL_WRITE_FAILED" if symbol in self._pending_journal else "RECONCILIATION_FAILED"
                     else:
-                        self._last_realised_by_symbol[symbol] = realised
-                        self._realised_by_symbol[symbol] += realised
-                        self._completed_by_symbol[symbol] += 1
-                        self._harvesting.discard(symbol)
                         rows = []
                         net = 0.0
                         status = (
