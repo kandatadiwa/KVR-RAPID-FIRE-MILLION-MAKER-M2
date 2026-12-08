@@ -22,7 +22,7 @@ class Settings(BaseSettings):
     mt5_path: str = ""
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8765, ge=1024, le=65535)
-    scan_interval_seconds: int = Field(default=20, ge=5, le=300)
+    scan_interval_seconds: int = Field(default=5, ge=5, le=300)
 
     @field_validator("account_mode")
     @classmethod
