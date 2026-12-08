@@ -109,10 +109,16 @@ class DemoExecutionEngine:
             direction = str(candidate.get("direction", ""))
             upper_symbol = symbol.upper()
             if upper_symbol.startswith("BOOM") and direction != "BUY":
-                report["blocked"].append({"symbol": symbol, "reason": "BOOM_BUY_ONLY_DIRECTION_RESTRICTION"})
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "BOOM_BUY_ONLY_DIRECTION_RESTRICTION",
+                })
                 continue
             if upper_symbol.startswith("CRASH") and direction != "SELL":
-                report["blocked"].append({"symbol": symbol, "reason": "CRASH_SELL_ONLY_DIRECTION_RESTRICTION"})
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "CRASH_SELL_ONLY_DIRECTION_RESTRICTION",
+                })
                 continue
             existing_directions = directions_by_symbol.get(symbol, set())
             if len(existing_directions) > 1 or (
