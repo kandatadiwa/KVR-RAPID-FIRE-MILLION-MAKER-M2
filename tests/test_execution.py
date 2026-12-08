@@ -192,3 +192,17 @@ def test_engine_blocks_opposite_direction_when_symbol_has_open_position():
     assert report["submitted"] == 0
     assert report["blocked"][0]["reason"] == "OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN"
     assert adapter.sent == []
+
+
+def test_engine_does_not_open_opposite_directions_in_same_scan_cycle():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([
+        candidate("EURUSD", "BUY", signal_time=100),
+        candidate("EURUSD", "SELL", signal_time=101),
+    ])
+
+    assert report["submitted"] == 1
+    assert len(adapter.sent) == 1
+    assert adapter.sent[0]["direction"] == "BUY"
+    assert report["blocked"][-1]["reason"] == "OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN"
