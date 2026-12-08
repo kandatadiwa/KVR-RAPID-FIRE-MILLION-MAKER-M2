@@ -158,7 +158,8 @@ class MT5Adapter:
                 "volume": float(row.volume), "price_open": float(row.price_open),
                 "sl": float(row.sl), "tp": float(row.tp), "magic": int(row.magic),
                 "profit": float(row.profit), "swap": float(row.swap),
-                "commission": commission,
+                "commission": commission, "time_open": int(row.time),
+                "price_current": float(row.price_current),
             })
         return positions
 
