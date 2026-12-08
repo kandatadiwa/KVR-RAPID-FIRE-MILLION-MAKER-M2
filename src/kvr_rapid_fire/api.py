@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
 
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
@@ -180,6 +181,23 @@ app = FastAPI(
     ),
     lifespan=lifespan,
 )
+
+
+@app.get("/api/baskets/journal")
+def download_basket_journal() -> FileResponse:
+    if execution_engine is None:
+        raise HTTPException(
+            status_code=503,
+            detail="DEMO basket execution is not initialized.",
+        )
+    journal_path = execution_engine.basket_harvester.journal_path
+    if not journal_path.is_file():
+        raise HTTPException(status_code=404, detail="No completed basket journal exists yet.")
+    return FileResponse(
+        path=journal_path,
+        media_type="application/x-ndjson",
+        filename="KVR_DEMO_basket_harvest_journal.jsonl",
+    )
 
 
 @app.get("/api/health")
