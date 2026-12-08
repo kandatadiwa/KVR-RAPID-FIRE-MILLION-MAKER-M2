@@ -46,6 +46,7 @@ class DemoExecutionEngine:
         self.max_total_open_risk = max_total_open_risk
         self.max_positions_per_asset = max_positions_per_asset
         self.max_spread_atr_fraction = max_spread_atr_fraction
+        self.selected_lot_size: float | None = None
         if not isinstance(magic, int) or isinstance(magic, bool) or magic <= 0:
             raise ValueError("magic must be a positive integer")
         self.magic = magic
@@ -628,9 +629,20 @@ class DemoExecutionEngine:
                 maximum = float(info["volume_max"])
                 if step <= 0 or volume <= 0 or maximum < volume:
                     raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
-                # Use broker minimum volume and preflight the full batch against
-                # the fixed-dollar aggregate stop-risk ceiling.
-                chosen = volume
+                # Apply the dashboard-selected lot size when supplied; otherwise
+                # retain broker minimum. Enforce this symbol's volume grid.
+                chosen = volume if self.selected_lot_size is None else self.selected_lot_size
+                if not isfinite(chosen) or chosen < volume - 1e-9 or chosen > maximum + 1e-9:
+                    raise ValueError(
+                        f"SELECTED_LOT_OUTSIDE_BROKER_RANGE: selected={chosen:g}, "
+                        f"minimum={volume:g}, maximum={maximum:g}"
+                    )
+                step_units = (chosen - volume) / step
+                if abs(step_units - round(step_units)) > 1e-7:
+                    raise ValueError(
+                        f"SELECTED_LOT_NOT_ON_BROKER_STEP: selected={chosen:g}, "
+                        f"minimum={volume:g}, step={step:g}"
+                    )
                 stop_pnl = self.adapter.calculate_profit(
                     direction, symbol, chosen, entry, stop,
                 )
