@@ -25,7 +25,9 @@ class DemoExecutionEngine:
             or not 1 <= max_positions_per_asset <= 2
             or not 1 <= max_total_open_positions <= 6
         ):
-            raise ValueError("Execution limits must be positive and respect the 2-per-symbol / 6-total caps.")
+            raise ValueError(
+                "Execution limits must be positive and respect the 2-per-symbol / 6-total caps."
+            )
         self.adapter = adapter
         self.risk_per_trade = risk_per_trade
         self.max_total_open_risk = max_total_open_risk
