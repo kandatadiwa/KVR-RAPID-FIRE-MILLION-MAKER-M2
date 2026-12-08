@@ -94,6 +94,8 @@ class PerSymbolBasketHarvester:
         account = adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Basket harvesting blocked: account is not DEMO.")
+        if account.get("currency") != "USD":
+            raise RuntimeError("Basket harvesting requires a USD-denominated DEMO account.")
 
         positions = adapter.positions()
         grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
