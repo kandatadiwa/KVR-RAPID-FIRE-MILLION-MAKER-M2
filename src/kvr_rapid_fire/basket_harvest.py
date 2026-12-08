@@ -4,7 +4,7 @@ import json
 from collections import defaultdict
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 
 class PerSymbolBasketHarvester:
@@ -26,6 +26,7 @@ class PerSymbolBasketHarvester:
         self._trigger_net_by_symbol: dict[str, float] = {}
         self._trigger_positions_by_symbol: dict[str, int] = {}
         self._pending_journal: dict[str, float] = {}
+        self.status_callback: Callable[[dict[str, Any]], None] | None = None
         self._opened_at_by_symbol: dict[str, float] = {}
         self._triggered_at_by_symbol: dict[str, float] = {}
         self._mfe_net_by_symbol: dict[str, float] = defaultdict(float)
@@ -144,6 +145,32 @@ class PerSymbolBasketHarvester:
                     self._triggered_at_by_symbol[symbol] = datetime.now(UTC).timestamp()
                 self._harvesting.add(symbol)
                 status = "HARVESTING"
+                if self.status_callback is not None:
+                    try:
+                        self.status_callback({
+                            "target_usd": self.target_usd,
+                            "baskets": [{
+                                "symbol": symbol,
+                                "direction": (
+                                    rows[0].get("type")
+                                    if rows and len({p.get("type") for p in rows}) == 1
+                                    else "MIXED"
+                                ),
+                                "open_positions": len(rows),
+                                "floating_net_pnl": round(net, 2),
+                                "target_usd": self.target_usd,
+                                "harvest_status": "HARVESTING",
+                                "realised_pnl": round(self._realised_by_symbol[symbol], 2),
+                                "last_basket_realised_pnl": round(
+                                    self._last_realised_by_symbol[symbol], 2
+                                ),
+                                "completed_baskets": self._completed_by_symbol[symbol],
+                                "harvest_errors": [],
+                            }],
+                            "harvesting_symbols": sorted(self._harvesting),
+                        })
+                    except Exception:
+                        pass
                 for row in rows:
                     try:
                         result = adapter.close_position(row)
