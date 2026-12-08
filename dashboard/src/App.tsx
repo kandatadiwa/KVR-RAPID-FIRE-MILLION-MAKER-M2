@@ -12,7 +12,7 @@ type Assessment = {
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_active?: boolean; basket_profit_target_usd?: number; basket_loss_limit_usd?: number; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_active?: boolean; selected_lot_size?: number | null; basket_profit_target_usd?: number; basket_loss_limit_usd?: number; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number; visible_symbol_count?: number; rejected_symbols?: string[]; asset_classes?: Record<string,string>;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -405,6 +405,7 @@ export default function App() {
   const [message, setMessage] = useState("");
   const [controlBusy, setControlBusy] = useState(false);
   const [controlMessage, setControlMessage] = useState("");
+  const [selectedLotSize, setSelectedLotSize] = useState("0.01");
   const [journalProgress, setJournalProgress] = useState<BrokerJournalProgress | null>(null);
   const [filter, setFilter] = useState("ALL");
   const [researchSymbol, setResearchSymbol] = useState("");
@@ -488,13 +489,23 @@ export default function App() {
 
 
   const runControl = async (action: "start" | "stop" | "close") => {
+    if (action === "start" && (!Number.isFinite(Number(selectedLotSize)) || Number(selectedLotSize) <= 0)) {
+      setControlMessage("Choose a valid lot size greater than zero before START.");
+      return;
+    }
     if (action === "close" && !window.confirm(
       "CLOSE ALL KVR-OWNED DEMO POSITIONS? Manual and other-strategy positions will be left untouched. This cannot be undone."
     )) return;
     setControlBusy(true);
     setControlMessage(action === "close" ? "Submitting KVR-only close requests and reconciling broker positions…" : action === "start" ? "Checking DEMO execution gates…" : "Pausing new entries…");
     try {
-      const response = await fetch(`/api/control/${action}`, { method: "POST" });
+      const response = await fetch(`/api/control/${action}`, {
+        method: "POST",
+        ...(action === "start" ? {
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ lot_size: Number(selectedLotSize) }),
+        } : {}),
+      });
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail ?? `${action.toUpperCase()} failed (${response.status})`);
       if (action === "close") {
@@ -1198,7 +1209,14 @@ export default function App() {
       <div>
         <h2>Execution Controls</h2>
         <p className="muted">DEMO only · Global basket harvest target +{fmt(data.basket_profit_target_usd ?? 10, 2)} {data.currency ?? "account currency"} · Stop pauses new entries but keeps position management active</p>
-        <p className={data.execution_active ? "control-state active" : "control-state"}>{data.execution_active ? "AUTOMATED ENTRIES ACTIVE" : "NEW ENTRIES PAUSED"} · {data.execution_mode}</p>
+        <p className={data.execution_active ? "control-state active" : "control-state"}>{data.execution_active ? "AUTOMATED ENTRIES ACTIVE" : "NEW ENTRIES PAUSED"} · {data.execution_mode} · {data.execution_active ? `LOT ${data.selected_lot_size ?? selectedLotSize}` : `NEXT START LOT ${selectedLotSize}`}</p>
+      </div>
+      <div className="lot-size-control">
+        <label htmlFor="selected-lot-size">LOT SIZE · PER POSITION</label>
+        <input id="selected-lot-size" type="number" min="0.000001" step="any"
+          value={selectedLotSize} onChange={event => setSelectedLotSize(event.target.value)}
+          disabled={controlBusy || Boolean(data.execution_active)} />
+        <small>Applied to each opening and pyramid order. Broker volume rules and the $15 combined initial stop-risk ceiling still apply.</small>
       </div>
       <div className="actions control-actions">
         <button onClick={() => void runControl("start")} disabled={controlBusy || !connected || Boolean(data.execution_active)}>START</button>
