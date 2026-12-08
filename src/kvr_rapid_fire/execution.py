@@ -229,6 +229,7 @@ class DemoExecutionEngine:
                     raise ValueError(result.get("error", "ORDER_REJECTED"))
                 report["submitted"] += 1
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+                directions_by_symbol.setdefault(symbol, set()).add(direction)
                 total_open_risk += new_risk
                 report["orders"].append({
                     "symbol": symbol,
