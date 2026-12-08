@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     account_mode: str = "DEMO"
     trading_enabled: bool = False
-    execution_armed: bool = False
+    execution_armed: bool = True
     risk_per_trade: float = Field(default=4.0, gt=0, le=10)
     max_total_open_risk: float = Field(default=15.0, gt=0, le=20)
     max_positions_per_asset: int = Field(default=3, ge=1, le=10)
@@ -23,6 +23,7 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8765, ge=1024, le=65535)
     scan_interval_seconds: int = Field(default=20, ge=5, le=300)
+    basket_poll_interval_seconds: float = Field(default=1.0, ge=0.25, le=10.0)
 
     @field_validator("account_mode")
     @classmethod

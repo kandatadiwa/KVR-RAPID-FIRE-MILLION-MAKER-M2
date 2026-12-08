@@ -29,6 +29,8 @@ def test_safety_contract_has_no_execution() -> None:
         assert body["order_submission_available"] is False
         assert body["order_modification_available"] is False
         assert body["position_closing_available"] is False
+        assert body["independent_symbol_basket_harvesting"] is False
+        assert body["basket_target_usd"] == 2.0
 
 
 def test_scan_is_blocked_without_demo_connection(monkeypatch) -> None:

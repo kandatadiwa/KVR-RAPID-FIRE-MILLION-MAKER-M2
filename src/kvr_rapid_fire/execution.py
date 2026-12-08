@@ -130,6 +130,8 @@ class DemoExecutionEngine:
                 if not permitted_symbol_direction(symbol, direction):
                     raise ValueError("SYMBOL_OR_DIRECTION_NOT_PERMITTED")
                 existing_directions = directions_by_symbol.get(symbol, set())
+                if len(existing_directions) > 1:
+                    raise ValueError("MIXED_DIRECTION_BASKET_BLOCKS_NEW_ENTRIES")
                 if existing_directions and direction not in existing_directions:
                     raise ValueError("OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN")
                 stop = float(candidate["stop_loss"])

@@ -39,7 +39,7 @@ class IndependentBasketHarvester:
         total = 0.0
         for position_id in position_ids:
             deals = self.adapter.position_deals(position_id)
-            if deals is None:
+            if not deals:
                 return False, 0.0
             total += sum(
                 float(deal.get("profit") or 0.0)

@@ -11,8 +11,8 @@ from fastapi import Body, FastAPI, HTTPException, Query
 
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
-from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.basket_harvest import IndependentBasketHarvester
+from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.portfolio_robustness import (
@@ -57,14 +57,17 @@ state: dict[str, Any] = {
     "last_scan": None,
     "last_error": None,
     "scan_interval_seconds": settings.scan_interval_seconds,
+    "basket_poll_interval_seconds": settings.basket_poll_interval_seconds,
 }
 state_lock = threading.RLock()
 scan_lock = threading.Lock()
+execution_lock = threading.RLock()
 adapter: MT5Adapter | None = None
 scanner: MarketScanner | None = None
 execution_engine: DemoExecutionEngine | None = None
 basket_harvester: IndependentBasketHarvester | None = None
 poll_task: asyncio.Task[None] | None = None
+basket_task: asyncio.Task[None] | None = None
 
 
 def snapshot() -> dict[str, Any]:
@@ -87,12 +90,12 @@ def _scan_once_locked() -> dict[str, Any]:
         raise RuntimeError("MT5 scanner is not connected.")
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
-    basket_report = {"target_usd": 2.0, "symbols": []}
+    basket_report = snapshot().get("basket_report", {"target_usd": 2.0, "symbols": []})
     if settings.trading_enabled:
         if execution_engine is None or basket_harvester is None:
             raise RuntimeError("DEMO execution and basket engines are not initialized.")
-        basket_report = basket_harvester.manage()
-        execution_report = execution_engine.process(report["ranked"])
+        with execution_lock:
+            execution_report = execution_engine.process(report["ranked"])
         report["execution_mode"] = "DEMO_AUTO"
         report["execution"] = execution_report
     else:
@@ -119,6 +122,27 @@ def _scan_once_locked() -> dict[str, Any]:
     return report
 
 
+def _manage_baskets() -> dict[str, Any]:
+    if basket_harvester is None or scanner is None:
+        return {"target_usd": 2.0, "symbols": []}
+    symbols = [str(item.get("symbol", "")) for item in snapshot().get("ranked", [])]
+    with execution_lock:
+        return basket_harvester.manage(
+            symbols,
+            on_status=lambda report: update_state(basket_report=report),
+        )
+
+
+async def basket_loop() -> None:
+    while True:
+        try:
+            report = await asyncio.to_thread(_manage_baskets)
+            update_state(basket_report=report)
+        except Exception:
+            logger.exception("Independent DEMO basket-management cycle failed")
+        await asyncio.sleep(settings.basket_poll_interval_seconds)
+
+
 async def scan_loop() -> None:
     while True:
         try:
@@ -131,7 +155,7 @@ async def scan_loop() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    global adapter, scanner, execution_engine, basket_harvester, poll_task
+    global adapter, scanner, execution_engine, basket_harvester, poll_task, basket_task
     try:
         assert_read_only_demo(settings)
         adapter = MT5Adapter(terminal_path=settings.mt5_path or None)
@@ -164,6 +188,8 @@ async def lifespan(_: FastAPI):
             last_error=None,
         )
         poll_task = asyncio.create_task(scan_loop())
+        if settings.trading_enabled and settings.execution_armed:
+            basket_task = asyncio.create_task(basket_loop())
     except Exception as exc:
         logger.exception("M2 startup connection failed")
         update_state(connection="ERROR", last_error=str(exc))
@@ -174,6 +200,10 @@ async def lifespan(_: FastAPI):
             poll_task.cancel()
             with suppress(asyncio.CancelledError):
                 await poll_task
+        if basket_task:
+            basket_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await basket_task
         if adapter:
             await asyncio.to_thread(adapter.shutdown)
 

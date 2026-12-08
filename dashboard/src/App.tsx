@@ -7,7 +7,7 @@ type Assessment = {
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;close_errors?:{ticket:number;error:string}[]}[]}; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -228,7 +228,7 @@ type PredictiveWalkForwardBatchReport = {
   interpretation: string;
 };
 const empty: Status = {
-  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null,
+  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null, basket_report: {target_usd:2,symbols:[]},
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
@@ -699,6 +699,27 @@ export default function App() {
       {data.execution_report?.blocked.length ? <div className="notice">{data.execution_report.blocked.map(item => item.symbol + ": " + item.reason).join(" · ")}</div> : null}
     </section>
 
+    <section className="panel">
+      <div className="research-heading">
+        <div><h2>Independent Symbol Basket Harvesting</h2><p className="muted">M1 DEMO execution · each symbol managed separately · net target $2.00</p></div>
+        <span className="research-tag">PER-SYMBOL</span>
+      </div>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating net P&amp;L</th><th>Target</th><th>Harvest status</th><th>Realised P&amp;L</th><th>Completed baskets</th></tr></thead>
+        <tbody>
+          {(data.basket_report?.symbols ?? []).map(row => <tr key={row.symbol}>
+            <td><b>{row.symbol}</b></td><td>{row.direction}</td><td>{row.open_positions}</td>
+            <td className={row.floating_net_pnl >= 0 ? "positive" : "negative"}>{row.floating_net_pnl >= 0 ? "+" : ""}{fmt(row.floating_net_pnl,2)}</td>
+            <td>{fmt(row.target_usd,2)}</td>
+            <td>{row.harvest_status === "HARVESTING" ? "TARGET REACHED · CLOSING" : row.harvest_status}</td>
+            <td>{row.realised_pnl >= 0 ? "+" : ""}{fmt(row.realised_pnl,2)}</td><td>{row.completed_baskets}</td>
+          </tr>)}
+          {!(data.basket_report?.symbols?.length) && <tr><td colSpan={8} className="empty">Basket telemetry appears when DEMO execution is armed and the API completes its first scan.</td></tr>}
+        </tbody></table></div>
+        {(data.basket_report?.symbols ?? []).some(row => row.close_errors?.length) &&
+          <div className="notice">{(data.basket_report?.symbols ?? []).flatMap(row => (row.close_errors ?? []).map(error => row.symbol + " ticket " + error.ticket + ": " + error.error)).join(" · ")}</div>}
+    </section>
+
 
     <section className="panel research-panel">
       <div className="research-heading">
@@ -970,12 +991,12 @@ export default function App() {
     </section>
 
     <section className="lower-grid">
-      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>No order, modify, or close methods exposed by adapter</li></ul></article>
+      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>All automated entries and basket closes are guarded by DEMO account verification</li><li>Per-symbol harvest accounting includes floating profit, opening commission and swap</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
       </article>
     </section>
-    <footer>Research first. Validate every edge. Execution remains disabled by design.</footer>
+    <footer>DEMO-only execution. Per-symbol basket harvesting. Validate every edge before live consideration.</footer>
   </main>;
 }
 function Metric({label,value,sub}:{label:string;value:string;sub:string}) {
