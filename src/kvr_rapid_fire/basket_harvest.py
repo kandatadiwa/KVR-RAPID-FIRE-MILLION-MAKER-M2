@@ -49,10 +49,13 @@ class IndependentBasketHarvester:
             )
         return True, round(total, 2)
 
-    def manage(self) -> dict[str, Any]:
+    def manage(self, symbols: list[str] | None = None, on_status: Any = None) -> dict[str, Any]:
         account = self.adapter.account_snapshot()
         if account.get("trade_mode") != "DEMO":
             raise RuntimeError("Basket harvesting blocked: account is not DEMO.")
+
+        for symbol in symbols or []:
+            self._state(str(symbol))
 
         positions = self.adapter.positions()
         grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -98,6 +101,8 @@ class IndependentBasketHarvester:
                 continue
 
             state["harvest_status"] = "HARVESTING"
+            if on_status is not None:
+                on_status(self._report())
             close_errors: list[dict[str, Any]] = []
             for position in basket_positions:
                 result = self.adapter.close_position(int(position["ticket"]))
@@ -127,6 +132,9 @@ class IndependentBasketHarvester:
                 state["harvest_status"] = "CLOSED_PENDING_RECONCILIATION"
                 state["close_errors"] = close_errors
 
+        return self._report()
+
+    def _report(self) -> dict[str, Any]:
         return {
             "target_usd": self.target_usd,
             "symbols": [dict(value) for value in sorted(
