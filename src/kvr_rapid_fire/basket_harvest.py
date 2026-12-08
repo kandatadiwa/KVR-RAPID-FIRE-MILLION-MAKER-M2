@@ -102,7 +102,11 @@ class PerSymbolBasketHarvester:
         self._spread_points_by_symbol: dict[str, float] = {}
         self._spread_cost_by_symbol: dict[str, float] = {}
         self._slippage_points_by_symbol: dict[str, float] = defaultdict(float)
+        self._entry_context_by_symbol: dict[str, list[dict[str, Any]]] = defaultdict(list)
         self._load_journal()
+
+    def record_entry_context(self, symbol: str, context: dict[str, Any]) -> None:
+        self._entry_context_by_symbol[symbol].append(dict(context))
 
     def _load_journal(self) -> None:
         if not self.journal_path.exists():
@@ -130,6 +134,7 @@ class PerSymbolBasketHarvester:
             "target_usd": self.target_usd,
             "floating_net_at_trigger": self._trigger_net_by_symbol.get(symbol, 0.0),
             "positions_at_trigger": self._trigger_positions_by_symbol.get(symbol, 0),
+            "entry_contexts": self._entry_context_by_symbol.get(symbol, []),
             "time_to_target_seconds": round(
                 max(
                     0.0,
@@ -168,6 +173,7 @@ class PerSymbolBasketHarvester:
         self._spread_points_by_symbol.pop(symbol, None)
         self._spread_cost_by_symbol.pop(symbol, None)
         self._slippage_points_by_symbol.pop(symbol, None)
+        self._entry_context_by_symbol.pop(symbol, None)
         self._harvesting.discard(symbol)
 
     def process(self, adapter: Any) -> dict[str, Any]:
