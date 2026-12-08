@@ -1148,3 +1148,73 @@ def test_ema_reaction_outcome_endpoint_replays_individual_tick_journal_rows(
     assert body["diagnostics"]["confirmed_reaction_count"] == 1
     assert body["observations"][0]["ema"] == "EMA21"
     assert body["observations"][0]["quote_midpoint_reference"] == 100.0
+
+
+def test_broker_universe_diagnostics_reports_real_demo_metadata_and_direction_rules(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    fake.market_watch_symbols = lambda: ["EURUSD", "Boom 1000 Index", "Crash 500 Index", "Volatility 75 Index", "BTCUSD"]
+    metadata = {
+        "EURUSD": {
+            "name": "EURUSD", "path": "Forex\\Majors", "description": "Euro vs US Dollar",
+            "trade_mode": "FULL", "trade_allowed": True, "volume_min": 0.01,
+            "volume_max": 100.0, "volume_step": 0.01, "contract_size": 100000,
+            "digits": 5, "tick_size": 0.00001, "tick_value": 1.0,
+        },
+        "Boom 1000 Index": {
+            "name": "Boom 1000 Index", "path": "Derived\\Synthetics\\Crash Boom Indices",
+            "description": "Boom 1000 Index", "trade_mode": "FULL", "trade_allowed": True,
+            "volume_min": 0.2, "volume_max": 100.0, "volume_step": 0.2,
+            "contract_size": 1.0, "digits": 2, "tick_size": 0.01, "tick_value": 0.1,
+        },
+        "Crash 500 Index": {
+            "name": "Crash 500 Index", "path": "Derived\\Synthetics\\Crash Boom Indices",
+            "description": "Crash 500 Index", "trade_mode": "FULL", "trade_allowed": True,
+            "volume_min": 0.2, "volume_max": 100.0, "volume_step": 0.2,
+            "contract_size": 1.0, "digits": 2, "tick_size": 0.01, "tick_value": 0.1,
+        },
+        "Volatility 75 Index": {
+            "name": "Volatility 75 Index", "path": "Derived\\Synthetics\\Volatility Indices",
+            "description": "Volatility 75 Index", "trade_mode": "FULL", "trade_allowed": True,
+            "volume_min": 0.001, "volume_max": 100.0, "volume_step": 0.001,
+            "contract_size": 1.0, "digits": 2, "tick_size": 0.01, "tick_value": 0.1,
+        },
+        "BTCUSD": {
+            "name": "BTCUSD", "path": "Crypto\\Bitcoin", "description": "Bitcoin vs US Dollar",
+            "trade_mode": "FULL", "trade_allowed": True, "volume_min": 0.01,
+            "volume_max": 10.0, "volume_step": 0.01, "contract_size": 1.0,
+            "digits": 2, "tick_size": 0.01, "tick_value": 0.1,
+        },
+    }
+    fake.symbol_info = lambda symbol: metadata[symbol]
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.get("/api/universe/diagnostics")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["account_mode"] == "DEMO"
+    assert body["execution_mode"] == "READ_ONLY"
+    assert body["visible_symbol_count"] == 5
+    by_symbol = {item["symbol"]: item for item in body["symbols"]}
+    assert by_symbol["EURUSD"]["asset_class"] == "FOREX_MAJOR"
+    assert by_symbol["Boom 1000 Index"]["allowed_directions"] == ["BUY"]
+    assert by_symbol["Crash 500 Index"]["allowed_directions"] == ["SELL"]
+    assert by_symbol["Volatility 75 Index"]["allowed_directions"] == ["BUY", "SELL"]
+    assert by_symbol["BTCUSD"]["approved"] is False
+    assert body["approved_count"] == 4
+    assert body["rejected_count"] == 1
+
+
+def test_broker_universe_diagnostics_rejects_non_demo_and_disconnected(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter("REAL"))
+        api.update_state(connection="CONNECTED")
+        blocked = client.get("/api/universe/diagnostics")
+        assert blocked.status_code == 403
+
+        api.update_state(connection="DISCONNECTED")
+        unavailable = client.get("/api/universe/diagnostics")
+        assert unavailable.status_code == 503
