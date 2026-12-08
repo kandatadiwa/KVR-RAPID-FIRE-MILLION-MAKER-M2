@@ -5,7 +5,8 @@
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
 - M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
 - All visible Market Watch instruments are discovered dynamically.
-- Execution is disabled by default. Optional DEMO-only market orders require TRADING_ENABLED=true and EXECUTION_ARMED=true. REAL, CONTEST, and unknown account modes are always rejected. Automated position modification and closing are not implemented.
+- DEMO execution is armed by default. Market orders and independent per-symbol basket closures require TRADING_ENABLED=true and EXECUTION_ARMED=true. REAL, CONTEST, and unknown account modes are always rejected.
+- Each symbol has an independent +$2.00 net basket target. BOOM symbols are BUY-only; CRASH symbols are SELL-only. Other instruments retain BUY and SELL capability.
 - The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
 
 ## One-time installation
@@ -23,7 +24,7 @@ Double-click `KVR_START.bat`. It starts the local FastAPI service and opens the 
 
 `http://127.0.0.1:5173`
 
-The dashboard refreshes status every three seconds. The backend scans the full visible Market Watch universe every 20 seconds. Use **Refresh scan** for an immediate scan. Export results with **Export CSV**.
+The dashboard refreshes status every three seconds. The backend scans the full visible Market Watch universe every five seconds. Use **Refresh scan** for an immediate scan. Export results with **Export CSV**.
 
 
 ## Historical M1 research backtest
@@ -39,7 +40,7 @@ After the dashboard reports **CONNECTED · DEMO ONLY**:
 
 The default research configuration is EMA 9/21/50, a five-bar holding period, and up to 5,000 closed M1 bars. The final 30% of the available history is the test window; earlier bars are used only to warm the indicators. A signal is formed at a completed candle close, entry is at the next candle open, and exit is at the close after the holding period. Trades are non-overlapping.
 
-The dashboard sends the supplied cost assumptions to `POST /api/research/backtest/{symbol}`. The endpoint rechecks DEMO mode and visible Market Watch membership before requesting history. It cannot place, modify, or close orders.
+The dashboard sends the supplied cost assumptions to `POST /api/research/backtest/{symbol}`. The endpoint rechecks DEMO mode and visible Market Watch membership before requesting history. Historical research endpoints remain read-only; the separate DEMO execution engine manages entries and per-symbol basket closures.
 
 **Important:** This is simplified OHLC research, not a broker fill simulator. Costs are assumptions, not verified Deriv charges. Stops, take-profits, variable spreads, financing/swaps, market impact, latency, leverage, and position sizing are not modelled. Historical metrics are not a promise of future performance.
 
@@ -54,11 +55,11 @@ The dashboard sends the supplied cost assumptions to `POST /api/research/backtes
 
 ## Stop
 
-Close both command windows opened by `KVR_START.bat`. This stops the API polling loop and the Vite dashboard. No broker orders are active or managed by this application.
+Close both command windows opened by `KVR_START.bat`. This stops the API polling loop and the Vite dashboard. Any open broker positions remain at MT5; stopping KVR does not automatically liquidate them.
 
 ## Important
 
-M2 combines market intelligence, historical research, and an optional DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep execution disabled while validating the strategy on broker DEMO data.
+M2 combines market intelligence, historical research, and an optional DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep execution on DEMO only. Validate the basket-closing workflow and broker-reported realised P&L before promotion; collect at least 500 completed DEMO baskets before drawing strategy conclusions.
 
 
 ## Full Market Watch research batch
