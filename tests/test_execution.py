@@ -110,13 +110,13 @@ def test_engine_blocks_account_with_unprotected_open_position():
 
 
 def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
-    adapter = FakeExecutionAdapter(fail_tick_symbols={"BROKEN"})
+    adapter = FakeExecutionAdapter(fail_tick_symbols={"XAUUSD"})
     engine = DemoExecutionEngine(adapter)
-    report = engine.process([candidate("BROKEN"), candidate("HEALTHY")])
+    report = engine.process([candidate("XAUUSD"), candidate("GBPUSD")])
 
     assert report["submitted"] == 1
-    assert report["orders"][0]["symbol"] == "HEALTHY"
-    assert report["blocked"][0]["symbol"] == "BROKEN"
+    assert report["orders"][0]["symbol"] == "GBPUSD"
+    assert report["blocked"][0]["symbol"] == "XAUUSD"
     assert "simulated tick failure" in report["blocked"][0]["reason"]
 
 
