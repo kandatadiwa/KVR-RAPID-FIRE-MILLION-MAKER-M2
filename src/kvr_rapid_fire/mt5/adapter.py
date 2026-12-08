@@ -171,6 +171,9 @@ class MT5Adapter:
         symbol, ticket = str(position["symbol"]), int(position["ticket"])
         current = next((p for p in self.positions() if int(p["ticket"]) == ticket), None)
         if current is None:
+            self._closed_position_ids_by_symbol.setdefault(symbol, set()).add(
+                int(position.get("identifier", ticket))
+            )
             return {"success": True, "already_closed": True}
         info, tick = self._mt5.symbol_info(symbol), self._mt5.symbol_info_tick(symbol)
         if info is None or tick is None:
