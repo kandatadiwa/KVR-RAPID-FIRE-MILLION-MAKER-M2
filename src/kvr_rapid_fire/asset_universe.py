@@ -13,8 +13,8 @@ _SYNTHETIC_PATH_MARKERS = (
     "STEP INDICES", "JUMP INDICES", "RANGE BREAK",
     "DAILY RESET", "HYBRID INDICES", "DEX",
 )
-_BOOM_NAME = re.compile(r"\\bBOOM\\b", re.IGNORECASE)
-_CRASH_NAME = re.compile(r"\\bCRASH\\b", re.IGNORECASE)
+_BOOM_NAME = re.compile(r"\bBOOM\b", re.IGNORECASE)
+_CRASH_NAME = re.compile(r"\bCRASH\b", re.IGNORECASE)
 
 
 def _compact(value: str) -> str:
