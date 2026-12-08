@@ -7,6 +7,73 @@ from pathlib import Path
 from typing import Any, Callable
 
 
+def summarize_basket_journal(
+    journal_path: str | Path,
+    *,
+    research_sample_target: int = 500,
+) -> dict[str, Any]:
+    path = Path(journal_path)
+    records = []
+    if path.is_file():
+        with path.open(encoding="utf-8") as journal:
+            records = [json.loads(line) for line in journal if line.strip()]
+    pnl = [float(row["realised_net_pnl"]) for row in records]
+    wins = [value for value in pnl if value > 0]
+    losses = [value for value in pnl if value < 0]
+    gross_profit = sum(wins)
+    gross_loss = abs(sum(losses))
+    equity = peak = 0.0
+    max_drawdown = 0.0
+    for value in pnl:
+        equity += value
+        peak = max(peak, equity)
+        max_drawdown = max(max_drawdown, peak - equity)
+
+    def average(field: str) -> float | None:
+        values = [
+            float(row[field])
+            for row in records
+            if row.get(field) is not None
+        ]
+        return round(sum(values) / len(values), 4) if values else None
+
+    timestamps = [
+        datetime.fromisoformat(str(row["completed_at"]))
+        for row in records
+        if row.get("completed_at")
+    ]
+    elapsed_hours = (
+        max(1.0 / 60.0, (max(timestamps) - min(timestamps)).total_seconds() / 3600.0)
+        if len(timestamps) > 1
+        else None
+    )
+    count = len(records)
+    return {
+        "completed_baskets": count,
+        "research_sample_target": research_sample_target,
+        "remaining_to_target": max(0, research_sample_target - count),
+        "research_status": (
+            "READY_FOR_500_BASKET_ANALYSIS"
+            if count >= research_sample_target
+            else "COLLECTING_DEMO_BASKETS"
+        ),
+        "win_rate": round(len(wins) / count, 4) if count else None,
+        "average_profit_usd": round(sum(wins) / len(wins), 4) if wins else None,
+        "average_loss_usd": round(sum(losses) / len(losses), 4) if losses else None,
+        "expectancy_usd": round(sum(pnl) / count, 4) if count else None,
+        "profit_factor": round(gross_profit / gross_loss, 4) if gross_loss else None,
+        "net_realised_pnl_usd": round(sum(pnl), 2),
+        "max_drawdown_usd": round(max_drawdown, 2),
+        "average_time_to_target_seconds": average("time_to_target_seconds"),
+        "average_mfe_net_pnl_usd": average("mfe_net_pnl"),
+        "average_mae_net_pnl_usd": average("mae_net_pnl"),
+        "average_spread_cost_estimate_usd": average("spread_cost_estimate_usd"),
+        "average_close_slippage_points": average("close_slippage_points"),
+        "average_realised_minus_trigger_usd": average("realised_minus_trigger_pnl"),
+        "baskets_per_hour": round(count / elapsed_hours, 4) if elapsed_hours else None,
+    }
+
+
 class PerSymbolBasketHarvester:
     """Independent net-P&L basket lifecycle; one symbol can never trigger another."""
 
@@ -284,4 +351,5 @@ class PerSymbolBasketHarvester:
             "target_usd": self.target_usd,
             "baskets": baskets,
             "harvesting_symbols": sorted(self._harvesting),
+            "research": summarize_basket_journal(self.journal_path),
         }
