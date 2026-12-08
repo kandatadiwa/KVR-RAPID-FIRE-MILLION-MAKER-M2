@@ -353,6 +353,61 @@ def stop_demo_entries() -> dict[str, Any]:
     }
 
 
+@app.post("/api/execution/close")
+async def close_kvr_positions() -> dict[str, Any]:
+    """Stop new entries and close only positions submitted by this KVR engine."""
+    if not settings.execution_armed:
+        raise HTTPException(
+            status_code=403,
+            detail="Position closing is not armed in the DEMO configuration.",
+        )
+    if adapter is None or snapshot().get("connection") != "CONNECTED":
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    account = await asyncio.to_thread(adapter.account_snapshot)
+    if account.get("trade_mode") != "DEMO":
+        raise HTTPException(status_code=403, detail="KVR refuses position closing outside DEMO.")
+    update_state(trading_enabled=False, execution_mode="READ_ONLY")
+    closed: list[int] = []
+    failed: list[dict[str, Any]] = []
+    with execution_lock:
+        positions = await asyncio.to_thread(adapter.positions)
+        for position in positions:
+            if int(position.get("magic") or 0) != 26112901:
+                continue
+            ticket = int(position["ticket"])
+            try:
+                result = await asyncio.to_thread(adapter.close_position, ticket)
+                if result.get("success"):
+                    closed.append(ticket)
+                    journal.record(
+                        "MANUAL_CLOSE",
+                        symbol=position.get("symbol"),
+                        ticket=ticket,
+                        volume=position.get("volume"),
+                        reason="USER_REQUESTED_CLOSE_KVR_POSITIONS",
+                    )
+                else:
+                    failed.append({
+                        "ticket": ticket,
+                        "symbol": position.get("symbol"),
+                        "error": result.get("error", "BROKER_CLOSE_REJECTED"),
+                    })
+            except Exception as exc:
+                failed.append({
+                    "ticket": ticket,
+                    "symbol": position.get("symbol"),
+                    "error": str(exc),
+                })
+    update_state(journal_summary=journal.summary())
+    return {
+        "success": not failed,
+        "new_entries": "STOPPED",
+        "closed_tickets": closed,
+        "failed": failed,
+        "note": "Only KVR-tagged DEMO positions were targeted; manual/non-KVR positions were left untouched.",
+    }
+
+
 @app.get("/api/safety")
 def safety() -> dict[str, Any]:
     return {
