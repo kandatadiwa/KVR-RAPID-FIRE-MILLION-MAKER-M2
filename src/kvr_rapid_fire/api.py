@@ -45,7 +45,15 @@ state: dict[str, Any] = {
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
     "execution_report": None,
-    "basket_report": {"target_usd": 2.0, "symbols": []},
+    "basket_report": {
+        "target_usd": 2.0,
+        "global_portfolio": {
+            "target_usd": 5.0, "realised_pnl_since_last_harvest": 0.0,
+            "floating_net_pnl": 0.0, "combined_net_pnl": 0.0,
+            "harvest_status": "IDLE", "completed_global_harvests": 0,
+        },
+        "symbols": [],
+    },
     "journal_summary": journal.summary(),
     "entry_timeframe": "M1",
     "virtual_capital_usd": settings.virtual_capital_usd,
@@ -102,8 +110,21 @@ def _scan_once_locked() -> dict[str, Any]:
             blocked_symbols = {
                 str(item["symbol"])
                 for item in current_baskets
-                if item.get("harvest_status") == "CLOSED_PENDING_RECONCILIATION"
+                if item.get("harvest_status") in {
+                    "CLOSED_PENDING_RECONCILIATION", "GLOBAL_HARVESTING"
+                }
             }
+            global_status = (
+                snapshot().get("basket_report", {}).get("global_portfolio", {}).get(
+                    "harvest_status"
+                )
+            )
+            if global_status in {
+                "HARVESTING", "CLOSE_PARTIAL_FAILURE", "CLOSED_PENDING_RECONCILIATION"
+            }:
+                blocked_symbols.update(
+                    str(item.get("symbol", "")) for item in snapshot().get("ranked", [])
+                )
             execution_report = execution_engine.process(
                 report["ranked"], blocked_symbols=blocked_symbols
             )
@@ -134,7 +155,11 @@ def _scan_once_locked() -> dict[str, Any]:
 
 def _manage_baskets() -> dict[str, Any]:
     if basket_harvester is None or scanner is None:
-        return {"target_usd": 2.0, "symbols": []}
+        return {
+            "target_usd": 2.0,
+            "global_portfolio": {"target_usd": 5.0, "harvest_status": "IDLE"},
+            "symbols": [],
+        }
     symbols = [str(item.get("symbol", "")) for item in snapshot().get("ranked", [])]
     with execution_lock:
         report = basket_harvester.manage(
@@ -183,7 +208,7 @@ async def lifespan(_: FastAPI):
         )
         if settings.trading_enabled:
             basket_harvester = IndependentBasketHarvester(
-                adapter, target_usd=2.0, journal=journal
+                adapter, target_usd=2.0, global_target_usd=5.0, journal=journal
             )
             execution_engine = DemoExecutionEngine(
                 adapter,
@@ -277,6 +302,7 @@ def safety() -> dict[str, Any]:
             settings.trading_enabled and settings.execution_armed
         ),
         "basket_target_usd": 2.0,
+        "global_portfolio_harvest_target_usd": 5.0,
         "risk_per_trade": settings.risk_per_trade,
         "max_total_open_risk": settings.max_total_open_risk,
         "max_positions_per_asset": settings.max_positions_per_asset,

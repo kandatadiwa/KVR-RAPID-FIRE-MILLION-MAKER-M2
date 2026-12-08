@@ -92,6 +92,78 @@ def test_closed_basket_waits_for_actual_deal_reconciliation():
     assert second["realised_pnl"] == 2.0
 
 
+
+def test_global_five_dollar_target_closes_all_symbols_without_cross_symbol_leakage():
+    adapter = FakeBasketAdapter([
+        pos(1, "XAUUSD", 1.45), pos(2, "EURUSD", 1.35),
+        pos(3, "GBPUSD", 2.30),
+    ])
+    report = IndependentBasketHarvester(adapter).manage()
+    assert sorted(adapter.closed) == [1, 2, 3]
+    assert report["global_portfolio"]["harvest_status"] == "HARVESTED"
+    assert report["global_portfolio"]["target_usd"] == 5.0
+    assert report["global_portfolio"]["completed_global_harvests"] == 1
+    assert all(row["open_positions"] == 0 for row in report["symbols"])
+
+
+def test_global_target_includes_previously_realised_symbol_harvests():
+    adapter = FakeBasketAdapter([
+        pos(2, "EURUSD", 1.60), pos(3, "GBPUSD", 1.45),
+    ])
+    journal = FakeJournal()
+    journal.events.append({
+        "event": "BASKET_HARVEST", "symbol": "XAUUSD", "realised_pnl": 2.10,
+    })
+    engine = IndependentBasketHarvester(adapter, journal=journal)
+    report = engine.manage()
+    assert sorted(adapter.closed) == [2, 3]
+    assert report["global_portfolio"]["harvest_status"] == "HARVESTED"
+    assert report["global_portfolio"]["triggered_at_net_pnl"] == 5.11
+    assert report["global_portfolio"]["completed_global_harvests"] == 1
+
+
+def test_global_harvest_retries_partial_close_failures_without_reclosing_closed_tickets():
+    adapter = FakeBasketAdapter([
+        pos(1, "XAUUSD", 2.60), pos(2, "EURUSD", 2.50),
+    ], fail_tickets={2})
+    engine = IndependentBasketHarvester(adapter)
+    first = engine.manage()["global_portfolio"]
+    assert first["harvest_status"] == "CLOSE_PARTIAL_FAILURE"
+    assert adapter.closed == [1]
+    adapter.fail_tickets.clear()
+    second = engine.manage()["global_portfolio"]
+    assert second["harvest_status"] == "HARVESTED"
+    assert adapter.closed == [1, 2]
+    assert second["completed_global_harvests"] == 1
+
+
+def test_global_harvest_waits_for_deal_history_reconciliation():
+    adapter = FakeBasketAdapter([
+        pos(1, "XAUUSD", 2.60), pos(2, "EURUSD", 2.50),
+    ], unavailable_history=True)
+    engine = IndependentBasketHarvester(adapter)
+    first = engine.manage()["global_portfolio"]
+    assert first["harvest_status"] == "CLOSED_PENDING_RECONCILIATION"
+    assert first["completed_global_harvests"] == 0
+    adapter.unavailable_history = False
+    second = engine.manage()["global_portfolio"]
+    assert second["harvest_status"] == "HARVESTED"
+    assert second["completed_global_harvests"] == 1
+
+
+def test_global_harvest_cycle_resets_after_successful_portfolio_close():
+    adapter = FakeBasketAdapter([
+        pos(1, "XAUUSD", 2.60), pos(2, "EURUSD", 2.50),
+    ])
+    engine = IndependentBasketHarvester(adapter)
+    first = engine.manage()["global_portfolio"]
+    assert first["harvest_status"] == "HARVESTED"
+    assert first["realised_pnl_since_last_harvest"] == 0.0
+    adapter.open_positions = [pos(3, "GBPUSD", 0.50)]
+    second = engine.manage()["global_portfolio"]
+    assert second["harvest_status"] == "ACTIVE"
+    assert second["combined_net_pnl"] == 0.48
+
 def test_real_account_is_rejected():
     adapter = FakeBasketAdapter([pos(1, "XAUUSD", 3.0)])
     adapter.mode = "REAL"
@@ -122,6 +194,9 @@ class FakeJournal:
 
     def record(self, event, **fields):
         self.events.append({"event": event, **fields})
+
+    def rows(self):
+        return list(self.events)
 
 
 def test_harvest_journal_records_excursion_and_time_to_target():

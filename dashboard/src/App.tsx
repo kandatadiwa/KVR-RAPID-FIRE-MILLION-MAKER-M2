@@ -7,7 +7,7 @@ type Assessment = {
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -228,7 +228,7 @@ type PredictiveWalkForwardBatchReport = {
   interpretation: string;
 };
 const empty: Status = {
-  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null, basket_report: {target_usd:2,symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
+  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
@@ -732,6 +732,19 @@ export default function App() {
           Harvests/hour: {data.journal_summary?.harvest_frequency_per_hour == null ? "—" : fmt(data.journal_summary.harvest_frequency_per_hour,2)}</span>
         <button onClick={() => void downloadExecutionJournal()}>Download Execution Journal</button>
       </div>
+      <div className="research-heading">
+        <div><h3>Global Portfolio Harvest</h3><p className="muted">Combined realised symbol harvests since the last global reset + all currently floating net P&amp;L</p></div>
+        <span className="research-tag">ACCOUNT-WIDE · $5.00</span>
+      </div>
+      <div className="table-foot">
+        <span>Cycle net: {fmt(data.basket_report?.global_portfolio?.combined_net_pnl ?? 0,2)} / $5.00</span>
+        <span>Realised this cycle: {fmt(data.basket_report?.global_portfolio?.realised_pnl_since_last_harvest ?? 0,2)} · Floating now: {fmt(data.basket_report?.global_portfolio?.floating_net_pnl ?? 0,2)}</span>
+        <span>Status: {data.basket_report?.global_portfolio?.harvest_status ?? "IDLE"} · Completed global harvests: {data.basket_report?.global_portfolio?.completed_global_harvests ?? 0}</span>
+      </div>
+      {data.basket_report?.global_portfolio?.harvest_status === "HARVESTING" || data.basket_report?.global_portfolio?.harvest_status === "CLOSE_PARTIAL_FAILURE" ?
+        <div className="notice">GLOBAL $5.00 TARGET REACHED · CLOSING ALL REMAINING OPEN SYMBOL POSITIONS</div> : null}
+      {data.basket_report?.global_portfolio?.close_errors?.length ?
+        <div className="notice">{data.basket_report.global_portfolio.close_errors.map(error => error.symbol + " ticket " + error.ticket + ": " + error.error).join(" · ")}</div> : null}
       <p className="muted">
         Realised net: {fmt(data.journal_summary?.realised_net_pnl ?? 0,2)} · Max drawdown: {fmt(data.journal_summary?.max_realised_drawdown ?? 0,2)} ·
         Avg spread cost: {data.journal_summary?.average_spread_cost_usd == null ? "—" : fmt(data.journal_summary.average_spread_cost_usd,3)} ·
@@ -745,7 +758,7 @@ export default function App() {
             <td><b>{row.symbol}</b></td><td>{row.direction}</td><td>{row.open_positions}</td>
             <td className={row.floating_net_pnl >= 0 ? "positive" : "negative"}>{row.floating_net_pnl >= 0 ? "+" : ""}{fmt(row.floating_net_pnl,2)}</td>
             <td>{fmt(row.target_usd,2)}</td>
-            <td>{row.harvest_status === "HARVESTING" ? "TARGET REACHED · CLOSING" : row.harvest_status}</td>
+            <td>{row.harvest_status === "HARVESTING" ? "TARGET REACHED · CLOSING" : row.harvest_status === "GLOBAL_HARVESTING" ? "GLOBAL TARGET · CLOSING" : row.harvest_status}</td>
             <td>{row.realised_pnl >= 0 ? "+" : ""}{fmt(row.realised_pnl,2)}</td><td>{row.completed_baskets}</td><td>{row.max_favorable_excursion == null ? "—" : fmt(row.max_favorable_excursion,2)}</td><td>{row.max_adverse_excursion == null ? "—" : fmt(row.max_adverse_excursion,2)}</td><td>{row.time_to_target_seconds == null ? "—" : fmt(row.time_to_target_seconds,1) + "s"}</td>
           </tr>)}
           {!(data.basket_report?.symbols?.length) && <tr><td colSpan={11} className="empty">Basket telemetry appears when DEMO execution is armed and the API completes its first scan.</td></tr>}
