@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import json
 
-from kvr_rapid_fire.basket_harvest import PerSymbolBasketHarvester
+from kvr_rapid_fire.basket_harvest import (
+    PerSymbolBasketHarvester,
+    summarize_basket_journal,
+)
 
 
 class FakeBasketAdapter:
@@ -149,3 +152,10 @@ def test_completed_basket_journal_survives_manager_restart(tmp_path):
     assert record["spread_points_at_trigger"] == 2.0
     assert record["spread_cost_estimate_usd"] == 0.01
     assert record["close_slippage_points"] == -0.5
+
+    summary = summarize_basket_journal(journal)
+    assert summary["completed_baskets"] == 1
+    assert summary["remaining_to_target"] == 499
+    assert summary["win_rate"] == 1.0
+    assert summary["expectancy_usd"] == 2.2
+    assert summary["research_status"] == "COLLECTING_DEMO_BASKETS"
