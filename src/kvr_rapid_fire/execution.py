@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from datetime import UTC, datetime
 from typing import Any
 
 from kvr_rapid_fire.basket_harvest import PerSymbolBasketHarvester
@@ -227,6 +228,37 @@ class DemoExecutionEngine:
                 self._last_signal_bar[symbol] = signal_time
                 if not result.get("success"):
                     raise ValueError(result.get("error", "ORDER_REJECTED"))
+                self.basket_harvester.record_entry_context(symbol, {
+                    "entry_time": datetime.now(UTC).isoformat(),
+                    "signal_bar_time": signal_time,
+                    "direction": direction,
+                    "entry_price": entry,
+                    "trigger_price": trigger,
+                    "stop_loss": stop,
+                    "take_profit": target,
+                    "volume": chosen,
+                    "estimated_stop_risk_usd": round(new_risk, 4),
+                    "atr": atr_value,
+                    "ema9": candidate.get("ema9"),
+                    "ema21": candidate.get("ema21"),
+                    "ema50": candidate.get("ema50"),
+                    "entry_vs_ema9_atr": (
+                        (entry - float(candidate["ema9"])) / atr_value
+                        if candidate.get("ema9") is not None else None
+                    ),
+                    "entry_vs_ema21_atr": (
+                        (entry - float(candidate["ema21"])) / atr_value
+                        if candidate.get("ema21") is not None else None
+                    ),
+                    "entry_vs_ema50_atr": (
+                        (entry - float(candidate["ema50"])) / atr_value
+                        if candidate.get("ema50") is not None else None
+                    ),
+                    "spread": candidate.get("spread"),
+                    "spread_atr_fraction": candidate.get("spread_atr_fraction"),
+                    "score": candidate.get("score"),
+                    "regime": candidate.get("regime"),
+                })
                 report["submitted"] += 1
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
                 directions_by_symbol.setdefault(symbol, set()).add(direction)
