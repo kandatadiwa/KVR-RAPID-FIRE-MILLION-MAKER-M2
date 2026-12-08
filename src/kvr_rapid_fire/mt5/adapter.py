@@ -217,7 +217,19 @@ class MT5Adapter:
         self._closed_position_ids_by_symbol.setdefault(symbol, set()).add(
             int(current["identifier"])
         )
-        return {"success": True, "ticket": ticket, "deal": int(getattr(result, "deal", 0))}
+        fill_price = float(getattr(result, "price", price) or price)
+        point = float(info.point or tick_size)
+        signed_slippage = (
+            fill_price - price if is_buy else price - fill_price
+        ) / point
+        return {
+            "success": True,
+            "ticket": ticket,
+            "deal": int(getattr(result, "deal", 0)),
+            "requested_price": price,
+            "fill_price": fill_price,
+            "slippage_points": signed_slippage,
+        }
 
     def realised_net_for_symbol(self, symbol: str) -> float:
         """Read completed-position broker net P&L, including all costs."""
