@@ -7,7 +7,7 @@ type Assessment = {
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;close_errors?:{ticket:number;error:string}[]}[]}; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null}; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -228,7 +228,7 @@ type PredictiveWalkForwardBatchReport = {
   interpretation: string;
 };
 const empty: Status = {
-  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null, basket_report: {target_usd:2,symbols:[]},
+  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null, basket_report: {target_usd:2,symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null},
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
@@ -283,6 +283,25 @@ export default function App() {
     const timer = window.setInterval(() => void refresh(), 3000);
     return () => window.clearInterval(timer);
   }, [refresh]);
+
+  const downloadExecutionJournal = async () => {
+    try {
+      const response = await fetch("/api/journal/export", { cache: "no-store" });
+      if (!response.ok) throw new Error("Journal export failed (" + response.status + ")");
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = "KVR_execution_journal.csv";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setMessage("Execution journal exported.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Journal export failed");
+    }
+  };
 
   const runScan = async () => {
     setLoading(true); setMessage("Refreshing the full Market Watch universe…");
@@ -704,17 +723,22 @@ export default function App() {
         <div><h2>Independent Symbol Basket Harvesting</h2><p className="muted">M1 DEMO execution · each symbol managed separately · net target $2.00</p></div>
         <span className="research-tag">PER-SYMBOL</span>
       </div>
+      <div className="table-foot">
+        <span>Completed: {data.journal_summary?.completed_baskets ?? 0}/500 · Remaining: {data.journal_summary?.remaining_to_target ?? 500}</span>
+        <span>Win rate: {data.journal_summary?.win_rate == null ? "—" : formatPercent(data.journal_summary.win_rate)} · Expectancy: {data.journal_summary?.expectancy == null ? "—" : fmt(data.journal_summary.expectancy,2)}</span>
+        <button onClick={() => void downloadExecutionJournal()}>Download Execution Journal</button>
+      </div>
       <div className="table-wrap"><table>
-        <thead><tr><th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating net P&amp;L</th><th>Target</th><th>Harvest status</th><th>Realised P&amp;L</th><th>Completed baskets</th></tr></thead>
+        <thead><tr><th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating net P&amp;L</th><th>Target</th><th>Harvest status</th><th>Realised P&amp;L</th><th>Completed baskets</th><th>MFE</th><th>MAE</th><th>Time to target</th></tr></thead>
         <tbody>
           {(data.basket_report?.symbols ?? []).map(row => <tr key={row.symbol}>
             <td><b>{row.symbol}</b></td><td>{row.direction}</td><td>{row.open_positions}</td>
             <td className={row.floating_net_pnl >= 0 ? "positive" : "negative"}>{row.floating_net_pnl >= 0 ? "+" : ""}{fmt(row.floating_net_pnl,2)}</td>
             <td>{fmt(row.target_usd,2)}</td>
             <td>{row.harvest_status === "HARVESTING" ? "TARGET REACHED · CLOSING" : row.harvest_status}</td>
-            <td>{row.realised_pnl >= 0 ? "+" : ""}{fmt(row.realised_pnl,2)}</td><td>{row.completed_baskets}</td>
+            <td>{row.realised_pnl >= 0 ? "+" : ""}{fmt(row.realised_pnl,2)}</td><td>{row.completed_baskets}</td><td>{row.max_favorable_excursion == null ? "—" : fmt(row.max_favorable_excursion,2)}</td><td>{row.max_adverse_excursion == null ? "—" : fmt(row.max_adverse_excursion,2)}</td><td>{row.time_to_target_seconds == null ? "—" : fmt(row.time_to_target_seconds,1) + "s"}</td>
           </tr>)}
-          {!(data.basket_report?.symbols?.length) && <tr><td colSpan={8} className="empty">Basket telemetry appears when DEMO execution is armed and the API completes its first scan.</td></tr>}
+          {!(data.basket_report?.symbols?.length) && <tr><td colSpan={11} className="empty">Basket telemetry appears when DEMO execution is armed and the API completes its first scan.</td></tr>}
         </tbody></table></div>
         {(data.basket_report?.symbols ?? []).some(row => row.close_errors?.length) &&
           <div className="notice">{(data.basket_report?.symbols ?? []).flatMap(row => (row.close_errors ?? []).map(error => row.symbol + " ticket " + error.ticket + ": " + error.error)).join(" · ")}</div>}

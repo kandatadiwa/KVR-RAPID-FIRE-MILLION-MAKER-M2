@@ -8,6 +8,7 @@ __pycache__/
 !.env.example
 !.env.template
 *.log
+*.jsonl
 *.sqlite
 *.sqlite3
 *.db

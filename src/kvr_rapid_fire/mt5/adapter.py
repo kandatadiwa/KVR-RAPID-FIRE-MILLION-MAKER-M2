@@ -151,6 +151,7 @@ class MT5Adapter:
                 "symbol": str(row.symbol),
                 "type": "BUY" if int(row.type) == int(self._mt5.POSITION_TYPE_BUY) else "SELL",
                 "volume": float(row.volume),
+                "time": int(getattr(row, "time", 0)),
                 "price_open": float(row.price_open),
                 "sl": float(row.sl),
                 "tp": float(row.tp),
@@ -325,7 +326,12 @@ class MT5Adapter:
                 "error": f"ORDER_REJECTED: {result.retcode} {result.comment}",
             }
         ticket = int(getattr(result, "order", 0) or getattr(result, "deal", 0))
-        return {"success": True, "ticket": ticket}
+        return {
+            "success": True,
+            "ticket": ticket,
+            "requested_price": price,
+            "fill_price": float(getattr(result, "price", 0.0) or price),
+        }
 
     def shutdown(self) -> None:
         if self._connected and self._mt5 is not None:

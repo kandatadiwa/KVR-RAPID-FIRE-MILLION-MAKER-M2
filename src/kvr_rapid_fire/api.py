@@ -8,11 +8,13 @@ from datetime import UTC, datetime
 from typing import Annotated, Any
 
 from fastapi import Body, FastAPI, HTTPException, Query
+from fastapi.responses import Response
 
 from kvr_rapid_fire.basket_harvest import IndependentBasketHarvester
 from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
+from kvr_rapid_fire.execution_journal import ExecutionJournal
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.portfolio_robustness import (
@@ -33,6 +35,7 @@ from kvr_rapid_fire.safety import assert_read_only_demo
 from kvr_rapid_fire.scanner import MarketScanner
 
 settings = get_settings()
+journal = ExecutionJournal(settings.journal_path)
 configure_logging(settings.log_level)
 logger = logging.getLogger("kvr.api")
 
@@ -43,6 +46,7 @@ state: dict[str, Any] = {
     "execution_mode": "READ_ONLY",
     "execution_report": None,
     "basket_report": {"target_usd": 2.0, "symbols": []},
+    "journal_summary": journal.summary(),
     "entry_timeframe": "M1",
     "virtual_capital_usd": settings.virtual_capital_usd,
     "broker_balance": None,
@@ -133,10 +137,12 @@ def _manage_baskets() -> dict[str, Any]:
         return {"target_usd": 2.0, "symbols": []}
     symbols = [str(item.get("symbol", "")) for item in snapshot().get("ranked", [])]
     with execution_lock:
-        return basket_harvester.manage(
+        report = basket_harvester.manage(
             symbols,
-            on_status=lambda report: update_state(basket_report=report),
+            on_status=lambda value: update_state(basket_report=value),
         )
+    update_state(journal_summary=journal.summary())
+    return report
 
 
 async def basket_loop() -> None:
@@ -176,13 +182,16 @@ async def lifespan(_: FastAPI):
             min_tick_age_seconds=settings.min_tick_age_seconds,
         )
         if settings.trading_enabled:
-            basket_harvester = IndependentBasketHarvester(adapter, target_usd=2.0)
+            basket_harvester = IndependentBasketHarvester(
+                adapter, target_usd=2.0, journal=journal
+            )
             execution_engine = DemoExecutionEngine(
                 adapter,
                 risk_per_trade=settings.risk_per_trade,
                 max_total_open_risk=settings.max_total_open_risk,
                 max_positions_per_asset=settings.max_positions_per_asset,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
+                journal=journal,
             )
         update_state(
             connection="CONNECTED",
@@ -274,6 +283,20 @@ def safety() -> dict[str, Any]:
         "virtual_capital_usd": settings.virtual_capital_usd,
     }
 
+
+
+@app.get("/api/journal/summary")
+def get_journal_summary() -> dict[str, Any]:
+    return journal.summary()
+
+
+@app.get("/api/journal/export")
+def export_execution_journal() -> Response:
+    return Response(
+        content=journal.export_csv(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="KVR_execution_journal.csv"'},
+    )
 
 
 @app.post("/api/research/backtest/{symbol}")

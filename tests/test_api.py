@@ -630,3 +630,14 @@ def test_predictive_walk_forward_all_rejects_real_accounts_and_short_embargo(mon
             json={},
         )
         assert overlap.status_code == 422
+
+
+
+def test_execution_journal_endpoints_return_summary_and_csv():
+    with TestClient(app) as client:
+        summary = client.get("/api/journal/summary")
+        exported = client.get("/api/journal/export")
+    assert summary.status_code == 200
+    assert summary.json()["completion_target"] == 500
+    assert exported.status_code == 200
+    assert "text/csv" in exported.headers["content-type"]

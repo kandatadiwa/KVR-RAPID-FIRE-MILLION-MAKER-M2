@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     api_port: int = Field(default=8765, ge=1024, le=65535)
     scan_interval_seconds: int = Field(default=20, ge=5, le=300)
     basket_poll_interval_seconds: float = Field(default=1.0, ge=0.25, le=10.0)
+    journal_path: str = "data/execution_journal.jsonl"
 
     @field_validator("account_mode")
     @classmethod

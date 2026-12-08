@@ -210,3 +210,25 @@ def test_entries_wait_until_previous_basket_deal_history_is_reconciled():
         "PREVIOUS_BASKET_AWAITING_BROKER_RECONCILIATION"
     )
     assert adapter.sent == []
+
+
+class FakeJournal:
+    def __init__(self):
+        self.events = []
+
+    def record(self, event, **fields):
+        self.events.append({"event": event, **fields})
+
+
+def test_successful_entry_records_ema_spread_and_slippage_diagnostics():
+    adapter = FakeExecutionAdapter()
+    journal = FakeJournal()
+    setup = candidate("EURUSD")
+    setup.update({"ema9": 100.0, "ema21": 99.8, "ema50": 99.5, "score": 8.0})
+    report = DemoExecutionEngine(adapter, journal=journal).process([setup])
+    assert report["submitted"] == 1
+    event = journal.events[0]
+    assert event["event"] == "ENTRY"
+    assert event["symbol"] == "EURUSD"
+    assert event["ema9_touch_distance_atr"] is not None
+    assert event["spread_cost_usd"] is not None

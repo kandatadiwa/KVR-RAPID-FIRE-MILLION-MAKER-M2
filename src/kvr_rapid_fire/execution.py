@@ -16,6 +16,7 @@ class DemoExecutionEngine:
         max_positions_per_asset: int = 3,
         max_spread_atr_fraction: float = 0.15,
         magic: int = 26112901,
+        journal: Any = None,
     ) -> None:
         if risk_per_trade <= 0 or max_total_open_risk <= 0 or max_positions_per_asset < 1:
             raise ValueError("Execution risk limits must be positive.")
@@ -25,6 +26,7 @@ class DemoExecutionEngine:
         self.max_positions_per_asset = max_positions_per_asset
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.magic = magic
+        self.journal = journal
         self._last_signal_bar: dict[str, int] = {}
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
@@ -235,6 +237,58 @@ class DemoExecutionEngine:
                 if not result.get("success"):
                     raise ValueError(result.get("error", "ORDER_REJECTED"))
                 report["submitted"] += 1
+                if self.journal is not None:
+                    try:
+                        fill_price = float(result.get("fill_price") or entry)
+                        opposite_quote = bid if direction == "BUY" else ask
+                        spread_pnl = self.adapter.calculate_profit(
+                            direction, symbol, chosen, entry, opposite_quote
+                        )
+                        slippage_pnl = self.adapter.calculate_profit(
+                            direction, symbol, chosen, entry, fill_price
+                        )
+                        ema9 = float(candidate.get("ema9") or 0.0)
+                        ema21 = float(candidate.get("ema21") or 0.0)
+                        self.journal.record(
+                            "ENTRY",
+                            symbol=symbol,
+                            direction=direction,
+                            ticket=result.get("ticket"),
+                            volume=chosen,
+                            signal_bar_time=signal_time,
+                            signal_age_seconds=max(0.0, time.time() - signal_time),
+                            expected_entry_price=entry,
+                            fill_price=fill_price,
+                            spread_price=ask - bid,
+                            spread_cost_usd=(
+                                max(0.0, -float(spread_pnl))
+                                if spread_pnl is not None else None
+                            ),
+                            slippage_cost_usd=(
+                                max(0.0, -float(slippage_pnl))
+                                if slippage_pnl is not None else None
+                            ),
+                            atr=atr_value,
+                            ema9=ema9 or None,
+                            ema21=ema21 or None,
+                            ema50=candidate.get("ema50"),
+                            ema9_touch_distance_atr=(
+                                abs(entry - ema9) / atr_value if ema9 else None
+                            ),
+                            ema21_touch_distance_atr=(
+                                abs(entry - ema21) / atr_value if ema21 else None
+                            ),
+                            signal_close=candidate.get("close"),
+                            score=candidate.get("score"),
+                            regime=candidate.get("regime"),
+                            trigger_price=trigger,
+                            stop_loss=stop,
+                            take_profit=target,
+                        )
+                    except Exception as journal_error:
+                        report.setdefault("journal_errors", []).append({
+                            "symbol": symbol, "error": str(journal_error)
+                        })
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
                 directions_by_symbol.setdefault(symbol, set()).add(direction)
                 total_open_risk += new_risk

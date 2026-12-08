@@ -12,6 +12,9 @@ class FakeBasketAdapter:
         self.closed = []
         self.mode = "DEMO"
 
+    def tick(self, symbol):
+        return {"bid": 100.0, "ask": 100.01}
+
     def account_snapshot(self):
         return {"trade_mode": self.mode}
 
@@ -111,3 +114,24 @@ def test_one_position_close_exception_does_not_abort_other_symbols():
     assert rows["XAUUSD"]["harvest_status"] == "CLOSE_PARTIAL_FAILURE"
     assert rows["EURUSD"]["harvest_status"] == "HARVESTED"
     assert adapter.closed == [2, 3]
+
+
+class FakeJournal:
+    def __init__(self):
+        self.events = []
+
+    def record(self, event, **fields):
+        self.events.append({"event": event, **fields})
+
+
+def test_harvest_journal_records_excursion_and_time_to_target():
+    adapter = FakeBasketAdapter([pos(1, "XAUUSD", 2.1)])
+    journal = FakeJournal()
+    report = IndependentBasketHarvester(adapter, journal=journal).manage()
+    row = report["symbols"][0]
+    assert row["harvest_status"] == "HARVESTED"
+    event = journal.events[0]
+    assert event["event"] == "BASKET_HARVEST"
+    assert event["realised_pnl"] == 2.0
+    assert event["max_favorable_excursion"] >= 2.0
+    assert event["time_to_target_seconds"] is not None
