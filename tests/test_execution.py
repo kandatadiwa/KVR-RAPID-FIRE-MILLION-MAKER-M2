@@ -89,6 +89,28 @@ def test_engine_uses_explicit_version_magic_and_separate_journal(tmp_path):
     assert not journal.exists()
 
 
+def test_user_selected_lot_size_is_used_for_all_initial_positions():
+    adapter = FakeExecutionAdapter()
+    engine = build_engine(adapter, risk_per_trade=4.0, max_total_open_risk=15.0)
+    engine.selected_lot_size = 0.03
+
+    report = engine.process([candidate("EURUSD")])
+
+    assert report["submitted"] == 3
+    assert [order["volume"] for order in adapter.sent] == [0.03, 0.03, 0.03]
+
+
+def test_user_selected_lot_size_must_match_broker_volume_step():
+    adapter = FakeExecutionAdapter()
+    engine = build_engine(adapter, risk_per_trade=4.0, max_total_open_risk=15.0)
+    engine.selected_lot_size = 0.015
+
+    report = engine.process([candidate("EURUSD")])
+
+    assert report["submitted"] == 0
+    assert adapter.sent == []
+    assert "SELECTED_LOT_NOT_ON_BROKER_STEP" in report["blocked"][0]["reason"]
+
 def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets():
     adapter = FakeExecutionAdapter()
     engine = build_engine(adapter, risk_per_trade=1.0, max_total_open_risk=5.0)
