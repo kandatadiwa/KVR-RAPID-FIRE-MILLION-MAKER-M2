@@ -6,8 +6,14 @@ type Assessment = {
   spread: number; spread_atr_fraction: number; bars: number;
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
+type BasketStatus = {
+  symbol: string; direction: string; open_positions: number; floating_net_pnl: number;
+  target_usd: number; harvest_status: string; realised_pnl: number; completed_baskets: number;
+};
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string;
+  execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[];
+    basket_harvesting?: {target_usd:number;baskets:BasketStatus[];harvesting_symbols:string[]}} | null; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -696,6 +702,20 @@ export default function App() {
         </tbody></table></div>
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
       {data.execution_report && <p className="muted">Execution cycle: {data.execution_report.submitted} order(s) submitted · {data.execution_report.blocked.length} blocked · mode {data.execution_report.mode}</p>}
+      {data.execution_report?.basket_harvesting && <div className="panel-subsection">
+        <h3>Independent Symbol Baskets · $2.00 Net Target</h3>
+        <div className="table-wrap"><table><thead><tr>
+          <th>Symbol</th><th>Direction</th><th>Positions</th><th>Floating Net</th>
+          <th>Target</th><th>Harvest Status</th><th>Realised P&amp;L</th><th>Completed</th>
+        </tr></thead><tbody>
+          {data.execution_report.basket_harvesting.baskets.map(basket => <tr key={basket.symbol}>
+            <td>{basket.symbol}</td><td>{basket.direction}</td><td>{basket.open_positions}</td>
+            <td>{basket.floating_net_pnl.toFixed(2)}</td><td>{basket.target_usd.toFixed(2)}</td>
+            <td>{basket.harvest_status === "HARVESTING" || basket.harvest_status === "CLOSING" ? "TARGET HIT · CLOSING" : basket.harvest_status}</td>
+            <td>{basket.realised_pnl.toFixed(2)}</td><td>{basket.completed_baskets}</td>
+          </tr>)}
+        </tbody></table></div>
+      </div>}
       {data.execution_report?.blocked.length ? <div className="notice">{data.execution_report.blocked.map(item => item.symbol + ": " + item.reason).join(" · ")}</div> : null}
     </section>
 
