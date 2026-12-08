@@ -203,7 +203,7 @@ class MT5Adapter:
             deals = self._mt5.history_deals_get(position=position_id)
             if deals is None:
                 raise RuntimeError(f"Realised deal history unavailable for {position_id}: {self._mt5.last_error()}")
-            total += sum(float(getattr(d, "profit", 0..0)) + float(getattr(d, "commission", 0.0)) + float(getattr(d, "swap", 0.0)) + float(getattr(d, "fee", 0.0)) for d in deals)
+            total += sum(float(getattr(d, "profit", 0.0)) + float(getattr(d, "commission", 0.0)) + float(getattr(d, "swap", 0.0)) + float(getattr(d, "fee", 0.0)) for d in deals)
         self._closed_position_ids_by_symbol.pop(symbol, None)
         return total
     def pending_orders(self) -> list[dict[str, Any]]:
