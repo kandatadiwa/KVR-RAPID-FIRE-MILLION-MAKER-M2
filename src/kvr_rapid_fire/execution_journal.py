@@ -85,6 +85,19 @@ class ExecutionJournal:
         gross_wins = sum(wins)
         gross_losses = abs(sum(losses))
         count = len(profits)
+        basket_times: list[datetime] = []
+        for row in baskets:
+            try:
+                basket_times.append(datetime.fromisoformat(str(row["recorded_at"])))
+            except (KeyError, TypeError, ValueError):
+                continue
+        harvest_frequency = None
+        if len(basket_times) >= 2:
+            elapsed_hours = (
+                max(basket_times) - min(basket_times)
+            ).total_seconds() / 3600.0
+            if elapsed_hours > 0:
+                harvest_frequency = count / elapsed_hours
         return {
             "entry_count": len(entries),
             "completed_baskets": count,
@@ -106,4 +119,5 @@ class ExecutionJournal:
             "average_time_to_target_seconds": (
                 sum(time_values) / len(time_values) if time_values else None
             ),
+            "harvest_frequency_per_hour": harvest_frequency,
         }

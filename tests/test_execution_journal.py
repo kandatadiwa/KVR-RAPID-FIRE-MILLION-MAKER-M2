@@ -21,8 +21,14 @@ def test_journal_appends_events_and_exports_csv(tmp_path):
 
 def test_journal_summary_calculates_basket_statistics(tmp_path):
     journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
-    for value in (2.0, 2.2, -1.0):
-        journal.record("BASKET_HARVEST", realised_pnl=value, time_to_target_seconds=10)
+    for value, timestamp in zip(
+        (2.0, 2.2, -1.0),
+        ("2026-12-08T10:00:00+00:00", "2026-12-08T11:00:00+00:00", "2026-12-08T12:00:00+00:00"),
+    ):
+        journal.record(
+            "BASKET_HARVEST", realised_pnl=value,
+            time_to_target_seconds=10, recorded_at=timestamp,
+        )
     journal.record("ENTRY", spread_cost_usd=0.1, slippage_cost_usd=0.02)
 
     report = journal.summary()
@@ -33,3 +39,4 @@ def test_journal_summary_calculates_basket_statistics(tmp_path):
     assert report["max_realised_drawdown"] == 1.0
     assert report["average_spread_cost_usd"] == 0.1
     assert report["average_slippage_cost_usd"] == 0.02
+    assert report["harvest_frequency_per_hour"] == 1.5
