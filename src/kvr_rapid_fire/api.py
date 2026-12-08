@@ -295,6 +295,8 @@ async def refresh_scan() -> dict[str, Any]:
 async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> dict[str, Any]:
     """Arm new DEMO entries with a user-selected broker-valid lot size."""
     requested = payload.get("lot_size")
+    if requested is None:
+        raise HTTPException(status_code=422, detail="A numeric lot_size is required.")
     try:
         lot_size = float(requested)
     except (TypeError, ValueError) as exc:
