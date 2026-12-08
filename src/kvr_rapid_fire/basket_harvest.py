@@ -74,6 +74,8 @@ class PerSymbolBasketHarvester:
                         for row in rows
                     )
                 else:
+                    rows = []
+                    net = 0.0
                     try:
                         realised = float(adapter.realised_net_for_symbol(symbol))
                     except Exception as exc:
