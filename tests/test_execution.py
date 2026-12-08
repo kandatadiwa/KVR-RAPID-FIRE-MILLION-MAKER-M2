@@ -191,7 +191,7 @@ def test_execution_enforces_boom_buy_only_and_crash_sell_only(
         assert all(order["direction"] == direction for order in adapter.sent)
 
 
-@pytest.mark.parametrize("symbol", ["XAUUSD", "BTCUSD", "EURGBP", "US30"])
+@pytest.mark.parametrize("symbol", ["BTCUSD", "EURGBP", "US30"])
 def test_execution_blocks_symbols_outside_approved_universe(symbol):
     adapter = FakeExecutionAdapter()
     engine = build_engine(adapter)
@@ -201,6 +201,35 @@ def test_execution_blocks_symbols_outside_approved_universe(symbol):
     assert report["submitted"] == 0
     assert adapter.sent == []
     assert report["blocked"][0]["reason"] == "ASSET_NOT_IN_APPROVED_UNIVERSE"
+
+
+@pytest.mark.parametrize(("symbol", "name", "path", "direction"), [
+    ("XAUUSD", "XAUUSD", "Metals", "BUY"),
+    ("XAUUSD", "XAUUSD", "Metals", "SELL"),
+    ("Volatility 75 Index", "Volatility 75 Index", "Volatility Indices", "BUY"),
+    ("Volatility 75 Index", "Volatility 75 Index", "Volatility Indices", "SELL"),
+    ("Step Index 500", "Step Index 500", "Step Indices", "BUY"),
+    ("Step Index 500", "Step Index 500", "Step Indices", "SELL"),
+])
+def test_execution_allows_gold_and_non_boom_crash_deriv_synthetics(
+    symbol, name, path, direction,
+):
+    adapter = FakeExecutionAdapter()
+    adapter.symbol_info = lambda requested: {
+        "name": name,
+        "path": f"{path}{chr(92)}{name}",
+        "visible": True,
+        "trade_allowed": True,
+        "volume_min": 0.01,
+        "volume_step": 0.01,
+        "volume_max": 1.0,
+    }
+    engine = build_engine(adapter)
+    report = engine.process([candidate(symbol, direction)])
+
+    assert report["submitted"] == 3
+    assert len(adapter.sent) == 3
+    assert all(order["direction"] == direction for order in adapter.sent)
 
 
 def test_engine_blocks_real_account():
