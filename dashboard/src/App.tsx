@@ -7,7 +7,7 @@ type Assessment = {
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; trading_enabled?: boolean; execution_armed?: boolean; selected_lot_size?: number | null; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -228,7 +228,7 @@ type PredictiveWalkForwardBatchReport = {
   interpretation: string;
 };
 const empty: Status = {
-  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
+  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", trading_enabled: false, execution_armed: false, selected_lot_size: null, execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
@@ -240,6 +240,8 @@ export default function App() {
   const [data, setData] = useState<Status>(empty);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [lotSize, setLotSize] = useState("0.01");
+  const [executionBusy, setExecutionBusy] = useState(false);
   const [filter, setFilter] = useState("ALL");
   const [researchSymbol, setResearchSymbol] = useState("");
   const [backtestLoading, setBacktestLoading] = useState(false);
@@ -301,6 +303,40 @@ export default function App() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Journal export failed");
     }
+  };
+
+  const startExecution = async () => {
+    const value = Number(lotSize);
+    if (!Number.isFinite(value) || value <= 0) {
+      setMessage("Enter a valid lot size greater than zero.");
+      return;
+    }
+    setExecutionBusy(true);
+    try {
+      const response = await fetch("/api/execution/start", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lot_size: value })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Start failed (${response.status})`);
+      await refresh();
+      setMessage(`DEMO execution started at selected lot size ${value}. Broker volume and risk rules are checked per instrument.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not start DEMO execution.");
+    } finally { setExecutionBusy(false); }
+  };
+
+  const stopExecution = async () => {
+    setExecutionBusy(true);
+    try {
+      const response = await fetch("/api/execution/stop", { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Stop failed (${response.status})`);
+      await refresh();
+      setMessage("New entries stopped. Basket protection remains active for existing positions.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not stop new entries.");
+    } finally { setExecutionBusy(false); }
   };
 
   const runScan = async () => {
@@ -684,7 +720,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>Modification disabled</span><span>Position closing disabled</span></section>
+    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>EMA M1 entries</span><span>Basket protection active when armed</span></section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
