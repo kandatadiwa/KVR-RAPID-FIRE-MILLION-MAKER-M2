@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
     account_mode: str = "DEMO"
-    trading_enabled: bool = True
+    trading_enabled: bool = False
     execution_armed: bool = True
     risk_per_trade: float = Field(default=4.0, gt=0, le=10)
     max_total_open_risk: float = Field(default=15.0, gt=0, le=20)
