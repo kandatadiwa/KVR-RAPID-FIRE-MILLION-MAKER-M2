@@ -40,7 +40,7 @@ class PerSymbolBasketHarvester:
                 for row in rows
             )
             status = "IDLE" if not rows else "ACTIVE"
-            if rows and (symbol in self._harvesting or net >= self.target_usd):
+            if symbol in self._harvesting or (rows and net >= self.target_usd):
                 self._harvesting.add(symbol)
                 status = "HARVESTING"
                 close_errors: list[str] = []
