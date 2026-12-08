@@ -22,11 +22,30 @@ def test_start_requires_explicit_demo_execution_arming(monkeypatch):
     api.update_state(connection="CONNECTED", execution_active=False)
 
     with pytest.raises(HTTPException) as error:
-        api.start_execution()
+        api.start_execution({"lot_size": 0.01})
 
     assert error.value.status_code == 409
     assert api.snapshot()["execution_active"] is False
 
+
+def test_start_applies_selected_lot_size_to_demo_engine(monkeypatch):
+    journal = []
+    fake_engine = SimpleNamespace(_journal=lambda event, **fields: journal.append((event, fields)))
+    fake_adapter = SimpleNamespace(account_snapshot=lambda: {"trade_mode": "DEMO"})
+    monkeypatch.setattr(api, "execution_engine", fake_engine)
+    monkeypatch.setattr(api, "adapter", fake_adapter)
+    monkeypatch.setattr(api.settings, "trading_enabled", True)
+    monkeypatch.setattr(api.settings, "execution_armed", True)
+    api.update_state(connection="CONNECTED", execution_active=False)
+
+    response = api.start_execution({"lot_size": 0.03})
+
+    assert response["execution_active"] is True
+    assert response["selected_lot_size"] == 0.03
+    assert fake_engine.selected_lot_size == 0.03
+    assert api.snapshot()["selected_lot_size"] == 0.03
+    assert journal == [("CONTROL_START", {"mode": "DEMO", "selected_lot_size": 0.03})]
+    api.update_state(execution_active=False, selected_lot_size=None)
 
 def test_stop_pauses_entries_without_disabling_position_manager():
     api.update_state(execution_active=True)
