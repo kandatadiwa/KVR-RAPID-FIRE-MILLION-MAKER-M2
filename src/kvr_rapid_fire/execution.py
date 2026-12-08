@@ -13,17 +13,24 @@ class DemoExecutionEngine:
         *,
         risk_per_trade: float = 4.0,
         max_total_open_risk: float = 15.0,
-        max_positions_per_asset: int = 3,
+        max_positions_per_asset: int = 2,
+        max_total_open_positions: int = 6,
         max_spread_atr_fraction: float = 0.15,
         magic: int = 26112901,
         journal: Any = None,
     ) -> None:
-        if risk_per_trade <= 0 or max_total_open_risk <= 0 or max_positions_per_asset < 1:
-            raise ValueError("Execution risk limits must be positive.")
+        if (
+            risk_per_trade <= 0
+            or max_total_open_risk <= 0
+            or not 1 <= max_positions_per_asset <= 2
+            or not 1 <= max_total_open_positions <= 6
+        ):
+            raise ValueError("Execution limits must be positive and respect the 2-per-symbol / 6-total caps.")
         self.adapter = adapter
         self.risk_per_trade = risk_per_trade
         self.max_total_open_risk = max_total_open_risk
         self.max_positions_per_asset = max_positions_per_asset
+        self.max_total_open_positions = max_total_open_positions
         self.max_spread_atr_fraction = max_spread_atr_fraction
         self.magic = magic
         self.journal = journal
@@ -82,6 +89,7 @@ class DemoExecutionEngine:
             open_risks.append(risk)
 
         total_open_risk = sum(open_risks)
+        current_open_positions = len(positions)
         report: dict[str, Any] = {
             "mode": "DEMO_AUTO",
             "submitted": 0,
@@ -129,6 +137,12 @@ class DemoExecutionEngine:
                 report["blocked"].append({"symbol": symbol, "reason": "INVALID_SIGNAL"})
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
+                continue
+            if current_open_positions >= self.max_total_open_positions:
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "MAX_TOTAL_OPEN_POSITIONS_REACHED",
+                })
                 continue
             if positions_by_symbol.get(symbol, 0) >= self.max_positions_per_asset:
                 report["blocked"].append({
@@ -290,6 +304,8 @@ class DemoExecutionEngine:
                             "symbol": symbol, "error": str(journal_error)
                         })
                 positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+                current_open_positions += 1
+                report["open_positions"] = current_open_positions
                 directions_by_symbol.setdefault(symbol, set()).add(direction)
                 total_open_risk += new_risk
                 report["orders"].append({
@@ -302,5 +318,6 @@ class DemoExecutionEngine:
             except Exception as exc:
                 report["blocked"].append({"symbol": symbol, "reason": str(exc)})
 
+        report["open_positions_after_cycle"] = current_open_positions
         report["open_risk_after_cycle"] = round(total_open_risk, 2)
         return report

@@ -89,7 +89,7 @@ def test_engine_allows_multiple_positions_on_same_asset_below_per_asset_cap():
         "price_open": 100.0, "sl": 99.5, "tp": 101.0,
     }]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter, max_positions_per_asset=3)
+    engine = DemoExecutionEngine(adapter, max_positions_per_asset=2)
     report = engine.process([candidate("EURUSD")])
 
     assert report["submitted"] == 1
@@ -144,16 +144,16 @@ def test_engine_rechecks_live_spread_before_order_submission():
     assert adapter.sent == []
 
 
-def test_engine_caps_each_asset_at_three_open_positions_independently():
+def test_engine_caps_each_asset_at_two_open_positions_independently():
     existing = [
         {
             "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
             "price_open": 100.0, "sl": 99.5, "tp": 101.0,
         }
-        for _ in range(3)
+        for _ in range(2)
     ]
     adapter = FakeExecutionAdapter(positions=existing)
-    engine = DemoExecutionEngine(adapter, max_positions_per_asset=3)
+    engine = DemoExecutionEngine(adapter, max_positions_per_asset=2)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
     assert report["submitted"] == 1
@@ -164,6 +164,51 @@ def test_engine_caps_each_asset_at_three_open_positions_independently():
         for item in report["blocked"]
     )
 
+
+
+def test_engine_never_exceeds_six_total_positions_across_candidate_batch():
+    existing = [
+        {
+            "symbol": symbol, "type": "BUY", "volume": 0.01,
+            "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+        }
+        for symbol, count in (("EURUSD", 2), ("GBPUSD", 2), ("XAUUSD", 1))
+        for _ in range(count)
+    ]
+    adapter = FakeExecutionAdapter(positions=existing)
+    engine = DemoExecutionEngine(adapter, max_total_open_positions=6)
+    report = engine.process([
+        candidate("USDJPY", signal_time=201),
+        candidate("USDCHF", signal_time=202),
+    ])
+
+    assert report["submitted"] == 1
+    assert report["open_positions_after_cycle"] == 6
+    assert len(adapter.sent) == 1
+    assert report["blocked"][-1]["reason"] == "MAX_TOTAL_OPEN_POSITIONS_REACHED"
+
+
+def test_engine_blocks_all_new_entries_when_six_positions_already_open():
+    existing = [
+        {
+            "symbol": symbol, "type": "BUY", "volume": 0.01,
+            "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+        }
+        for symbol in ("EURUSD", "EURUSD", "GBPUSD", "GBPUSD", "XAUUSD", "XAUUSD")
+    ]
+    adapter = FakeExecutionAdapter(positions=existing)
+    report = DemoExecutionEngine(adapter).process([candidate("USDJPY")])
+
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == "MAX_TOTAL_OPEN_POSITIONS_REACHED"
+    assert adapter.sent == []
+
+
+def test_engine_rejects_configuration_that_raises_hard_position_caps():
+    with pytest.raises(ValueError, match="2-per-symbol / 6-total"):
+        DemoExecutionEngine(FakeExecutionAdapter(), max_positions_per_asset=3)
+    with pytest.raises(ValueError, match="2-per-symbol / 6-total"):
+        DemoExecutionEngine(FakeExecutionAdapter(), max_total_open_positions=7)
 
 def test_boom_and_crash_directional_restrictions_are_enforced():
     adapter = FakeExecutionAdapter()

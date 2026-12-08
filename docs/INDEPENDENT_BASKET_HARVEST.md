@@ -44,6 +44,14 @@ To start automated DEMO execution, explicitly set `TRADING_ENABLED=true` while k
 
 The basket manager polls every second by default. The existing M1 signal scan interval is unchanged.
 
+## Position-count limits
+
+- Maximum simultaneous open positions across the entire account: **6**.
+- Maximum simultaneous open positions per symbol: **2**.
+- These are hard safety ceilings in the execution engine; configuration cannot raise either ceiling.
+- The engine counts existing broker positions and successful new submissions during the same scan cycle, so a batch of candidate signals cannot overrun the account-wide limit.
+- If the account already has 6 open positions, all additional entries are blocked. If a symbol already has 2, only that symbol is blocked; other eligible symbols can still be considered until the global cap is reached.
+
 ## Execution journal and research
 
 The append-only journal is written to `data/execution_journal.jsonl` by default. It is ignored by Git and survives application restarts on the local machine.

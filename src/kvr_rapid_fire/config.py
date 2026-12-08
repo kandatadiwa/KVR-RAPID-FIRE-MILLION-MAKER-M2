@@ -14,7 +14,8 @@ class Settings(BaseSettings):
     execution_armed: bool = True
     risk_per_trade: float = Field(default=4.0, gt=0, le=10)
     max_total_open_risk: float = Field(default=15.0, gt=0, le=20)
-    max_positions_per_asset: int = Field(default=3, ge=1, le=10)
+    max_positions_per_asset: int = Field(default=2, ge=1, le=2)
+    max_total_open_positions: int = Field(default=6, ge=1, le=6)
     virtual_capital_usd: float = Field(default=100.0, gt=0)
     m1_bars: int = Field(default=300, ge=100, le=5000)
     max_spread_atr_fraction: float = Field(default=0.15, gt=0, le=1)
