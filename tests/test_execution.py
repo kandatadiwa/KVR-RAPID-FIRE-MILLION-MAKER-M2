@@ -15,7 +15,7 @@ class FakeExecutionAdapter:
         self.sent = []
 
     def account_snapshot(self):
-        return {"trade_mode": self.mode}
+        return {"trade_mode": self.mode, "currency": "USD"}
 
     def positions(self):
         return list(self.open_positions)
