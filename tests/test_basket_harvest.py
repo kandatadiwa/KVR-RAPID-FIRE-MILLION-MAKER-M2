@@ -52,7 +52,8 @@ def test_harvests_profitable_symbol_without_touching_losing_symbol():
 
     assert adapter.closed == [1]
     assert by_symbol["XAUUSD"]["harvest_status"] == "HARVESTED"
-    assert by_symbol["XAUUSD"]["floating_net_pnl"] == 2.10
+    assert by_symbol["XAUUSD"]["floating_net_pnl"] == 0.0
+    assert by_symbol["XAUUSD"]["last_basket_realised_pnl"] == 2.10
     assert by_symbol["XAUUSD"]["realised_pnl"] == 2.10
     assert by_symbol["XAUUSD"]["completed_baskets"] == 1
     assert by_symbol["EURUSD"]["harvest_status"] == "ACTIVE"
