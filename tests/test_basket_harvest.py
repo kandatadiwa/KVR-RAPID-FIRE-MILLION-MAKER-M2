@@ -1,0 +1,108 @@
+from __future__ import annotations
+
+from kvr_rapid_fire.basket_harvest import PerSymbolBasketHarvester
+
+
+class FakeBasketAdapter:
+    def __init__(self, positions):
+        self.open_positions = list(positions)
+        self.closed = []
+        self.realised = {}
+        self.fail_tickets = set()
+
+    def account_snapshot(self):
+        return {"trade_mode": "DEMO"}
+
+    def positions(self):
+        return list(self.open_positions)
+
+    def close_position(self, position):
+        ticket = position["ticket"]
+        if ticket in self.fail_tickets:
+            return {"success": False, "error": "SIMULATED_BROKER_REJECT"}
+        self.closed.append(ticket)
+        self.realised[position["symbol"]] = self.realised.get(position["symbol"], 0.0) + (
+            position.get("profit", 0.0)
+            + position.get("swap", 0.0)
+            + position.get("commission", 0.0)
+        )
+        self.open_positions = [p for p in self.open_positions if p["ticket"] != ticket]
+        return {"success": True}
+
+    def realised_net_for_symbol(self, symbol):
+        return self.realised.get(symbol, 0.0)
+
+
+def position(ticket, symbol, profit, *, swap=0.0, commission=0.0, side="BUY"):
+    return {
+        "ticket": ticket, "symbol": symbol, "type": side,
+        "profit": profit, "swap": swap, "commission": commission,
+    }
+
+
+def test_harvests_profitable_symbol_without_touching_losing_symbol():
+    adapter = FakeBasketAdapter([
+        position(1, "XAUUSD", 2.30, commission=-0.20),
+        position(2, "EURUSD", -1.50),
+    ])
+    manager = PerSymbolBasketHarvester(2.0)
+
+    report = manager.process(adapter)
+    by_symbol = {item["symbol"]: item for item in report["baskets"]}
+
+    assert adapter.closed == [1]
+    assert by_symbol["XAUUSD"]["harvest_status"] == "HARVESTED"
+    assert by_symbol["XAUUSD"]["floating_net_pnl"] == 2.10
+    assert by_symbol["XAUUSD"]["realised_pnl"] == 2.10
+    assert by_symbol["XAUUSD"]["completed_baskets"] == 1
+    assert by_symbol["EURUSD"]["harvest_status"] == "ACTIVE"
+    assert by_symbol["EURUSD"]["floating_net_pnl"] == -1.50
+    assert adapter.open_positions == [position(2, "EURUSD", -1.50)]
+
+
+def test_net_target_includes_swap_and_commission():
+    adapter = FakeBasketAdapter([
+        position(1, "GBPUSD", 2.25, swap=-0.05, commission=-0.25),
+    ])
+    report = PerSymbolBasketHarvester(2.0).process(adapter)
+    basket = report["baskets"][0]
+
+    assert basket["floating_net_pnl"] == 1.95
+    assert basket["harvest_status"] == "ACTIVE"
+    assert adapter.closed == []
+
+
+def test_partial_close_failure_retries_without_losing_harvest_state():
+    adapter = FakeBasketAdapter([
+        position(1, "XAUUSD", 1.20),
+        position(2, "XAUUSD", 1.10),
+    ])
+    adapter.fail_tickets.add(2)
+    manager = PerSymbolBasketHarvester(2.0)
+
+    first = manager.process(adapter)
+    assert first["harvesting_symbols"] == ["XAUUSD"]
+    assert first["baskets"][0]["harvest_status"] == "CLOSE_PARTIAL_FAILURE"
+    assert [p["ticket"] for p in adapter.open_positions] == [2]
+
+    adapter.fail_tickets.clear()
+    second = manager.process(adapter)
+    basket = second["baskets"][0]
+    assert basket["harvest_status"] == "HARVESTED"
+    assert basket["open_positions"] == 0
+    assert basket["completed_baskets"] == 1
+    assert second["harvesting_symbols"] == []
+    assert adapter.open_positions == []
+
+
+def test_real_account_is_rejected_before_any_close():
+    adapter = FakeBasketAdapter([position(1, "XAUUSD", 3.0)])
+    adapter.account_snapshot = lambda: {"trade_mode": "REAL"}
+
+    try:
+        PerSymbolBasketHarvester().process(adapter)
+    except RuntimeError as exc:
+        assert "not DEMO" in str(exc)
+    else:
+        raise AssertionError("REAL account must be rejected")
+    assert adapter.closed == []
