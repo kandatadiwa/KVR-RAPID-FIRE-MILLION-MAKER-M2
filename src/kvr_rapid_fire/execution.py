@@ -128,19 +128,6 @@ class DemoExecutionEngine:
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
                 continue
-            if current_open_positions + 2 > self.max_total_open_positions:
-                report["blocked"].append({
-                    "symbol": symbol,
-                    "reason": "INSUFFICIENT_ACCOUNT_SLOTS_FOR_TWO_POSITION_SETUP",
-                })
-                continue
-            if positions_by_symbol.get(symbol, 0) + 2 > self.max_positions_per_asset:
-                report["blocked"].append({
-                    "symbol": symbol,
-                    "reason": "MAX_POSITIONS_PER_ASSET_REACHED",
-                })
-                continue
-
             try:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
@@ -155,6 +142,10 @@ class DemoExecutionEngine:
                     raise ValueError("MIXED_DIRECTION_BASKET_BLOCKS_NEW_ENTRIES")
                 if existing_directions and direction not in existing_directions:
                     raise ValueError("OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN")
+                if current_open_positions + 2 > self.max_total_open_positions:
+                    raise ValueError("INSUFFICIENT_ACCOUNT_SLOTS_FOR_TWO_POSITION_SETUP")
+                if positions_by_symbol.get(symbol, 0) + 2 > self.max_positions_per_asset:
+                    raise ValueError("MAX_POSITIONS_PER_ASSET_REACHED")
                 stop = float(candidate["stop_loss"])
                 trigger = float(candidate.get("trigger_price") or 0.0)
                 live_tick = self.adapter.tick(symbol)
