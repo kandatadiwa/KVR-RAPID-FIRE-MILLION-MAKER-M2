@@ -807,8 +807,8 @@ export default function App() {
         <span className="research-tag">ACCOUNT-WIDE · $5.00</span>
       </div>
       <div className="table-foot">
-        <span>Cycle net: {fmt(data.basket_report?.global_portfolio?.combined_net_pnl ?? 0,2)} / $5.00</span>
-        <span>Realised this cycle: {fmt(data.basket_report?.global_portfolio?.realised_pnl_since_last_harvest ?? 0,2)} · Floating now: {fmt(data.basket_report?.global_portfolio?.floating_net_pnl ?? 0,2)}</span>
+        <span>Open-position net: {fmt(data.basket_report?.global_portfolio?.floating_net_pnl ?? 0,2)} / $5.00 global target</span>
+        <span>Global target uses open positions only · Per-asset target: $2.00 net</span>
         <span>Status: {data.basket_report?.global_portfolio?.harvest_status ?? "IDLE"} · Completed global harvests: {data.basket_report?.global_portfolio?.completed_global_harvests ?? 0}</span>
       </div>
       {data.basket_report?.global_portfolio?.harvest_status === "HARVESTING" || data.basket_report?.global_portfolio?.harvest_status === "CLOSE_PARTIAL_FAILURE" ?
