@@ -285,13 +285,47 @@ class DemoExecutionEngine:
                                 )
                         except Exception as rollback_exc:
                             rollback_errors.append(str(rollback_exc))
+                    partial_tickets = {
+                        int(item["ticket"])
+                        for item in submitted_results
+                        if item.get("ticket") is not None
+                    }
+                    report["orders"] = [
+                        order for order in report["orders"]
+                        if order.get("ticket") not in partial_tickets
+                    ]
+                    try:
+                        live_positions = self.adapter.positions()
+                        current_open_positions = len(live_positions)
+                        positions_by_symbol = {}
+                        directions_by_symbol = {}
+                        total_open_risk = 0.0
+                        for live_position in live_positions:
+                            live_symbol = str(live_position["symbol"])
+                            positions_by_symbol[live_symbol] = (
+                                positions_by_symbol.get(live_symbol, 0) + 1
+                            )
+                            directions_by_symbol.setdefault(
+                                live_symbol, set()
+                            ).add(str(live_position["type"]))
+                            live_risk = self._position_risk(live_position)
+                            if live_risk is None:
+                                raise ValueError("ROLLBACK_POSITION_RISK_UNVERIFIABLE")
+                            total_open_risk += live_risk
+                        report["open_positions"] = current_open_positions
+                    except Exception as refresh_error:
+                        rollback_errors.append(
+                            "POST_ROLLBACK_STATE_REFRESH_FAILED: " + str(refresh_error)
+                        )
                     if rollback_errors:
                         report.setdefault("partial_setup_failures", []).append({
                             "symbol": symbol,
-                            "tickets": [item.get("ticket") for item in submitted_results],
+                            "tickets": sorted(partial_tickets),
                             "rollback_errors": rollback_errors,
                         })
-                    raise ValueError("TWO_POSITION_SETUP_NOT_COMPLETED: " + str(submit_error))
+                    raise ValueError(
+                        "TWO_POSITION_SETUP_NOT_COMPLETED: " + str(submit_error)
+                    )
 
                 self._last_signal_bar[symbol] = signal_time
                 report["submitted"] += setup_slots
