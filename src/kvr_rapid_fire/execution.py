@@ -3,6 +3,8 @@ from __future__ import annotations
 import time
 from typing import Any
 
+from kvr_rapid_fire.instruments import classify_approved_symbol, permitted_direction
+
 
 class DemoExecutionEngine:
     """DEMO-only, account-risk-capped market execution for qualified M1 setups."""
@@ -110,22 +112,6 @@ class DemoExecutionEngine:
             positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
             directions_by_symbol.setdefault(symbol, set()).add(str(position["type"]))
 
-        forex_majors = {
-            "EURUSD", "GBPUSD", "USDJPY", "USDCHF",
-            "USDCAD", "AUDUSD", "NZDUSD",
-        }
-
-        def permitted_symbol_direction(symbol: str, direction: str) -> bool:
-            normalized = "".join(character for character in symbol.upper() if character.isalnum())
-            if "BOOM" in normalized:
-                return direction == "BUY"
-            if "CRASH" in normalized:
-                return direction == "SELL"
-            if normalized.startswith("XAUUSD"):
-                return direction in {"BUY", "SELL"}
-            return any(normalized.startswith(pair) for pair in forex_majors) and direction in {
-                "BUY", "SELL"
-            }
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
             if not candidate.get("setup"):
@@ -159,7 +145,10 @@ class DemoExecutionEngine:
                 direction = str(candidate["direction"])
                 if direction not in {"BUY", "SELL"}:
                     raise ValueError("INVALID_DIRECTION")
-                if not permitted_symbol_direction(symbol, direction):
+                symbol_info = self.adapter.symbol_info(symbol)
+                if classify_approved_symbol(symbol, symbol_info) is None:
+                    raise ValueError("SYMBOL_NOT_IN_APPROVED_TRADING_UNIVERSE")
+                if not permitted_direction(symbol, direction):
                     raise ValueError("SYMBOL_OR_DIRECTION_NOT_PERMITTED")
                 existing_directions = directions_by_symbol.get(symbol, set())
                 if len(existing_directions) > 1:
