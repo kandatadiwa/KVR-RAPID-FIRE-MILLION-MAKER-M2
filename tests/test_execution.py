@@ -158,7 +158,11 @@ def test_engine_caps_each_asset_at_two_open_positions_independently():
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
     assert report["submitted"] == 0
-    assert any(item["symbol"] == "EURUSD" and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED" for item in report["blocked"])
+    assert any(
+        item["symbol"] == "EURUSD"
+        and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
+        for item in report["blocked"]
+    )
     assert any(
         item["symbol"] == "EURUSD"
         and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
