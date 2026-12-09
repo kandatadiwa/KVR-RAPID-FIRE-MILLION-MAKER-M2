@@ -9,7 +9,7 @@ type Assessment = {
 type Status = {
   connection: string; account_mode: string; execution_mode: string; trading_enabled?: boolean; execution_armed?: boolean; selected_lot_size?: number | null; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
-  currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
+  currency: string | null; universe_count: number; market_watch_count?: number; excluded_count?: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
   last_error: string | null; scan_interval_seconds: number;
 };
@@ -731,7 +731,7 @@ export default function App() {
     <header className="topbar">
       <div><p className="eyebrow">KANDA DEVOPS · TRADING SYSTEMS</p>
         <h1>KVR RAPID FIRE <span>MILLION MAKER</span></h1>
-        <p className="muted">M2 Market Intelligence · Full Market Watch · M1 Entry Analysis</p></div>
+        <p className="muted">M2 Market Intelligence · Approved Trading Universe · M1 Entry Analysis</p></div>
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
@@ -759,7 +759,7 @@ export default function App() {
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
       <Metric label="Broker balance" value={data.broker_balance == null ? "—" : `${fmt(data.broker_balance,2)} ${data.currency ?? ""}`} sub={data.server ?? "Waiting for DEMO connection"} />
-      <Metric label="Market Watch" value={String(data.universe_count)} sub={`${data.assessed_count} instruments assessed`} />
+      <Metric label="Approved instruments" value={String(data.universe_count)} sub={`${data.assessed_count} assessed · ${data.excluded_count ?? 0} excluded from ${data.market_watch_count ?? data.universe_count} visible`} />
       <Metric label="Trend-aligned" value={String(data.eligible_count)} sub="EMA structure candidates" />
       <Metric label="Confirmed triggers" value={String(data.ranked.filter(row => row.setup).length)} sub="Pullback + breakout on closed M1" />
     </section>
@@ -771,7 +771,7 @@ export default function App() {
 
     {(message || data.last_error) && <div className="notice">{data.last_error ?? message}</div>}
     <section className="panel table-panel">
-      <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Sorted by eligibility and transparent 0–100 score</p></div>
+      <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Approved Gold, Forex majors and Deriv synthetics only · sorted by eligibility and transparent 0–100 score</p></div>
         <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
           <option value="ALL">All instruments</option><option value="ELIGIBLE">Eligible only</option><option value="BUY">BUY bias</option><option value="SELL">SELL bias</option><option value="NEUTRAL">Neutral</option>
         </select></div>
@@ -1108,7 +1108,7 @@ export default function App() {
     </section>
 
     <section className="lower-grid">
-      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>All automated entries and basket closes are guarded by DEMO account verification</li><li>Per-symbol harvest accounting includes floating profit, opening commission and swap</li></ul></article>
+      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>Only approved Gold, Forex major and Deriv synthetic instruments enter the scanner</li><li>Equities and unrelated indices are excluded before M1 history and tick requests</li><li>$100 virtual allocation kept separate from broker balance</li><li>All automated entries and basket closes are guarded by DEMO account verification</li><li>Per-symbol harvest accounting includes floating profit, opening commission and swap</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
       </article>
