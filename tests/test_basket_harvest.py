@@ -106,7 +106,7 @@ def test_global_five_dollar_target_closes_all_symbols_without_cross_symbol_leaka
     assert all(row["open_positions"] == 0 for row in report["symbols"])
 
 
-def test_global_target_includes_previously_realised_symbol_harvests():
+def test_global_target_ignores_previously_realised_symbol_harvests():
     adapter = FakeBasketAdapter([
         pos(2, "EURUSD", 1.60), pos(3, "GBPUSD", 1.45),
     ])
@@ -116,9 +116,24 @@ def test_global_target_includes_previously_realised_symbol_harvests():
     })
     engine = IndependentBasketHarvester(adapter, journal=journal)
     report = engine.manage()
+    assert adapter.closed == []
+    assert report["global_portfolio"]["harvest_status"] == "ACTIVE"
+    assert report["global_portfolio"]["floating_net_pnl"] == 3.01
+    assert report["global_portfolio"]["combined_net_pnl"] == 3.01
+    assert report["global_portfolio"]["completed_global_harvests"] == 0
+
+
+def test_global_five_dollar_target_uses_only_current_open_position_net_pnl():
+    adapter = FakeBasketAdapter([
+        pos(2, "EURUSD", 3.00), pos(3, "GBPUSD", 2.30),
+    ])
+    journal = FakeJournal()
+    journal.events.append({
+        "event": "BASKET_HARVEST", "symbol": "XAUUSD", "realised_pnl": 20.00,
+    })
+    report = IndependentBasketHarvester(adapter, journal=journal).manage()
     assert sorted(adapter.closed) == [2, 3]
-    assert report["global_portfolio"]["harvest_status"] == "HARVESTED"
-    assert report["global_portfolio"]["triggered_at_net_pnl"] == 5.11
+    assert report["global_portfolio"]["triggered_at_net_pnl"] == 5.26
     assert report["global_portfolio"]["completed_global_harvests"] == 1
 
 
