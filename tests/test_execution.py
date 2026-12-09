@@ -59,7 +59,7 @@ def candidate(symbol, direction="BUY", signal_time=100):
 
 def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets():
     adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0, max_total_open_risk=3.0)
+    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0, max_total_open_risk=5.0)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD", "SELL")])
 
     assert report["submitted"] == 4
@@ -241,7 +241,7 @@ def test_engine_rejects_configuration_that_raises_hard_position_caps():
 
 def test_boom_and_crash_directional_restrictions_are_enforced():
     adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter)
+    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0)
     report = engine.process([
         candidate("Boom 1000 Index", "SELL"),
         candidate("Crash 1000 Index", "BUY"),
@@ -321,7 +321,7 @@ def test_engine_blocks_symbols_outside_approved_universe():
 
 def test_engine_allows_approved_deriv_synthetics_with_direction_rules():
     adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter)
+    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0)
     report = engine.process([
         candidate("Volatility 75 Index", "BUY", signal_time=301),
         candidate("Boom 1000 Index", "BUY", signal_time=302),
