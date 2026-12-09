@@ -128,13 +128,13 @@ class DemoExecutionEngine:
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
                 continue
-            if current_open_positions >= self.max_total_open_positions:
+            if current_open_positions + 2 > self.max_total_open_positions:
                 report["blocked"].append({
                     "symbol": symbol,
-                    "reason": "MAX_TOTAL_OPEN_POSITIONS_REACHED",
+                    "reason": "INSUFFICIENT_ACCOUNT_SLOTS_FOR_TWO_POSITION_SETUP",
                 })
                 continue
-            if positions_by_symbol.get(symbol, 0) >= self.max_positions_per_asset:
+            if positions_by_symbol.get(symbol, 0) + 2 > self.max_positions_per_asset:
                 report["blocked"].append({
                     "symbol": symbol,
                     "reason": "MAX_POSITIONS_PER_ASSET_REACHED",
@@ -246,89 +246,78 @@ class DemoExecutionEngine:
                 if estimated is None:
                     raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
                 new_risk = max(0.0, -float(estimated))
-                if total_open_risk + new_risk > self.max_total_open_risk:
-                    raise ValueError("ACCOUNT_RISK_CAP_REACHED")
+                setup_slots = 2
+                setup_risk = new_risk * setup_slots
+                if total_open_risk + setup_risk > self.max_total_open_risk:
+                    raise ValueError("ACCOUNT_RISK_CAP_REACHED_FOR_TWO_POSITION_SETUP")
 
-                result = self.adapter.submit_market_order(
-                    symbol=symbol,
-                    direction=direction,
-                    volume=chosen,
-                    stop_loss=stop,
-                    take_profit=target,
-                    magic=self.magic,
-                    max_risk=min(
-                        self.risk_per_trade,
-                        self.max_total_open_risk - total_open_risk,
-                    ),
-                )
-                self._last_signal_bar[symbol] = signal_time
-                if not result.get("success"):
-                    raise ValueError(result.get("error", "ORDER_REJECTED"))
-                report["submitted"] += 1
-                if self.journal is not None:
-                    try:
-                        fill_price = float(result.get("fill_price") or entry)
-                        opposite_quote = bid if direction == "BUY" else ask
-                        spread_pnl = self.adapter.calculate_profit(
-                            direction, symbol, chosen, entry, opposite_quote
+                submitted_results: list[dict[str, Any]] = []
+                try:
+                    for leg in range(setup_slots):
+                        result = self.adapter.submit_market_order(
+                            symbol=symbol, direction=direction, volume=chosen,
+                            stop_loss=stop, take_profit=target, magic=self.magic,
+                            max_risk=min(self.risk_per_trade, self.max_total_open_risk - total_open_risk),
                         )
-                        slippage_pnl = self.adapter.calculate_profit(
-                            direction, symbol, chosen, entry, fill_price
-                        )
-                        ema9 = float(candidate.get("ema9") or 0.0)
-                        ema21 = float(candidate.get("ema21") or 0.0)
-                        self.journal.record(
-                            "ENTRY",
-                            symbol=symbol,
-                            direction=direction,
-                            ticket=result.get("ticket"),
-                            volume=chosen,
-                            signal_bar_time=signal_time,
-                            signal_age_seconds=max(0.0, time.time() - signal_time),
-                            expected_entry_price=entry,
-                            fill_price=fill_price,
-                            spread_price=ask - bid,
-                            spread_cost_usd=(
-                                max(0.0, -float(spread_pnl))
-                                if spread_pnl is not None else None
-                            ),
-                            slippage_cost_usd=(
-                                max(0.0, -float(slippage_pnl))
-                                if slippage_pnl is not None else None
-                            ),
-                            atr=atr_value,
-                            ema9=ema9 or None,
-                            ema21=ema21 or None,
-                            ema50=candidate.get("ema50"),
-                            ema9_touch_distance_atr=(
-                                abs(entry - ema9) / atr_value if ema9 else None
-                            ),
-                            ema21_touch_distance_atr=(
-                                abs(entry - ema21) / atr_value if ema21 else None
-                            ),
-                            signal_close=candidate.get("close"),
-                            score=candidate.get("score"),
-                            regime=candidate.get("regime"),
-                            trigger_price=trigger,
-                            stop_loss=stop,
-                            take_profit=target,
-                        )
-                    except Exception as journal_error:
-                        report.setdefault("journal_errors", []).append({
-                            "symbol": symbol, "error": str(journal_error)
+                        if not result.get("success"):
+                            raise ValueError(result.get("error", "ORDER_REJECTED"))
+                        submitted_results.append(result)
+                        total_open_risk += new_risk
+                        positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
+                        current_open_positions += 1
+                        report["orders"].append({
+                            "symbol": symbol, "direction": direction, "volume": chosen,
+                            "estimated_stop_risk": round(new_risk, 2),
+                            "ticket": result.get("ticket"), "setup_leg": leg + 1,
+                            "setup_size": setup_slots,
                         })
-                positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
-                current_open_positions += 1
+                except Exception as submit_error:
+                    rollback_errors: list[str] = []
+                    for partial in submitted_results:
+                        try:
+                            closed = self.adapter.close_position(int(partial["ticket"]))
+                            if not closed or not closed.get("success"):
+                                rollback_errors.append(str((closed or {}).get("error", "ROLLBACK_CLOSE_FAILED")))
+                        except Exception as rollback_exc:
+                            rollback_errors.append(str(rollback_exc))
+                    if rollback_errors:
+                        report.setdefault("partial_setup_failures", []).append({
+                            "symbol": symbol, "tickets": [item.get("ticket") for item in submitted_results],
+                            "rollback_errors": rollback_errors,
+                        })
+                    raise ValueError("TWO_POSITION_SETUP_NOT_COMPLETED: " + str(submit_error))
+
+                self._last_signal_bar[symbol] = signal_time
+                report["submitted"] += setup_slots
+                report["setups_completed"] = report.get("setups_completed", 0) + 1
+                if self.journal is not None:
+                    for result in submitted_results:
+                        try:
+                            fill_price = float(result.get("fill_price") or entry)
+                            opposite_quote = bid if direction == "BUY" else ask
+                            spread_pnl = self.adapter.calculate_profit(direction, symbol, chosen, entry, opposite_quote)
+                            slippage_pnl = self.adapter.calculate_profit(direction, symbol, chosen, entry, fill_price)
+                            ema9 = float(candidate.get("ema9") or 0.0)
+                            ema21 = float(candidate.get("ema21") or 0.0)
+                            self.journal.record(
+                                "ENTRY", symbol=symbol, direction=direction, ticket=result.get("ticket"),
+                                volume=chosen, signal_bar_time=signal_time,
+                                signal_age_seconds=max(0.0, time.time() - signal_time),
+                                expected_entry_price=entry, fill_price=fill_price, spread_price=ask - bid,
+                                spread_cost_usd=max(0.0, -float(spread_pnl)) if spread_pnl is not None else None,
+                                slippage_cost_usd=max(0.0, -float(slippage_pnl)) if slippage_pnl is not None else None,
+                                atr=atr_value, ema9=ema9 or None, ema21=ema21 or None,
+                                ema50=candidate.get("ema50"),
+                                ema9_touch_distance_atr=abs(entry - ema9) / atr_value if ema9 else None,
+                                ema21_touch_distance_atr=abs(entry - ema21) / atr_value if ema21 else None,
+                                signal_close=candidate.get("close"), score=candidate.get("score"),
+                                regime=candidate.get("regime"), trigger_price=trigger,
+                                stop_loss=stop, take_profit=target, setup_size=setup_slots,
+                            )
+                        except Exception as journal_error:
+                            report.setdefault("journal_errors", []).append({"symbol": symbol, "error": str(journal_error)})
                 report["open_positions"] = current_open_positions
                 directions_by_symbol.setdefault(symbol, set()).add(direction)
-                total_open_risk += new_risk
-                report["orders"].append({
-                    "symbol": symbol,
-                    "direction": direction,
-                    "volume": chosen,
-                    "estimated_stop_risk": round(new_risk, 2),
-                    "ticket": result.get("ticket"),
-                })
             except Exception as exc:
                 report["blocked"].append({"symbol": symbol, "reason": str(exc)})
 
