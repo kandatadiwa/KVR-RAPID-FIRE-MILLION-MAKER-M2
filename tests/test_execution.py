@@ -62,9 +62,10 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     engine = DemoExecutionEngine(adapter, risk_per_trade=1.0, max_total_open_risk=3.0)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD", "SELL")])
 
-    assert report["submitted"] == 2
+    assert report["submitted"] == 4
+    assert report["setups_completed"] == 2
     assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
-    assert len(adapter.sent) == 2
+    assert len(adapter.sent) == 4
 
 
 def test_engine_blocks_real_account():
@@ -92,8 +93,8 @@ def test_engine_allows_multiple_positions_on_same_asset_below_per_asset_cap():
     engine = DemoExecutionEngine(adapter, max_positions_per_asset=2)
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 1
-    assert report["orders"][0]["symbol"] == "EURUSD"
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
 
 
 def test_engine_blocks_account_with_unprotected_open_position():
@@ -114,8 +115,8 @@ def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
     engine = DemoExecutionEngine(adapter)
     report = engine.process([candidate("XAUUSD"), candidate("GBPUSD")])
 
-    assert report["submitted"] == 1
-    assert report["orders"][0]["symbol"] == "GBPUSD"
+    assert report["submitted"] == 2
+    assert {order["symbol"] for order in report["orders"]} == {"GBPUSD"}
     assert report["blocked"][0]["symbol"] == "XAUUSD"
     assert "simulated tick failure" in report["blocked"][0]["reason"]
 
@@ -156,8 +157,8 @@ def test_engine_caps_each_asset_at_two_open_positions_independently():
     engine = DemoExecutionEngine(adapter, max_positions_per_asset=2)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
-    assert report["submitted"] == 1
-    assert report["orders"][0]["symbol"] == "XAUUSD"
+    assert report["submitted"] == 0
+    assert any(item["symbol"] == "EURUSD" and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED" for item in report["blocked"])
     assert any(
         item["symbol"] == "EURUSD"
         and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
@@ -182,10 +183,10 @@ def test_engine_never_exceeds_six_total_positions_across_candidate_batch():
         candidate("USDCHF", signal_time=202),
     ])
 
-    assert report["submitted"] == 1
-    assert report["open_positions_after_cycle"] == 6
-    assert len(adapter.sent) == 1
-    assert report["blocked"][-1]["reason"] == "MAX_TOTAL_OPEN_POSITIONS_REACHED"
+    assert report["submitted"] == 0
+    assert report["open_positions_after_cycle"] == 5
+    assert len(adapter.sent) == 0
+    assert report["blocked"][0]["reason"] == "INSUFFICIENT_ACCOUNT_SLOTS_FOR_TWO_POSITION_SETUP"
 
 
 def test_engine_blocks_all_new_entries_when_six_positions_already_open():
@@ -200,7 +201,7 @@ def test_engine_blocks_all_new_entries_when_six_positions_already_open():
     report = DemoExecutionEngine(adapter).process([candidate("USDJPY")])
 
     assert report["submitted"] == 0
-    assert report["blocked"][0]["reason"] == "MAX_TOTAL_OPEN_POSITIONS_REACHED"
+    assert report["blocked"][0]["reason"] == "INSUFFICIENT_ACCOUNT_SLOTS_FOR_TWO_POSITION_SETUP"
     assert adapter.sent == []
 
 
@@ -219,7 +220,7 @@ def test_boom_and_crash_directional_restrictions_are_enforced():
         candidate("Boom 1000 Index", "BUY", 101),
         candidate("Crash 1000 Index", "SELL", 102),
     ])
-    assert report["submitted"] == 2
+    assert report["submitted"] == 4
     assert {item["symbol"] for item in adapter.sent} == {
         "Boom 1000 Index", "Crash 1000 Index"
     }
@@ -271,7 +272,7 @@ def test_successful_entry_records_ema_spread_and_slippage_diagnostics():
     setup = candidate("EURUSD")
     setup.update({"ema9": 100.0, "ema21": 99.8, "ema50": 99.5, "score": 8.0})
     report = DemoExecutionEngine(adapter, journal=journal).process([setup])
-    assert report["submitted"] == 1
+    assert report["submitted"] == 2
     event = journal.events[0]
     assert event["event"] == "ENTRY"
     assert event["symbol"] == "EURUSD"
@@ -299,8 +300,8 @@ def test_engine_allows_approved_deriv_synthetics_with_direction_rules():
         candidate("Crash 500 Index", "SELL", signal_time=303),
     ])
 
-    assert report["submitted"] == 3
-    assert len(adapter.sent) == 3
+    assert report["submitted"] == 6
+    assert len(adapter.sent) == 6
 
 
 def test_engine_blocks_wrong_boom_or_crash_direction():
