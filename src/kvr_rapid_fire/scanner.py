@@ -37,7 +37,10 @@ class MarketScanner:
             try:
                 info = self.adapter.symbol_info(symbol)
                 if classify_approved_symbol(symbol, info) is None:
-                    excluded.append({"symbol": symbol, "reason": "NOT_IN_APPROVED_TRADING_UNIVERSE"})
+                    excluded.append({
+                        "symbol": symbol,
+                        "reason": "NOT_IN_APPROVED_TRADING_UNIVERSE",
+                    })
                     continue
                 approved_symbols.append(symbol)
                 tick = self.adapter.tick(symbol)
