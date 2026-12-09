@@ -325,7 +325,7 @@ class DemoExecutionEngine:
                         })
                     raise ValueError(
                         "TWO_POSITION_SETUP_NOT_COMPLETED: " + str(submit_error)
-                    )
+                    ) from submit_error
 
                 self._last_signal_bar[symbol] = signal_time
                 report["submitted"] += setup_slots
