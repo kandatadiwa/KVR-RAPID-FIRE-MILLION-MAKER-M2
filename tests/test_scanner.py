@@ -54,7 +54,7 @@ class FakeAdapter:
 
 def test_scanner_includes_per_symbol_history_quality():
     report = MarketScanner(FakeAdapter()).scan()
-    assert report["history_quality"]["EURUSD", "AAPL.OQ", "Germany 40", "Boom 1000 Index", "Crash 500 Index"]["bar_count"] == 100
+    assert report["history_quality"]["EURUSD"]["bar_count"] == 100
     assert report["history_quality"]["EURUSD"]["gap_count"] == 0
     assert report["ranked"][0]["symbol"] == "EURUSD"\n    assert report["universe_count"] == 3\n    assert report["market_watch_count"] == 5\n    assert {row["symbol"] for row in report["excluded_symbols"]} == {"AAPL.OQ", "Germany 40"}
 
