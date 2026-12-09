@@ -34,7 +34,8 @@ class FakeAdapter:
 
     def symbol_info(self, symbol):
         return {
-            "name": symbol,\n            "trade_mode": "FULL",
+            "name": symbol,
+            "trade_mode": "FULL",
             "tick_size": 0.01,
             "tick_value": 1.0,
             "volume_min": 0.01,
@@ -56,7 +57,10 @@ def test_scanner_includes_per_symbol_history_quality():
     report = MarketScanner(FakeAdapter()).scan()
     assert report["history_quality"]["EURUSD"]["bar_count"] == 100
     assert report["history_quality"]["EURUSD"]["gap_count"] == 0
-    assert report["ranked"][0]["symbol"] == "EURUSD"\n    assert report["universe_count"] == 3\n    assert report["market_watch_count"] == 5\n    assert {row["symbol"] for row in report["excluded_symbols"]} == {"AAPL.OQ", "Germany 40"}
+    assert report["ranked"][0]["symbol"] == "EURUSD"
+    assert report["universe_count"] == 3
+    assert report["market_watch_count"] == 5
+    assert {row["symbol"] for row in report["excluded_symbols"]} == {"AAPL.OQ", "Germany 40"}
 
 
 def test_scanner_reports_history_gaps_without_aborting_scan():
