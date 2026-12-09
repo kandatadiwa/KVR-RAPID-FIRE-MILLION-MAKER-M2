@@ -277,3 +277,42 @@ def test_successful_entry_records_ema_spread_and_slippage_diagnostics():
     assert event["symbol"] == "EURUSD"
     assert event["ema9_touch_distance_atr"] is not None
     assert event["spread_cost_usd"] is not None
+
+
+
+def test_engine_blocks_symbols_outside_approved_universe():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([candidate("AAPL.OQ")])
+
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == "SYMBOL_NOT_IN_APPROVED_TRADING_UNIVERSE"
+    assert adapter.sent == []
+
+
+def test_engine_allows_approved_deriv_synthetics_with_direction_rules():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([
+        candidate("Volatility 75 Index", "BUY", signal_time=301),
+        candidate("Boom 1000 Index", "BUY", signal_time=302),
+        candidate("Crash 500 Index", "SELL", signal_time=303),
+    ])
+
+    assert report["submitted"] == 3
+    assert len(adapter.sent) == 3
+
+
+def test_engine_blocks_wrong_boom_or_crash_direction():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([
+        candidate("Boom 1000 Index", "SELL", signal_time=401),
+        candidate("Crash 500 Index", "BUY", signal_time=402),
+    ])
+
+    assert report["submitted"] == 0
+    assert all(
+        item["reason"] == "SYMBOL_OR_DIRECTION_NOT_PERMITTED"
+        for item in report["blocked"]
+    )
