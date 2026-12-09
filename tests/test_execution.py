@@ -66,6 +66,34 @@ def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets()
     assert report["setups_completed"] == 2
     assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
     assert len(adapter.sent) == 4
+    for symbol in {"EURUSD", "XAUUSD"}:
+        legs = [
+            order["setup_leg"] for order in report["orders"]
+            if order["symbol"] == symbol
+        ]
+        assert legs == [1, 2]
+
+
+def test_second_setup_leg_failure_rolls_back_first_leg():
+    class FailSecondLegAdapter(FakeExecutionAdapter):
+        def submit_market_order(self, **kwargs):
+            if len(self.sent) == 1:
+                self.sent.append(kwargs)
+                return {"success": False, "error": "simulated second-leg rejection"}
+            return super().submit_market_order(**kwargs)
+
+        def close_position(self, ticket):
+            return {"success": True, "ticket": ticket}
+
+    adapter = FailSecondLegAdapter()
+    report = DemoExecutionEngine(adapter).process([candidate("EURUSD")])
+
+    assert report["submitted"] == 0
+    assert report["orders"] == []
+    assert report["open_positions_after_cycle"] == 0
+    assert report["blocked"][0]["reason"].startswith(
+        "TWO_POSITION_SETUP_NOT_COMPLETED"
+    )
 
 
 def test_engine_blocks_real_account():
@@ -157,17 +185,13 @@ def test_engine_caps_each_asset_at_two_open_positions_independently():
     engine = DemoExecutionEngine(adapter, max_positions_per_asset=2)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
-    assert report["submitted"] == 0
-    assert any(
+    assert report["submitted"] == 2
+    assert {order["symbol"] for order in report["orders"]} == {"XAUUSD"}
+    assert sum(
         item["symbol"] == "EURUSD"
         and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
         for item in report["blocked"]
-    )
-    assert any(
-        item["symbol"] == "EURUSD"
-        and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
-        for item in report["blocked"]
-    )
+    ) == 1
 
 
 
