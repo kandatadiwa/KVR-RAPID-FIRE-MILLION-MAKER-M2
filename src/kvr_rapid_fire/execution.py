@@ -41,8 +41,8 @@ class DemoExecutionEngine:
         self.journal = journal
         self.requested_volume = requested_volume
         self._last_signal_bar: dict[str, int] = {}
-        # A successful submission reserves its symbol across scanner cycles.
-        # Keep the reservation until broker positions have been observed and
+        # Reserve the symbol before submitting either leg and keep it across
+        # scanner cycles until broker positions have been observed and
         # subsequently confirmed flat by a fresh account snapshot.
         self._reserved_symbols: set[str] = set()
         self._reservation_seen_open: set[str] = set()
@@ -79,6 +79,7 @@ class DemoExecutionEngine:
             elif (
                 reserved_symbol in self._reservation_seen_open
                 and reserved_symbol not in blocked_symbols
+                and not pending_orders
             ):
                 # Release only after MT5 has shown the basket open and a later
                 # snapshot confirms it flat, with no close reconciliation pending.
