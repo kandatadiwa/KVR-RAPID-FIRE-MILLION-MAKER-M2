@@ -59,12 +59,41 @@ def candidate(symbol, direction="BUY", signal_time=100):
 
 def test_engine_executes_qualifying_setups_across_multiple_market_watch_assets():
     adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0, max_total_open_risk=3.0)
+    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0, max_total_open_risk=5.0)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD", "SELL")])
 
-    assert report["submitted"] == 2
+    assert report["submitted"] == 4
+    assert report["setups_completed"] == 2
     assert {order["symbol"] for order in report["orders"]} == {"EURUSD", "XAUUSD"}
-    assert len(adapter.sent) == 2
+    assert len(adapter.sent) == 4
+    for symbol in {"EURUSD", "XAUUSD"}:
+        legs = [
+            order["setup_leg"] for order in report["orders"]
+            if order["symbol"] == symbol
+        ]
+        assert legs == [1, 2]
+
+
+def test_second_setup_leg_failure_rolls_back_first_leg():
+    class FailSecondLegAdapter(FakeExecutionAdapter):
+        def submit_market_order(self, **kwargs):
+            if len(self.sent) == 1:
+                self.sent.append(kwargs)
+                return {"success": False, "error": "simulated second-leg rejection"}
+            return super().submit_market_order(**kwargs)
+
+        def close_position(self, ticket):
+            return {"success": True, "ticket": ticket}
+
+    adapter = FailSecondLegAdapter()
+    report = DemoExecutionEngine(adapter).process([candidate("EURUSD")])
+
+    assert report["submitted"] == 0
+    assert report["orders"] == []
+    assert report["open_positions_after_cycle"] == 0
+    assert report["blocked"][0]["reason"].startswith(
+        "TWO_POSITION_SETUP_NOT_COMPLETED"
+    )
 
 
 def test_engine_blocks_real_account():
@@ -92,8 +121,8 @@ def test_engine_allows_multiple_positions_on_same_asset_below_per_asset_cap():
     engine = DemoExecutionEngine(adapter, max_positions_per_asset=2)
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 1
-    assert report["orders"][0]["symbol"] == "EURUSD"
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
 
 
 def test_engine_blocks_account_with_unprotected_open_position():
@@ -114,8 +143,8 @@ def test_one_asset_execution_error_does_not_block_other_market_watch_assets():
     engine = DemoExecutionEngine(adapter)
     report = engine.process([candidate("XAUUSD"), candidate("GBPUSD")])
 
-    assert report["submitted"] == 1
-    assert report["orders"][0]["symbol"] == "GBPUSD"
+    assert report["submitted"] == 2
+    assert {order["symbol"] for order in report["orders"]} == {"GBPUSD"}
     assert report["blocked"][0]["symbol"] == "XAUUSD"
     assert "simulated tick failure" in report["blocked"][0]["reason"]
 
@@ -156,13 +185,13 @@ def test_engine_caps_each_asset_at_two_open_positions_independently():
     engine = DemoExecutionEngine(adapter, max_positions_per_asset=2)
     report = engine.process([candidate("EURUSD"), candidate("XAUUSD")])
 
-    assert report["submitted"] == 1
-    assert report["orders"][0]["symbol"] == "XAUUSD"
-    assert any(
+    assert report["submitted"] == 2
+    assert {order["symbol"] for order in report["orders"]} == {"XAUUSD"}
+    assert sum(
         item["symbol"] == "EURUSD"
         and item["reason"] == "MAX_POSITIONS_PER_ASSET_REACHED"
         for item in report["blocked"]
-    )
+    ) == 1
 
 
 
@@ -182,10 +211,10 @@ def test_engine_never_exceeds_six_total_positions_across_candidate_batch():
         candidate("USDCHF", signal_time=202),
     ])
 
-    assert report["submitted"] == 1
-    assert report["open_positions_after_cycle"] == 6
-    assert len(adapter.sent) == 1
-    assert report["blocked"][-1]["reason"] == "MAX_TOTAL_OPEN_POSITIONS_REACHED"
+    assert report["submitted"] == 0
+    assert report["open_positions_after_cycle"] == 5
+    assert len(adapter.sent) == 0
+    assert report["blocked"][0]["reason"] == "INSUFFICIENT_ACCOUNT_SLOTS_FOR_TWO_POSITION_SETUP"
 
 
 def test_engine_blocks_all_new_entries_when_six_positions_already_open():
@@ -200,7 +229,7 @@ def test_engine_blocks_all_new_entries_when_six_positions_already_open():
     report = DemoExecutionEngine(adapter).process([candidate("USDJPY")])
 
     assert report["submitted"] == 0
-    assert report["blocked"][0]["reason"] == "MAX_TOTAL_OPEN_POSITIONS_REACHED"
+    assert report["blocked"][0]["reason"] == "INSUFFICIENT_ACCOUNT_SLOTS_FOR_TWO_POSITION_SETUP"
     assert adapter.sent == []
 
 
@@ -212,14 +241,14 @@ def test_engine_rejects_configuration_that_raises_hard_position_caps():
 
 def test_boom_and_crash_directional_restrictions_are_enforced():
     adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter)
+    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0)
     report = engine.process([
         candidate("Boom 1000 Index", "SELL"),
         candidate("Crash 1000 Index", "BUY"),
         candidate("Boom 1000 Index", "BUY", 101),
         candidate("Crash 1000 Index", "SELL", 102),
     ])
-    assert report["submitted"] == 2
+    assert report["submitted"] == 4
     assert {item["symbol"] for item in adapter.sent} == {
         "Boom 1000 Index", "Crash 1000 Index"
     }
@@ -241,6 +270,74 @@ def test_opposite_direction_is_blocked_when_symbol_basket_is_open():
     assert report["blocked"][0]["reason"] == (
         "OPPOSITE_DIRECTION_POSITION_ALREADY_OPEN"
     )
+
+
+def test_symbol_reservation_blocks_new_setup_while_mt5_position_snapshot_lags():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+
+    first = engine.process([candidate("EURUSD", signal_time=501)])
+    assert first["submitted"] == 2
+
+    # Simulate order acknowledgements arriving before MT5 exposes positions.
+    second = engine.process([candidate("EURUSD", signal_time=502)])
+    assert second["submitted"] == 0
+    assert second["blocked"][0]["reason"] == (
+        "SYMBOL_BASKET_RESERVED_PENDING_BROKER_RECONCILIATION"
+    )
+    assert len(adapter.sent) == 2
+
+
+def test_symbol_reservation_releases_only_after_open_then_confirmed_flat():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+
+    first = engine.process([candidate("EURUSD", signal_time=601)])
+    assert first["submitted"] == 2
+
+    adapter.open_positions = [
+        {
+            "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+            "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+        },
+        {
+            "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+            "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+        },
+    ]
+    while_open = engine.process([candidate("EURUSD", signal_time=602)])
+    assert while_open["submitted"] == 0
+    assert while_open["blocked"][0]["reason"] == (
+        "SYMBOL_BASKET_RESERVED_PENDING_BROKER_RECONCILIATION"
+    )
+
+    adapter.open_positions = []
+    after_flat = engine.process([candidate("EURUSD", signal_time=603)])
+    assert after_flat["submitted"] == 2
+
+
+def test_symbol_reservation_is_not_released_while_close_reconciliation_is_pending():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    assert engine.process([candidate("GBPUSD", signal_time=701)])["submitted"] == 2
+    adapter.open_positions = [{
+        "symbol": "GBPUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+    }]
+    engine.process([candidate("GBPUSD", signal_time=702)])
+    adapter.open_positions = []
+
+    pending = engine.process(
+        [candidate("GBPUSD", signal_time=703)],
+        blocked_symbols={"GBPUSD"},
+    )
+    assert pending["submitted"] == 0
+    assert pending["blocked"][0]["reason"] == (
+        "PREVIOUS_BASKET_AWAITING_BROKER_RECONCILIATION"
+    )
+
+    released = engine.process([candidate("GBPUSD", signal_time=704)])
+    assert released["submitted"] == 2
 
 
 def test_entries_wait_until_previous_basket_deal_history_is_reconciled():
@@ -271,9 +368,98 @@ def test_successful_entry_records_ema_spread_and_slippage_diagnostics():
     setup = candidate("EURUSD")
     setup.update({"ema9": 100.0, "ema21": 99.8, "ema50": 99.5, "score": 8.0})
     report = DemoExecutionEngine(adapter, journal=journal).process([setup])
-    assert report["submitted"] == 1
+    assert report["submitted"] == 2
     event = journal.events[0]
     assert event["event"] == "ENTRY"
     assert event["symbol"] == "EURUSD"
     assert event["ema9_touch_distance_atr"] is not None
     assert event["spread_cost_usd"] is not None
+
+
+
+def test_engine_blocks_symbols_outside_approved_universe():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([candidate("AAPL.OQ")])
+
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == "SYMBOL_NOT_IN_APPROVED_TRADING_UNIVERSE"
+    assert adapter.sent == []
+
+
+def test_engine_allows_approved_deriv_synthetics_with_direction_rules():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0)
+    report = engine.process([
+        candidate("Volatility 75 Index", "BUY", signal_time=301),
+        candidate("Boom 1000 Index", "BUY", signal_time=302),
+        candidate("Crash 500 Index", "SELL", signal_time=303),
+    ])
+
+    assert report["submitted"] == 6
+    assert len(adapter.sent) == 6
+
+
+def test_engine_blocks_wrong_boom_or_crash_direction():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    report = engine.process([
+        candidate("Boom 1000 Index", "SELL", signal_time=401),
+        candidate("Crash 500 Index", "BUY", signal_time=402),
+    ])
+
+    assert report["submitted"] == 0
+    assert all(
+        item["reason"] == "SYMBOL_OR_DIRECTION_NOT_PERMITTED"
+        for item in report["blocked"]
+    )
+
+
+def test_repeated_ready_signal_is_reported_instead_of_silently_skipped():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    setup = candidate("EURUSD", signal_time=777)
+
+    first = engine.process([setup])
+    second = engine.process([setup])
+
+    assert first["submitted"] == 2
+    assert second["submitted"] == 0
+    assert second["blocked"] == [{
+        "symbol": "EURUSD",
+        "reason": "SIGNAL_ALREADY_PROCESSED_THIS_M1_BAR",
+    }]
+    assert len(adapter.sent) == 2
+
+
+def test_selected_lot_falls_back_to_broker_second_smallest_when_risk_is_too_high():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(
+        adapter,
+        risk_per_trade=4.0,
+        max_total_open_risk=15.0,
+        requested_volume=0.8,
+    )
+
+    report = engine.process([candidate("EURUSD")])
+
+    assert report["submitted"] == 2
+    assert [order["volume"] for order in report["orders"]] == [0.02, 0.02]
+    assert all(order["requested_volume"] == 0.8 for order in report["orders"])
+    assert all(order["lot_fallback_used"] is True for order in report["orders"])
+
+
+def test_selected_lot_is_kept_when_it_fits_risk_cap():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(
+        adapter,
+        risk_per_trade=5.0,
+        max_total_open_risk=15.0,
+        requested_volume=0.8,
+    )
+
+    report = engine.process([candidate("EURUSD")])
+
+    assert report["submitted"] == 2
+    assert [order["volume"] for order in report["orders"]] == [0.8, 0.8]
+    assert all(order["lot_fallback_used"] is False for order in report["orders"])

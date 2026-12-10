@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Assessment = {
-  symbol: string; eligible: boolean; setup: boolean; reason: string; direction: string; regime: string;
+  symbol: string; eligible: boolean; setup: boolean; reason: string; direction: string; regime: string; execution_status?: string; execution_reason?: string;
   score: number; close: number; atr: number; ema9: number; ema21: number; ema50: number;
   spread: number; spread_atr_fraction: number; bars: number;
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; trading_enabled?: boolean; execution_armed?: boolean; selected_lot_size?: number | null; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {entry_count:number;completed_baskets:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
-  currency: string | null; universe_count: number; assessed_count: number; eligible_count: number;
+  currency: string | null; universe_count: number; market_watch_count?: number; excluded_count?: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
   last_error: string | null; scan_interval_seconds: number;
+  configuration_warnings?: {setting:string;requested:number;effective:number;reason:string}[];
 };
 type BacktestMetric = {
   sample_count: number; mean_forward_return: number; win_rate: number;
@@ -228,10 +229,10 @@ type PredictiveWalkForwardBatchReport = {
   interpretation: string;
 };
 const empty: Status = {
-  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
+  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", trading_enabled: false, execution_armed: false, selected_lot_size: null, execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
-  errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
+  errors: [], last_scan: null, last_error: null, scan_interval_seconds: 3
 };
 const fmt = (value: number, digits = 5) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 const formatPercent = (value: number) => `${(value * 100).toFixed(3)}%`;
@@ -240,6 +241,8 @@ export default function App() {
   const [data, setData] = useState<Status>(empty);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [lotSize, setLotSize] = useState("0.01");
+  const [executionBusy, setExecutionBusy] = useState(false);
   const [filter, setFilter] = useState("ALL");
   const [researchSymbol, setResearchSymbol] = useState("");
   const [backtestLoading, setBacktestLoading] = useState(false);
@@ -301,6 +304,55 @@ export default function App() {
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Journal export failed");
     }
+  };
+
+  const startExecution = async () => {
+    const value = Number(lotSize);
+    if (!Number.isFinite(value) || value <= 0) {
+      setMessage("Enter a valid lot size greater than zero.");
+      return;
+    }
+    setExecutionBusy(true);
+    try {
+      const response = await fetch("/api/execution/start", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ lot_size: value })
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Start failed (${response.status})`);
+      await refresh();
+      setMessage(`DEMO execution started at selected lot size ${value}. Broker volume and risk rules are checked per instrument.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not start DEMO execution.");
+    } finally { setExecutionBusy(false); }
+  };
+
+  const stopExecution = async () => {
+    setExecutionBusy(true);
+    try {
+      const response = await fetch("/api/execution/stop", { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Stop failed (${response.status})`);
+      await refresh();
+      setMessage("New entries stopped. Basket protection remains active for existing positions.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not stop new entries.");
+    } finally { setExecutionBusy(false); }
+  };
+
+  const closeKvrPositions = async () => {
+    if (!window.confirm("Stop new entries and close all KVR-tagged DEMO positions? Manual/non-KVR positions will not be touched.")) return;
+    setExecutionBusy(true);
+    try {
+      const response = await fetch("/api/execution/close", { method: "POST" });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.detail ?? `Close failed (${response.status})`);
+      await refresh();
+      const errors = (body.failed ?? []).length;
+      setMessage(`KVR close request finished: ${(body.closed_tickets ?? []).length} closed, ${errors} failed. New entries are stopped.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Could not close KVR positions.");
+    } finally { setExecutionBusy(false); }
   };
 
   const runScan = async () => {
@@ -680,16 +732,35 @@ export default function App() {
     <header className="topbar">
       <div><p className="eyebrow">KANDA DEVOPS · TRADING SYSTEMS</p>
         <h1>KVR RAPID FIRE <span>MILLION MAKER</span></h1>
-        <p className="muted">M2 Market Intelligence · Full Market Watch · M1 Entry Analysis</p></div>
+        <p className="muted">M2 Market Intelligence · Approved Trading Universe · M1 Entry Analysis</p></div>
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>Modification disabled</span><span>Position closing disabled</span></section>
+    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>EMA M1 entries</span><span>Basket protection active when armed</span></section>
+
+    <section className="panel execution-controls">
+      <div className="research-heading">
+        <div><h2>DEMO Execution Controls</h2><p className="muted">Choose lot size before starting. Broker volume rules and existing risk limits are enforced on every order.</p></div>
+        <span className="research-tag">{data.trading_enabled ? "EXECUTING DEMO" : "ENTRIES STOPPED"}</span>
+      </div>
+      <div className="research-controls">
+        <label>Lot size (lots)
+          <input aria-label="Selected lot size" type="number" min="0.001" step="0.001" value={lotSize} onChange={e => setLotSize(e.target.value)} disabled={!!data.trading_enabled || executionBusy} />
+        </label>
+        <button onClick={() => void startExecution()} disabled={!connected || !data.execution_armed || !!data.trading_enabled || executionBusy}>
+          {executionBusy ? "Please wait…" : "Start DEMO"}
+        </button>
+        <button className="secondary" onClick={() => void stopExecution()} disabled={!data.trading_enabled || executionBusy}>Stop New Entries</button>
+        <button className="secondary" onClick={() => void closeKvrPositions()} disabled={!connected || !data.execution_armed || executionBusy}>Close KVR Positions</button>
+        <button className="secondary" onClick={() => void downloadExecutionJournal()}>Download Journal</button>
+      </div>
+      <p className="muted">Selected lot: {data.selected_lot_size ?? "Not set"} · Entry timeframe: M1 · Account mode: DEMO only · Stop keeps basket protection active for open positions.</p>
+    </section>
 
     <section className="metrics">
       <Metric label="Virtual allocation" value={`$${fmt(data.virtual_capital_usd,2)}`} sub="Strategy ledger · isolated" />
       <Metric label="Broker balance" value={data.broker_balance == null ? "—" : `${fmt(data.broker_balance,2)} ${data.currency ?? ""}`} sub={data.server ?? "Waiting for DEMO connection"} />
-      <Metric label="Market Watch" value={String(data.universe_count)} sub={`${data.assessed_count} instruments assessed`} />
+      <Metric label="Approved instruments" value={String(data.universe_count)} sub={`${data.assessed_count} assessed · ${data.excluded_count ?? 0} excluded from ${data.market_watch_count ?? data.universe_count} visible`} />
       <Metric label="Trend-aligned" value={String(data.eligible_count)} sub="EMA structure candidates" />
       <Metric label="Confirmed triggers" value={String(data.ranked.filter(row => row.setup).length)} sub="Pullback + breakout on closed M1" />
     </section>
@@ -700,18 +771,20 @@ export default function App() {
     </section>
 
     {(message || data.last_error) && <div className="notice">{data.last_error ?? message}</div>}
+    {data.configuration_warnings?.length ? <div className="notice">Configuration safety adjustments: {data.configuration_warnings.map(item => `${item.setting}: requested ${item.requested}, effective ${item.effective}`).join(" · ")}. KVR keeps your requested values visible but enforces the agreed safety ceilings.</div> : null}
     <section className="panel table-panel">
-      <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Sorted by eligibility and transparent 0–100 score</p></div>
+      <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Approved Gold, Forex majors and Deriv synthetics only · sorted by eligibility and transparent 0–100 score</p></div>
         <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
           <option value="ALL">All instruments</option><option value="ELIGIBLE">Eligible only</option><option value="BUY">BUY bias</option><option value="SELL">SELL bias</option><option value="NEUTRAL">Neutral</option>
         </select></div>
-      <div className="table-wrap"><table><thead><tr><th>#</th><th>Instrument</th><th>Status</th><th>Trigger</th><th>Bias</th><th>Regime</th><th>Score</th><th>Close</th><th>ATR(14)</th><th>Spread/ATR</th><th>Data gaps</th><th>Max gap (s)</th><th>Bad OHLC</th><th>Assessment</th></tr></thead>
+      <div className="table-wrap"><table><thead><tr><th>#</th><th>Instrument</th><th>Status</th><th>Trigger</th><th>Execution</th><th>Bias</th><th>Regime</th><th>Score</th><th>Close</th><th>ATR(14)</th><th>Spread/ATR</th><th>Data gaps</th><th>Max gap (s)</th><th>Bad OHLC</th><th>Assessment</th></tr></thead>
         <tbody>{visible.map((row,index) => <tr key={row.symbol}><td>{index+1}</td><td className="symbol">{row.symbol}</td>
           <td><span className={`pill ${row.eligible ? "eligible" : "rejected"}`}>{row.eligible ? "TREND" : "FILTERED"}</span></td>
           <td><span className={`pill ${row.setup ? "eligible" : "rejected"}`}>{row.setup ? "READY" : "WAIT"}</span></td>
+          <td title={row.execution_reason ?? row.reason}><span className={`pill ${row.execution_status === "SUBMITTED" ? "eligible" : row.execution_status === "BLOCKED" || row.execution_status === "READY_BUT_READ_ONLY" ? "rejected" : "neutral"}`}>{row.execution_status ?? "SCANNING"}</span></td>
           <td className={row.direction.toLowerCase()}>{row.direction}</td><td>{row.regime}</td><td className="score">{fmt(row.score,1)}</td>
           <td>{fmt(row.close)}</td><td>{fmt(row.atr)}</td><td>{fmt(row.spread_atr_fraction,3)}</td><td>{row.history_quality?.gap_count ?? "—"}</td><td>{row.history_quality?.max_gap_seconds ?? "—"}</td><td>{row.history_quality?.invalid_ohlc_count ?? "—"}</td><td className="reason">{row.reason}</td></tr>)}
-          {!visible.length && <tr><td colSpan={14} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
+          {!visible.length && <tr><td colSpan={15} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
         </tbody></table></div>
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
       {data.execution_report && <p className="muted">Execution cycle: {data.execution_report.submitted} order(s) submitted · {data.execution_report.blocked.length} blocked · mode {data.execution_report.mode}</p>}
@@ -737,8 +810,8 @@ export default function App() {
         <span className="research-tag">ACCOUNT-WIDE · $5.00</span>
       </div>
       <div className="table-foot">
-        <span>Cycle net: {fmt(data.basket_report?.global_portfolio?.combined_net_pnl ?? 0,2)} / $5.00</span>
-        <span>Realised this cycle: {fmt(data.basket_report?.global_portfolio?.realised_pnl_since_last_harvest ?? 0,2)} · Floating now: {fmt(data.basket_report?.global_portfolio?.floating_net_pnl ?? 0,2)}</span>
+        <span>Open-position net: {fmt(data.basket_report?.global_portfolio?.floating_net_pnl ?? 0,2)} / $5.00 global target</span>
+        <span>Global target uses open positions only · Per-asset target: $2.00 net</span>
         <span>Status: {data.basket_report?.global_portfolio?.harvest_status ?? "IDLE"} · Completed global harvests: {data.basket_report?.global_portfolio?.completed_global_harvests ?? 0}</span>
       </div>
       {data.basket_report?.global_portfolio?.harvest_status === "HARVESTING" || data.basket_report?.global_portfolio?.harvest_status === "CLOSE_PARTIAL_FAILURE" ?
@@ -1038,7 +1111,7 @@ export default function App() {
     </section>
 
     <section className="lower-grid">
-      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>All visible Market Watch symbols discovered dynamically</li><li>$100 virtual allocation kept separate from broker balance</li><li>All automated entries and basket closes are guarded by DEMO account verification</li><li>Per-symbol harvest accounting includes floating profit, opening commission and swap</li></ul></article>
+      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>Only approved Gold, Forex major and Deriv synthetic instruments enter the scanner</li><li>Equities and unrelated indices are excluded before M1 history and tick requests</li><li>$100 virtual allocation kept separate from broker balance</li><li>All automated entries and basket closes are guarded by DEMO account verification</li><li>Per-symbol harvest accounting includes floating profit, opening commission and swap</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
       </article>

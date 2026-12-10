@@ -132,9 +132,9 @@ class IndependentBasketHarvester:
             global_state["triggered_at_net_pnl"] = None
 
         floating = round(sum(self._net(position) for position in positions), 2)
-        combined = round(
-            float(global_state["realised_pnl_since_last_harvest"]) + floating, 2
-        )
+        # Portfolio harvest uses only currently open KVR positions.
+        # Previously realised symbol harvests never contribute to this trigger.
+        combined = floating
         global_state["floating_net_pnl"] = floating
         global_state["combined_net_pnl"] = combined
         must_retry = global_state["harvest_status"] in {
@@ -231,9 +231,7 @@ class IndependentBasketHarvester:
             state["close_errors"] = []
 
         global_realised = round(sum(realised_by_symbol.values()), 2)
-        cycle_total = round(
-            float(global_state["realised_pnl_since_last_harvest"]), 2
-        )
+        cycle_total = round(float(global_state["triggered_at_net_pnl"] or 0.0), 2)
         global_state["completed_global_harvests"] += 1
         global_state["harvest_status"] = "HARVESTED"
         global_state["last_realised_pnl"] = global_realised
