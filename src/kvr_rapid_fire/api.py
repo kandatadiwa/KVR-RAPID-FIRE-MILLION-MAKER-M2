@@ -142,9 +142,38 @@ def _scan_once_locked() -> dict[str, Any]:
             )
         report["execution_mode"] = "DEMO_AUTO"
         report["execution"] = execution_report
+        submitted_symbols = {
+            str(order.get("symbol", "")) for order in execution_report.get("orders", [])
+        }
+        blocked_reasons = {
+            str(item.get("symbol", "")): str(item.get("reason", "EXECUTION_BLOCKED"))
+            for item in execution_report.get("blocked", [])
+        }
+        for candidate in report["ranked"]:
+            symbol = str(candidate.get("symbol", ""))
+            if not candidate.get("setup"):
+                candidate["execution_status"] = "WAITING_FOR_SETUP"
+                candidate["execution_reason"] = candidate.get("reason")
+            elif symbol in submitted_symbols:
+                candidate["execution_status"] = "SUBMITTED"
+                candidate["execution_reason"] = "TWO_POSITION_SETUP_SUBMITTED"
+            elif symbol in blocked_reasons:
+                candidate["execution_status"] = "BLOCKED"
+                candidate["execution_reason"] = blocked_reasons[symbol]
+            else:
+                candidate["execution_status"] = "NOT_SUBMITTED"
+                candidate["execution_reason"] = "NO_EXECUTION_RESULT_RECORDED"
     else:
         report["execution_mode"] = "READ_ONLY"
         report["execution"] = {"mode": "READ_ONLY", "submitted": 0, "blocked": []}
+        for candidate in report["ranked"]:
+            candidate["execution_status"] = (
+                "READY_BUT_READ_ONLY" if candidate.get("setup") else "WAITING_FOR_SETUP"
+            )
+            candidate["execution_reason"] = (
+                "TRADING_DISABLED_OR_NOT_ARMED" if candidate.get("setup")
+                else candidate.get("reason")
+            )
     update_state(
         connection="CONNECTED",
         account_mode="DEMO",
