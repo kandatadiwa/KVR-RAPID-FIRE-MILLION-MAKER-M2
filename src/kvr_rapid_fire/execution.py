@@ -41,6 +41,11 @@ class DemoExecutionEngine:
         self.journal = journal
         self.requested_volume = requested_volume
         self._last_signal_bar: dict[str, int] = {}
+        # A successful submission reserves its symbol across scanner cycles.
+        # Keep the reservation until broker positions have been observed and
+        # subsequently confirmed flat by a fresh account snapshot.
+        self._reserved_symbols: set[str] = set()
+        self._reservation_seen_open: set[str] = set()
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
         stop = float(position.get("sl") or 0.0)
@@ -66,6 +71,19 @@ class DemoExecutionEngine:
             raise RuntimeError("Execution blocked: account is not DEMO.")
         positions = self.adapter.positions()
         pending_orders = self.adapter.pending_orders()
+        blocked_symbols = {str(item) for item in (blocked_symbols or set())}
+        open_symbols = {str(position["symbol"]) for position in positions}
+        for reserved_symbol in tuple(self._reserved_symbols):
+            if reserved_symbol in open_symbols:
+                self._reservation_seen_open.add(reserved_symbol)
+            elif (
+                reserved_symbol in self._reservation_seen_open
+                and reserved_symbol not in blocked_symbols
+            ):
+                # Release only after MT5 has shown the basket open and a later
+                # snapshot confirms it flat, with no close reconciliation pending.
+                self._reserved_symbols.discard(reserved_symbol)
+                self._reservation_seen_open.discard(reserved_symbol)
         if pending_orders:
             return {
                 "mode": "DEMO_AUTO",
@@ -120,6 +138,12 @@ class DemoExecutionEngine:
                 report["blocked"].append({
                     "symbol": symbol,
                     "reason": "PREVIOUS_BASKET_AWAITING_BROKER_RECONCILIATION",
+                })
+                continue
+            if symbol in self._reserved_symbols:
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "SYMBOL_BASKET_RESERVED_PENDING_BROKER_RECONCILIATION",
                 })
                 continue
             signal_time = int(candidate.get("signal_bar_time") or 0)
@@ -347,6 +371,9 @@ class DemoExecutionEngine:
                         "TWO_POSITION_SETUP_NOT_COMPLETED: " + str(submit_error)
                     ) from submit_error
 
+                # Reserve immediately after the complete two-leg submission;
+                # broker position snapshots can lag the order acknowledgements.
+                self._reserved_symbols.add(symbol)
                 self._last_signal_bar[symbol] = signal_time
                 report["submitted"] += setup_slots
                 report["setups_completed"] = report.get("setups_completed", 0) + 1
