@@ -345,3 +345,20 @@ def test_engine_blocks_wrong_boom_or_crash_direction():
         item["reason"] == "SYMBOL_OR_DIRECTION_NOT_PERMITTED"
         for item in report["blocked"]
     )
+
+
+def test_repeated_ready_signal_is_reported_instead_of_silently_skipped():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    setup = candidate("EURUSD", signal_time=777)
+
+    first = engine.process([setup])
+    second = engine.process([setup])
+
+    assert first["submitted"] == 2
+    assert second["submitted"] == 0
+    assert second["blocked"] == [{
+        "symbol": "EURUSD",
+        "reason": "SIGNAL_ALREADY_PROCESSED_THIS_M1_BAR",
+    }]
+    assert len(adapter.sent) == 2
