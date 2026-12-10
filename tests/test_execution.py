@@ -272,6 +272,74 @@ def test_opposite_direction_is_blocked_when_symbol_basket_is_open():
     )
 
 
+def test_symbol_reservation_blocks_new_setup_while_mt5_position_snapshot_lags():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+
+    first = engine.process([candidate("EURUSD", signal_time=501)])
+    assert first["submitted"] == 2
+
+    # Simulate order acknowledgements arriving before MT5 exposes positions.
+    second = engine.process([candidate("EURUSD", signal_time=502)])
+    assert second["submitted"] == 0
+    assert second["blocked"][0]["reason"] == (
+        "SYMBOL_BASKET_RESERVED_PENDING_BROKER_RECONCILIATION"
+    )
+    assert len(adapter.sent) == 2
+
+
+def test_symbol_reservation_releases_only_after_open_then_confirmed_flat():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+
+    first = engine.process([candidate("EURUSD", signal_time=601)])
+    assert first["submitted"] == 2
+
+    adapter.open_positions = [
+        {
+            "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+            "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+        },
+        {
+            "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+            "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+        },
+    ]
+    while_open = engine.process([candidate("EURUSD", signal_time=602)])
+    assert while_open["submitted"] == 0
+    assert while_open["blocked"][0]["reason"] == (
+        "SYMBOL_BASKET_RESERVED_PENDING_BROKER_RECONCILIATION"
+    )
+
+    adapter.open_positions = []
+    after_flat = engine.process([candidate("EURUSD", signal_time=603)])
+    assert after_flat["submitted"] == 2
+
+
+def test_symbol_reservation_is_not_released_while_close_reconciliation_is_pending():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(adapter)
+    assert engine.process([candidate("GBPUSD", signal_time=701)])["submitted"] == 2
+    adapter.open_positions = [{
+        "symbol": "GBPUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+    }]
+    engine.process([candidate("GBPUSD", signal_time=702)])
+    adapter.open_positions = []
+
+    pending = engine.process(
+        [candidate("GBPUSD", signal_time=703)],
+        blocked_symbols={"GBPUSD"},
+    )
+    assert pending["submitted"] == 0
+    assert pending["blocked"][0]["reason"] == (
+        "PREVIOUS_BASKET_AWAITING_BROKER_RECONCILIATION"
+    )
+
+    released = engine.process([candidate("GBPUSD", signal_time=704)])
+    assert released["submitted"] == 2
+
+
 def test_entries_wait_until_previous_basket_deal_history_is_reconciled():
     adapter = FakeExecutionAdapter()
     engine = DemoExecutionEngine(adapter)
