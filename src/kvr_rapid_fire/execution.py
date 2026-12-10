@@ -127,6 +127,10 @@ class DemoExecutionEngine:
                 report["blocked"].append({"symbol": symbol, "reason": "INVALID_SIGNAL"})
                 continue
             if self._last_signal_bar.get(symbol) == signal_time:
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "SIGNAL_ALREADY_PROCESSED_THIS_M1_BAR",
+                })
                 continue
             try:
                 direction = str(candidate["direction"])
