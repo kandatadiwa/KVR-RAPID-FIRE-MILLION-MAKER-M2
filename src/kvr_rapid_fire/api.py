@@ -73,6 +73,15 @@ state: dict[str, Any] = {
     "last_error": None,
     "scan_interval_seconds": settings.scan_interval_seconds,
     "basket_poll_interval_seconds": settings.basket_poll_interval_seconds,
+    "configuration_warnings": settings.configuration_warnings,
+    "execution_limits": {
+        "requested_max_total_open_risk": settings.max_total_open_risk,
+        "effective_max_total_open_risk": settings.effective_max_total_open_risk,
+        "requested_max_positions_per_asset": settings.max_positions_per_asset,
+        "effective_max_positions_per_asset": settings.effective_max_positions_per_asset,
+        "requested_max_total_open_positions": settings.max_total_open_positions,
+        "effective_max_total_open_positions": settings.effective_max_total_open_positions,
+    },
 }
 state_lock = threading.RLock()
 scan_lock = threading.Lock()
@@ -216,9 +225,9 @@ async def lifespan(_: FastAPI):
             execution_engine = DemoExecutionEngine(
                 adapter,
                 risk_per_trade=settings.risk_per_trade,
-                max_total_open_risk=settings.max_total_open_risk,
-                max_positions_per_asset=settings.max_positions_per_asset,
-                max_total_open_positions=settings.max_total_open_positions,
+                max_total_open_risk=settings.effective_max_total_open_risk,
+                max_positions_per_asset=settings.effective_max_positions_per_asset,
+                max_total_open_positions=settings.effective_max_total_open_positions,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
                 journal=journal,
             )
@@ -433,8 +442,8 @@ def safety() -> dict[str, Any]:
         "basket_target_usd": 2.0,
         "global_portfolio_harvest_target_usd": 5.0,
         "risk_per_trade": settings.risk_per_trade,
-        "max_total_open_risk": settings.max_total_open_risk,
-        "max_positions_per_asset": settings.max_positions_per_asset,
+        "max_total_open_risk": settings.effective_max_total_open_risk,
+        "max_positions_per_asset": settings.effective_max_positions_per_asset,
         "entry_timeframe": "M1",
         "virtual_capital_usd": settings.virtual_capital_usd,
     }
