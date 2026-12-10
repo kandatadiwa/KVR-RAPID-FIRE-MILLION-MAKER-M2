@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 type Assessment = {
-  symbol: string; eligible: boolean; setup: boolean; reason: string; direction: string; regime: string;
+  symbol: string; eligible: boolean; setup: boolean; reason: string; direction: string; regime: string; execution_status?: string; execution_reason?: string;
   score: number; close: number; atr: number; ema9: number; ema21: number; ema50: number;
   spread: number; spread_atr_fraction: number; bars: number;
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
