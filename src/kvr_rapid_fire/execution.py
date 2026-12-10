@@ -200,26 +200,49 @@ class DemoExecutionEngine:
                     raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
 
                 chosen: float | None = None
-                if self.requested_volume is not None:
-                    requested = float(self.requested_volume)
+                requested = (
+                    float(self.requested_volume)
+                    if self.requested_volume is not None else None
+                )
+                fallback_used = False
+                if requested is not None:
                     steps = (requested - float(info["volume_min"])) / step
-                    if (
-                        requested < float(info["volume_min"]) - 1e-9
-                        or requested > maximum + 1e-9
-                        or abs(steps - round(steps)) > 1e-7
-                    ):
-                        raise ValueError(
-                            "SELECTED_LOT_SIZE_NOT_VALID_FOR_BROKER_SYMBOL_VOLUME_RULES"
-                        )
-                    loss = self.adapter.calculate_profit(
-                        direction, symbol, requested, entry, stop
+                    requested_is_valid = (
+                        requested >= float(info["volume_min"]) - 1e-9
+                        and requested <= maximum + 1e-9
+                        and abs(steps - round(steps)) <= 1e-7
                     )
-                    if loss is None:
-                        raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
-                    risk = max(0.0, -float(loss))
-                    if risk > self.risk_per_trade:
-                        raise ValueError("SELECTED_LOT_SIZE_EXCEEDS_PER_TRADE_RISK_CAP")
-                    chosen = requested
+                    if requested_is_valid:
+                        loss = self.adapter.calculate_profit(
+                            direction, symbol, requested, entry, stop
+                        )
+                        if loss is None:
+                            raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
+                        risk = max(0.0, -float(loss))
+                        if risk <= self.risk_per_trade:
+                            chosen = requested
+
+                    # If the preferred UI lot cannot fit the broker's volume
+                    # specification or per-position stop-risk cap, fall back
+                    # to the broker's second-smallest valid volume increment.
+                    if chosen is None:
+                        fallback = round(float(info["volume_min"]) + step, 8)
+                        if fallback > maximum + step * 1e-8:
+                            raise ValueError(
+                                "BROKER_HAS_NO_SECOND_MINIMUM_VOLUME_FOR_FALLBACK"
+                            )
+                        fallback_loss = self.adapter.calculate_profit(
+                            direction, symbol, fallback, entry, stop
+                        )
+                        if fallback_loss is None:
+                            raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
+                        fallback_risk = max(0.0, -float(fallback_loss))
+                        if fallback_risk > self.risk_per_trade:
+                            raise ValueError(
+                                "BROKER_SECOND_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK_CAP"
+                            )
+                        chosen = fallback
+                        fallback_used = True
                 else:
                     while volume <= maximum + step * 1e-8:
                         loss = self.adapter.calculate_profit(
@@ -265,6 +288,8 @@ class DemoExecutionEngine:
                         current_open_positions += 1
                         report["orders"].append({
                             "symbol": symbol, "direction": direction, "volume": chosen,
+                            "requested_volume": requested,
+                            "lot_fallback_used": fallback_used,
                             "estimated_stop_risk": round(new_risk, 2),
                             "ticket": result.get("ticket"), "setup_leg": leg + 1,
                             "setup_size": setup_slots,
