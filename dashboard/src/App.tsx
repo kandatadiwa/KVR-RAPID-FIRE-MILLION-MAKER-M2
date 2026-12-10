@@ -12,6 +12,7 @@ type Status = {
   currency: string | null; universe_count: number; market_watch_count?: number; excluded_count?: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
   last_error: string | null; scan_interval_seconds: number;
+  configuration_warnings?: {setting:string;requested:number;effective:number;reason:string}[];
 };
 type BacktestMetric = {
   sample_count: number; mean_forward_return: number; win_rate: number;
@@ -231,7 +232,7 @@ const empty: Status = {
   connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", trading_enabled: false, execution_armed: false, selected_lot_size: null, execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {entry_count:0,completed_baskets:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
-  errors: [], last_scan: null, last_error: null, scan_interval_seconds: 20
+  errors: [], last_scan: null, last_error: null, scan_interval_seconds: 3
 };
 const fmt = (value: number, digits = 5) => Number.isFinite(value) ? value.toFixed(digits) : "—";
 const formatPercent = (value: number) => `${(value * 100).toFixed(3)}%`;
@@ -770,6 +771,7 @@ export default function App() {
     </section>
 
     {(message || data.last_error) && <div className="notice">{data.last_error ?? message}</div>}
+    {data.configuration_warnings?.length ? <div className="notice">Configuration safety adjustments: {data.configuration_warnings.map(item => `${item.setting}: requested ${item.requested}, effective ${item.effective}`).join(" · ")}. KVR keeps your requested values visible but enforces the agreed safety ceilings.</div> : null}
     <section className="panel table-panel">
       <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Approved Gold, Forex majors and Deriv synthetics only · sorted by eligibility and transparent 0–100 score</p></div>
         <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
