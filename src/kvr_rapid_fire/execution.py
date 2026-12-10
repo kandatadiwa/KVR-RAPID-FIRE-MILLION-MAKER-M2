@@ -293,6 +293,9 @@ class DemoExecutionEngine:
                 if total_open_risk + setup_risk > self.max_total_open_risk:
                     raise ValueError("ACCOUNT_RISK_CAP_REACHED_FOR_TWO_POSITION_SETUP")
 
+                # Acquire the symbol reservation before the first broker call.
+                # This also protects the interval between the two setup legs.
+                self._reserved_symbols.add(symbol)
                 submitted_results: list[dict[str, Any]] = []
                 try:
                     for leg in range(setup_slots):
@@ -338,6 +341,7 @@ class DemoExecutionEngine:
                         order for order in report["orders"]
                         if order.get("ticket") not in partial_tickets
                     ]
+                    rollback_flat_confirmed = False
                     try:
                         live_positions = self.adapter.positions()
                         current_open_positions = len(live_positions)
@@ -357,10 +361,16 @@ class DemoExecutionEngine:
                                 raise ValueError("ROLLBACK_POSITION_RISK_UNVERIFIABLE")
                             total_open_risk += live_risk
                         report["open_positions"] = current_open_positions
+                        rollback_flat_confirmed = not any(
+                            str(item["symbol"]) == symbol for item in live_positions
+                        )
                     except Exception as refresh_error:
                         rollback_errors.append(
                             "POST_ROLLBACK_STATE_REFRESH_FAILED: " + str(refresh_error)
                         )
+                    if rollback_flat_confirmed and not rollback_errors:
+                        self._reserved_symbols.discard(symbol)
+                        self._reservation_seen_open.discard(symbol)
                     if rollback_errors:
                         report.setdefault("partial_setup_failures", []).append({
                             "symbol": symbol,
@@ -371,9 +381,8 @@ class DemoExecutionEngine:
                         "TWO_POSITION_SETUP_NOT_COMPLETED: " + str(submit_error)
                     ) from submit_error
 
-                # Reserve immediately after the complete two-leg submission;
-                # broker position snapshots can lag the order acknowledgements.
-                self._reserved_symbols.add(symbol)
+                # Keep the reservation after success; broker position snapshots
+                # can lag the order acknowledgements across scanner cycles.
                 self._last_signal_bar[symbol] = signal_time
                 report["submitted"] += setup_slots
                 report["setups_completed"] = report.get("setups_completed", 0) + 1
