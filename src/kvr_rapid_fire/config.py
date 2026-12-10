@@ -43,9 +43,21 @@ class Settings(BaseSettings):
     def configuration_warnings(self) -> list[dict[str, object]]:
         warnings: list[dict[str, object]] = []
         limits = (
-            ("max_total_open_risk", self.max_total_open_risk, self.effective_max_total_open_risk),
-            ("max_positions_per_asset", self.max_positions_per_asset, self.effective_max_positions_per_asset),
-            ("max_total_open_positions", self.max_total_open_positions, self.effective_max_total_open_positions),
+            (
+                "max_total_open_risk",
+                self.max_total_open_risk,
+                self.effective_max_total_open_risk,
+            ),
+            (
+                "max_positions_per_asset",
+                self.max_positions_per_asset,
+                self.effective_max_positions_per_asset,
+            ),
+            (
+                "max_total_open_positions",
+                self.max_total_open_positions,
+                self.effective_max_total_open_positions,
+            ),
         )
         for name, requested, effective in limits:
             if requested != effective:
@@ -53,7 +65,10 @@ class Settings(BaseSettings):
                     "setting": name,
                     "requested": requested,
                     "effective": effective,
-                    "reason": "KVR safety ceiling enforced; requested value is retained but not exceeded.",
+                    "reason": (
+                        "KVR safety ceiling enforced; requested value is retained "
+                        "but not exceeded."
+                    ),
                 })
         return warnings
 
