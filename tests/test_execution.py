@@ -362,3 +362,36 @@ def test_repeated_ready_signal_is_reported_instead_of_silently_skipped():
         "reason": "SIGNAL_ALREADY_PROCESSED_THIS_M1_BAR",
     }]
     assert len(adapter.sent) == 2
+
+
+def test_selected_lot_falls_back_to_broker_second_smallest_when_risk_is_too_high():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(
+        adapter,
+        risk_per_trade=4.0,
+        max_total_open_risk=15.0,
+        requested_volume=0.8,
+    )
+
+    report = engine.process([candidate("EURUSD")])
+
+    assert report["submitted"] == 2
+    assert [order["volume"] for order in report["orders"]] == [0.02, 0.02]
+    assert all(order["requested_volume"] == 0.8 for order in report["orders"])
+    assert all(order["lot_fallback_used"] is True for order in report["orders"])
+
+
+def test_selected_lot_is_kept_when_it_fits_risk_cap():
+    adapter = FakeExecutionAdapter()
+    engine = DemoExecutionEngine(
+        adapter,
+        risk_per_trade=5.0,
+        max_total_open_risk=15.0,
+        requested_volume=0.8,
+    )
+
+    report = engine.process([candidate("EURUSD")])
+
+    assert report["submitted"] == 2
+    assert [order["volume"] for order in report["orders"]] == [0.8, 0.8]
+    assert all(order["lot_fallback_used"] is False for order in report["orders"])
