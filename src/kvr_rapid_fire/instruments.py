@@ -1,18 +1,16 @@
-# ruff: noqa: I001
 from __future__ import annotations
 
 import re
 from typing import Any
 
 
-FOREX_MAJORS = frozenset({
-    "EURUSD", "GBPUSD", "USDJPY", "USDCHF",
-    "USDCAD", "AUDUSD", "NZDUSD",
-})
-SYNTHETIC_MARKERS = (
-    "BOOM", "CRASH", "VOLATILITY", "HIGHFREQUENCYVOL",
-    "STEP", "RANGE", "JUMP", "DRIFT", "HYBRID", "DEX", "SKEW",
-)
+# KVR's deliberately restricted execution universe: exactly three instruments.
+# Broker suffixes (for example EURUSD.a) are accepted after normalization.
+APPROVED_SYMBOLS = {
+    "XAUUSD": "GOLD",
+    "EURUSD": "FOREX_MAJOR",
+    "GBPUSD": "FOREX_MAJOR",
+}
 
 
 def normalize_symbol(value: str) -> str:
@@ -20,28 +18,20 @@ def normalize_symbol(value: str) -> str:
 
 
 def classify_approved_symbol(symbol: str, info: dict[str, Any] | None = None) -> str | None:
-    """Return GOLD, FOREX_MAJOR, or DERIV_SYNTHETIC; reject everything else."""
+    """Classify only XAUUSD, EURUSD and GBPUSD; reject every other instrument."""
     normalized = normalize_symbol(symbol)
     metadata = info or {}
     name = normalize_symbol(str(metadata.get("name") or symbol))
 
-    if normalized.startswith("XAUUSD") or name.startswith("XAUUSD"):
-        return "GOLD"
-
-    # Broker suffixes are accepted, but only the seven conventional major pairs.
-    for pair in FOREX_MAJORS:
-        if normalized.startswith(pair) or name.startswith(pair):
-            return "FOREX_MAJOR"
-
-    if any(marker in name or marker in normalized for marker in SYNTHETIC_MARKERS):
-        return "DERIV_SYNTHETIC"
+    for approved, category in APPROVED_SYMBOLS.items():
+        if normalized.startswith(approved) or name.startswith(approved):
+            return category
     return None
 
 
 def permitted_direction(symbol: str, direction: str) -> bool:
-    normalized = normalize_symbol(symbol)
-    if "BOOM" in normalized:
-        return direction == "BUY"
-    if "CRASH" in normalized:
-        return direction == "SELL"
-    return direction in {"BUY", "SELL"}
+    """Both directions are permitted on the three approved instruments."""
+    return (
+        classify_approved_symbol(symbol) is not None
+        and direction in {"BUY", "SELL"}
+    )
