@@ -1,6 +1,6 @@
 # KVR RAPID FIRE — MILLION MAKER (M2 Market Intelligence)
 
-Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execution, with a React/TypeScript dashboard shell.
+Python 3.13 + MetaTrader 5 M1 scanner for exactly XAUUSD, EURUSD and GBPUSD, with independent A/B/C research signals and a React/TypeScript dashboard.
 
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
@@ -9,8 +9,8 @@ Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execut
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## DEMO execution workflow
-- The dashboard's **Start DEMO** action enables new entries after rechecking the connected account mode, local execution arming, selected lot size, and visible tradable Market Watch symbols.
-- The background M1 scan loop evaluates completed-candle setups and submits broker market orders only when the execution engine accepts the setup and all risk, spread, volume, position-count, and direction checks pass.
+- The dashboard can connect to DEMO and scan the three approved assets. New A/B/C signals are research-only in this build; broker order submission from these engines is intentionally disabled until all three are implemented and validated.
+- The M1 scan loop evaluates completed candles and reports separate A/B/C signal states. The legacy single-engine pullback-breakout order trigger is disabled.
 - The independent basket manager continues managing existing KVR-tagged positions after **Stop New Entries** is pressed. **Close KVR Positions** stops entries and closes only KVR-tagged positions.
 - Every broker submission is checked against MT5 order-check and order-send responses. A successful API response is not a substitute for verifying actual fills, SL/TP placement, and closures on the user's own DEMO terminal.
 - Initial SL/TP are attached to each broker order. This build does not yet run a trailing-stop or post-entry SL/TP modification engine.
@@ -20,16 +20,16 @@ Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execut
 - DEMO broker verification and the 500-completed-trade journal study remain required before any decision to consider LIVE. No LIVE execution is enabled by this project.
 
 ## M2 scope
-- Dynamically discovers every visible Market Watch symbol.
+- Discovers visible Market Watch symbols but accepts only XAUUSD, EURUSD and GBPUSD.
 - Retrieves closed M1 candles (the currently forming candle is excluded).
 - Reads contract/tick/volume specifications and current bid/ask.
 - Rejects disabled/close-only symbols, invalid specifications, missing data, insufficient history, and excessive spread relative to ATR.
 - Calculates EMA 9/21/50, ATR(14), directional alignment, a simple market-regime classification, and a transparent 0–100 opportunity score.
-- Ranks all assessed symbols; eligibility is separate from ranking.
+- Ranks only the three approved assets; eligibility is separate from ranking.
 - Continues scanning if an individual symbol returns an error.
 
 ## Important interpretation
-M2 is an intelligence and research layer, not a signal guarantee. The initial spread/ATR threshold (15%) is a configurable research filter, not a proven optimum. The EMA/ATR scoring model requires historical validation and must not be interpreted as evidence of profitability. All instruments are scanned, but only symbols passing data, specification, spread, trend, and regime checks are marked eligible.
+M2 is an intelligence and research layer, not a signal guarantee. The initial spread/ATR threshold (15%) is a configurable research filter, not a proven optimum. The EMA/ATR scoring model requires historical validation and must not be interpreted as evidence of profitability. Only XAUUSD, EURUSD and GBPUSD are scanned. Other symbols are excluded before history and tick requests.
 
 ## Setup (PowerShell)
 ```powershell
@@ -88,7 +88,7 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 ## M2 limitations / next hardening
 - The first scoring model is deliberately transparent and rule-based; it is not statistically validated.
 - Broker-specific session calendars, tick-value currency conversion, and margin estimates require further hardening.
-- The historical research endpoints remain read-only. The separate DEMO execution coordinator can submit and close KVR-tagged DEMO positions after the dashboard's Start DEMO action.
+- The historical research endpoints remain read-only. The existing DEMO execution coordinator and basket manager remain in the codebase, but the new A/B/C entry engines are not yet connected to order submission. Existing KVR-tagged positions can still be managed when the service is running.
 - Initial SL/TP are attached at entry. Automated trailing-stop or post-entry SL/TP modification is not implemented.
 - REAL, CONTEST, and unknown account modes are rejected. No LIVE execution path is enabled.
 
