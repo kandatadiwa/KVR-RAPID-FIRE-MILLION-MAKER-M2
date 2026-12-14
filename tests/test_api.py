@@ -641,3 +641,70 @@ def test_execution_journal_endpoints_return_summary_and_csv():
     assert summary.json()["completion_target"] == 500
     assert exported.status_code == 200
     assert "text/csv" in exported.headers["content-type"]
+
+
+
+def test_lsrc_endpoint_returns_read_only_demo_m1_report(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    fake = FakeResearchAdapter()
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", fake)
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/lsrc/XAUUSD",
+            params={
+                "bars_count": 300,
+                "holding_bars": 5,
+                "spread_bps_round_trip": 2,
+                "commission_bps_round_trip": 0.5,
+                "slippage_bps_per_side": 1,
+            },
+        )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["symbol"] == "XAUUSD"
+    assert body["timeframe"] == "M1"
+    assert body["account_mode"] == "DEMO"
+    assert body["execution_mode"] == "READ_ONLY_RESEARCH"
+    assert body["method"] == "LSRC_NEXT_BAR_OPEN_STRUCTURAL_STOP_FIXED_HORIZON"
+    assert body["bars_count"] == 300
+    assert body["cost_assumptions_bps"]["status"] == "ESTIMATED_NOT_BROKER_OBSERVED"
+    assert set(body["groups"]) == {
+        "C1_SIMPLE_RECLAIM:BUY", "C1_SIMPLE_RECLAIM:SELL",
+        "C2_RECLAIM_MICRO_BREAK:BUY", "C2_RECLAIM_MICRO_BREAK:SELL",
+    }
+
+
+def test_lsrc_endpoint_rejects_real_accounts_and_unknown_symbols(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    params = {
+        "spread_bps_round_trip": 2,
+        "commission_bps_round_trip": 0,
+        "slippage_bps_per_side": 1,
+    }
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter("REAL"))
+        api.update_state(connection="CONNECTED")
+        blocked = client.post("/api/research/lsrc/XAUUSD", params=params)
+        assert blocked.status_code == 403
+
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter())
+        unknown = client.post("/api/research/lsrc/UNKNOWN", params=params)
+        assert unknown.status_code == 404
+
+
+def test_lsrc_endpoint_rejects_invalid_cost_assumptions(monkeypatch):
+    monkeypatch.setattr("kvr_rapid_fire.api.MT5Adapter.connect", lambda self: None)
+    with TestClient(app) as client:
+        monkeypatch.setattr(api, "adapter", FakeResearchAdapter())
+        api.update_state(connection="CONNECTED")
+        response = client.post(
+            "/api/research/lsrc/XAUUSD",
+            params={
+                "spread_bps_round_trip": -1,
+                "commission_bps_round_trip": 0,
+                "slippage_bps_per_side": 1,
+            },
+        )
+    assert response.status_code == 422
