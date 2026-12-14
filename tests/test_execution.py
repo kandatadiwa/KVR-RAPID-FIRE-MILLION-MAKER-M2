@@ -207,8 +207,8 @@ def test_engine_never_exceeds_six_total_positions_across_candidate_batch():
     adapter = FakeExecutionAdapter(positions=existing)
     engine = DemoExecutionEngine(adapter, max_total_open_positions=6)
     report = engine.process([
-        candidate("USDJPY", signal_time=201),
-        candidate("USDCHF", signal_time=202),
+        candidate("EURUSD", signal_time=201),
+        candidate("GBPUSD", signal_time=202),
     ])
 
     assert report["submitted"] == 0
@@ -226,7 +226,7 @@ def test_engine_blocks_all_new_entries_when_six_positions_already_open():
         for symbol in ("EURUSD", "EURUSD", "GBPUSD", "GBPUSD", "XAUUSD", "XAUUSD")
     ]
     adapter = FakeExecutionAdapter(positions=existing)
-    report = DemoExecutionEngine(adapter).process([candidate("USDJPY")])
+    report = DemoExecutionEngine(adapter).process([candidate("XAUUSD")])
 
     assert report["submitted"] == 0
     assert report["blocked"][0]["reason"] == "INSUFFICIENT_ACCOUNT_SLOTS_FOR_TWO_POSITION_SETUP"
@@ -239,23 +239,22 @@ def test_engine_rejects_configuration_that_raises_hard_position_caps():
     with pytest.raises(ValueError, match="2-per-symbol / 6-total"):
         DemoExecutionEngine(FakeExecutionAdapter(), max_total_open_positions=7)
 
-def test_boom_and_crash_directional_restrictions_are_enforced():
+def test_deriv_synthetics_are_outside_the_three_asset_universe():
     adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0)
+    engine = DemoExecutionEngine(adapter)
     report = engine.process([
-        candidate("Boom 1000 Index", "SELL"),
-        candidate("Crash 1000 Index", "BUY"),
-        candidate("Boom 1000 Index", "BUY", 101),
-        candidate("Crash 1000 Index", "SELL", 102),
+        candidate("Boom 1000 Index", "BUY"),
+        candidate("Crash 1000 Index", "SELL", 101),
+        candidate("Volatility 75 Index", "BUY", 102),
     ])
-    assert report["submitted"] == 4
-    assert {item["symbol"] for item in adapter.sent} == {
-        "Boom 1000 Index", "Crash 1000 Index"
-    }
-    assert sum(
-        item["reason"] == "SYMBOL_OR_DIRECTION_NOT_PERMITTED"
+
+    assert report["submitted"] == 0
+    assert len(report["blocked"]) == 3
+    assert all(
+        item["reason"] == "SYMBOL_NOT_IN_APPROVED_TRADING_UNIVERSE"
         for item in report["blocked"]
-    ) == 2
+    )
+    assert adapter.sent == []
 
 
 def test_opposite_direction_is_blocked_when_symbol_basket_is_open():
@@ -385,34 +384,6 @@ def test_engine_blocks_symbols_outside_approved_universe():
     assert report["submitted"] == 0
     assert report["blocked"][0]["reason"] == "SYMBOL_NOT_IN_APPROVED_TRADING_UNIVERSE"
     assert adapter.sent == []
-
-
-def test_engine_allows_approved_deriv_synthetics_with_direction_rules():
-    adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter, risk_per_trade=1.0)
-    report = engine.process([
-        candidate("Volatility 75 Index", "BUY", signal_time=301),
-        candidate("Boom 1000 Index", "BUY", signal_time=302),
-        candidate("Crash 500 Index", "SELL", signal_time=303),
-    ])
-
-    assert report["submitted"] == 6
-    assert len(adapter.sent) == 6
-
-
-def test_engine_blocks_wrong_boom_or_crash_direction():
-    adapter = FakeExecutionAdapter()
-    engine = DemoExecutionEngine(adapter)
-    report = engine.process([
-        candidate("Boom 1000 Index", "SELL", signal_time=401),
-        candidate("Crash 500 Index", "BUY", signal_time=402),
-    ])
-
-    assert report["submitted"] == 0
-    assert all(
-        item["reason"] == "SYMBOL_OR_DIRECTION_NOT_PERMITTED"
-        for item in report["blocked"]
-    )
 
 
 def test_repeated_ready_signal_is_reported_instead_of_silently_skipped():
