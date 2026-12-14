@@ -65,7 +65,7 @@ This build combines three-asset market intelligence and independent A/B/C signal
 ## Three-asset research batch
 
 The **Full Market Watch research** section runs the historical backtest for
-every visible Market Watch symbol. Enter each instrument's own round-trip spread,
+the three approved symbols. Enter each instrument's own round-trip spread,
 round-trip commission, and per-side slippage assumptions. The inputs are
 intentionally blank until you provide them; symbols without all three values are
 reported as skipped. One symbol's history failure does not interrupt the other
@@ -96,7 +96,7 @@ must also provide the historical candles.
 
 The scanner independently evaluates Engine A (EMA9 touch and rejection), Engine B (First Red Point; disabled pending formal trigger rules), and Engine C (liquidity sweep, reclaim and micro-structure continuation). The legacy EMA pullback-breakout order trigger is disabled. A/B/C signals are not routed to broker orders in this build.
 
-The dashboard starts read-only. With the MT5 terminal connected to a DEMO account, ACCOUNT_MODE=DEMO, and EXECUTION_ARMED=true, choose the lot size and press **Start DEMO**. The endpoint verifies the broker account and enables new entries in memory. Keep TRADING_ENABLED=false in .env as the default. Stop New Entries disables new entries while the independent basket manager continues to manage existing KVR positions.
+The dashboard starts read-only. It scans exactly XAUUSD, EURUSD and GBPUSD and displays independent A/B/C M1 research signals. Engine B remains disabled until its exact First Red Point rules are formalised. No A/B/C signal is routed to broker orders in this build. Keep TRADING_ENABLED=false in .env. Existing KVR basket-management controls remain available for KVR-tagged positions.
 
 Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, two positions per symbol, and six positions account-wide. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission and receive server-side SL/TP.
 
@@ -240,7 +240,7 @@ field and only within the shared held-out test window.
 ## Predictive walk-forward validation
 
 Use **Run predictive walk-forward across Market Watch** to evaluate the logistic
-baseline over successive chronological periods for every visible DEMO instrument
+baseline over successive chronological periods for XAUUSD, EURUSD and GBPUSD only
 with explicit cost assumptions. The default suite requests 50,000 closed M1 bars,
 uses a 45% initial training window, 10% validation windows, 10% test windows, and
 10% expanding-window steps.
