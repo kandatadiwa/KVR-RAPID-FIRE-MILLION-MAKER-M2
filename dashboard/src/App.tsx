@@ -322,7 +322,7 @@ export default function App() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail ?? `Start failed (${response.status})`);
       await refresh();
-      setMessage(`DEMO execution started at selected lot size ${value}. Broker volume and risk rules are checked per instrument.`);
+      setMessage(`DEMO monitoring started at lot size ${value}. A/B/C strategy order routing remains disabled while the engines are validated.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not start DEMO execution.");
     } finally { setExecutionBusy(false); }
@@ -737,7 +737,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO AUTO EXECUTION" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "M1 setups submitted only after risk checks" : "Order submission disabled"}</span><span>EMA M1 entries</span><span>Basket protection active when armed</span></section>
+    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO RESEARCH MONITORING" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "A/B/C signals monitored · strategy orders disabled" : "Order submission disabled"}</span><span>EMA M1 entries</span><span>Basket protection active when armed</span></section>
 
     <section className="panel execution-controls">
       <div className="research-heading">
@@ -749,7 +749,7 @@ export default function App() {
           <input aria-label="Selected lot size" type="number" min="0.001" step="0.001" value={lotSize} onChange={e => setLotSize(e.target.value)} disabled={!!data.trading_enabled || executionBusy} />
         </label>
         <button onClick={() => void startExecution()} disabled={!connected || !data.execution_armed || !!data.trading_enabled || executionBusy}>
-          {executionBusy ? "Please wait…" : "Start DEMO"}
+          {executionBusy ? "Please wait…" : "Start DEMO Monitor"}
         </button>
         <button className="secondary" onClick={() => void stopExecution()} disabled={!data.trading_enabled || executionBusy}>Stop New Entries</button>
         <button className="secondary" onClick={() => void closeKvrPositions()} disabled={!connected || !data.execution_armed || executionBusy}>Close KVR Positions</button>
