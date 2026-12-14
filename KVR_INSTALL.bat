@@ -55,7 +55,8 @@ cd ..
 echo.
 echo INSTALLATION COMPLETE.
 echo Next: open MetaTrader 5, log into your DERIV DEMO account, then run KVR_START.bat.
-echo DEMO execution is available only after MT5 DEMO connects and you press Start DEMO in the dashboard.
+echo This build scans exactly XAUUSD, EURUSD and GBPUSD.
+echo A/B/C entry signals are research-only; strategy order submission is disabled pending validation.
 echo No orders are sent merely by installing or launching KVR.
 pause
 exit /b 0
