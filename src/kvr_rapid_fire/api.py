@@ -373,7 +373,11 @@ def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "KVR RAPID FIRE M2",
-        "execution_mode": "DEMO_RESEARCH_MONITORING" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
+        "execution_mode": (
+            "DEMO_RESEARCH_MONITORING"
+            if bool(snapshot().get("trading_enabled"))
+            else "READ_ONLY"
+        ),
         "trading_enabled": bool(snapshot().get("trading_enabled")),
     }
 
@@ -526,7 +530,11 @@ async def close_kvr_positions() -> dict[str, Any]:
 def safety() -> dict[str, Any]:
     return {
         "account_mode_required": "DEMO",
-        "execution_mode": "DEMO_RESEARCH_MONITORING" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
+        "execution_mode": (
+            "DEMO_RESEARCH_MONITORING"
+            if bool(snapshot().get("trading_enabled"))
+            else "READ_ONLY"
+        ),
         "trading_enabled": bool(snapshot().get("trading_enabled")),
         "execution_armed": settings.execution_armed,
         "order_submission_available": False,
