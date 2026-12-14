@@ -494,6 +494,7 @@ async def close_kvr_positions() -> dict[str, Any]:
                         "MANUAL_CLOSE",
                         symbol=position.get("symbol"),
                         ticket=ticket,
+                        close_deal_ticket=result.get("deal"),
                         volume=position.get("volume"),
                         reason="USER_REQUESTED_CLOSE_KVR_POSITIONS",
                     )
