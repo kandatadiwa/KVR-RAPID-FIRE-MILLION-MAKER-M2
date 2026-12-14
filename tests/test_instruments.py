@@ -1,18 +1,31 @@
-from kvr_rapid_fire.instruments import classify_approved_symbol, permitted_direction
+from kvr_rapid_fire.instruments import (
+    APPROVED_SYMBOLS,
+    classify_approved_symbol,
+    permitted_direction,
+)
 
 
-def test_classifies_gold_and_major_forex_with_broker_suffixes():
+def test_execution_universe_is_exactly_three_instruments():
+    assert APPROVED_SYMBOLS == {
+        "XAUUSD": "GOLD",
+        "EURUSD": "FOREX_MAJOR",
+        "GBPUSD": "FOREX_MAJOR",
+    }
+
+
+def test_classifies_only_the_three_approved_instruments_with_suffixes():
     assert classify_approved_symbol("XAUUSD.a") == "GOLD"
     assert classify_approved_symbol("EURUSDm") == "FOREX_MAJOR"
-    assert classify_approved_symbol("USDJPY") == "FOREX_MAJOR"
+    assert classify_approved_symbol("GBPUSD.pro") == "FOREX_MAJOR"
 
 
-def test_classifies_deriv_synthetic_families():
+def test_rejects_other_forex_majors_and_all_synthetics():
     for symbol in (
+        "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD",
         "Boom 1000 Index", "Crash 500 Index", "Volatility 75 Index",
-        "Step Index 200", "Jump 50 Index", "High Frequency Vol 25 Index",
+        "Step Index 200", "Jump 50 Index",
     ):
-        assert classify_approved_symbol(symbol) == "DERIV_SYNTHETIC"
+        assert classify_approved_symbol(symbol) is None
 
 
 def test_rejects_equities_and_unapproved_indices():
@@ -21,15 +34,9 @@ def test_rejects_equities_and_unapproved_indices():
     assert classify_approved_symbol("US500") is None
 
 
-def test_boom_and_crash_direction_restrictions():
-    assert permitted_direction("Boom 1000 Index", "BUY")
-    assert not permitted_direction("Boom 1000 Index", "SELL")
-    assert permitted_direction("Crash 500 Index", "SELL")
-    assert not permitted_direction("Crash 500 Index", "BUY")
-
-
-def test_other_approved_instruments_allow_both_directions():
-    assert permitted_direction("Volatility 75 Index", "BUY")
-    assert permitted_direction("Volatility 75 Index", "SELL")
-    assert permitted_direction("EURUSD", "BUY")
-    assert permitted_direction("EURUSD", "SELL")
+def test_both_directions_are_allowed_only_on_approved_assets():
+    for symbol in ("XAUUSD", "EURUSD", "GBPUSD"):
+        assert permitted_direction(symbol, "BUY")
+        assert permitted_direction(symbol, "SELL")
+    assert not permitted_direction("USDJPY", "BUY")
+    assert not permitted_direction("Boom 1000 Index", "BUY")
