@@ -519,6 +519,8 @@ def run_entry_engine_backtest(
     max-holding close. Costs are explicit approximate notional basis points.
     This is a bar-level research simulation, not broker-fill replication.
     """
+    if symbol not in {"XAUUSD", "EURUSD", "GBPUSD"}:
+        raise ValueError("entry-engine research is restricted to XAUUSD, EURUSD, and GBPUSD")
     if engine not in {"A", "C"}:
         raise ValueError("only implemented research engines A and C are supported")
     if (
@@ -559,25 +561,31 @@ def run_entry_engine_backtest(
         is_buy = signal.direction == "BUY"
         if not all(isfinite(value) and value > 0 for value in (entry, stop, target)):
             continue
-        if (is_buy and not stop < entry < target) or (
-            not is_buy and not target < entry < stop
-        ):
+        if (is_buy and not stop < entry) or (not is_buy and not stop > entry):
+            # A gap through the protective stop is filled at the worse next-open
+            # price, not at the stale stop level.
+            exit_price, exit_index = entry, entry_index
+            exit_reason = "STOP_GAP_AT_ENTRY"
+        elif (is_buy and not entry < target) or (not is_buy and not entry > target):
+            # The target was already passed before the modeled market entry;
+            # do not manufacture a late fill for an invalidated setup.
             continue
-        last_index = min(len(bars) - 1, entry_index + max_holding_bars - 1)
-        exit_price = float(bars[last_index]["close"])
-        exit_index = last_index
-        exit_reason = "MAX_HOLD_OR_DATA_END"
-        for index in range(entry_index, last_index + 1):
-            bar = bars[index]
-            low, high = float(bar["low"]), float(bar["high"])
-            stop_hit = low <= stop if is_buy else high >= stop
-            target_hit = high >= target if is_buy else low <= target
-            if stop_hit:
-                exit_price, exit_index, exit_reason = stop, index, "STOP_LOSS"
-                break
-            if target_hit:
-                exit_price, exit_index, exit_reason = target, index, "TAKE_PROFIT"
-                break
+        else:
+            last_index = min(len(bars) - 1, entry_index + max_holding_bars - 1)
+            exit_price = float(bars[last_index]["close"])
+            exit_index = last_index
+            exit_reason = "MAX_HOLD_OR_DATA_END"
+            for index in range(entry_index, last_index + 1):
+                bar = bars[index]
+                low, high = float(bar["low"]), float(bar["high"])
+                stop_hit = low <= stop if is_buy else high >= stop
+                target_hit = high >= target if is_buy else low <= target
+                if stop_hit:
+                    exit_price, exit_index, exit_reason = stop, index, "STOP_LOSS"
+                    break
+                if target_hit:
+                    exit_price, exit_index, exit_reason = target, index, "TAKE_PROFIT"
+                    break
         gross_return = (
             exit_price / entry - 1.0
             if is_buy else entry / exit_price - 1.0
