@@ -132,3 +132,42 @@ def test_engine_c_confirmation_must_be_after_reclaim():
     bars[-1]["close"] = bars[-2]["high"]
     signal = evaluate_lsrc("XAUUSD", bars)
     assert signal.status != "READY"
+
+
+def test_engine_a_detects_completed_ema9_touch_and_bearish_rejection():
+    bars = []
+    for index in range(80):
+        close = 100.0 - index * 0.1
+        bars.append({
+            "time": 1_700_000_000 + index * 60,
+            "open": close + 0.05,
+            "high": close + 0.12,
+            "low": close - 0.12,
+            "close": close,
+        })
+    from kvr_rapid_fire.intelligence import ema
+    reference = ema([row["close"] for row in bars[:-1]], 9)
+    bars[-1]["high"] = reference + 0.01
+    bars[-1]["open"] = reference - 0.02
+    bars[-1]["close"] = reference - 0.08
+    bars[-1]["low"] = reference - 0.12
+
+    signal = evaluate_ema_touch_reject("EURUSD", bars)
+    assert signal.status == "READY"
+    assert signal.direction == "SELL"
+    assert signal.reason == "EMA9_TOUCH_BEARISH_REJECTION"
+    assert signal.stop_loss > signal.entry_price
+    assert signal.take_profit < signal.entry_price
+
+
+def test_engine_a_rejects_flat_ema_structure():
+    bars = [{
+        "time": 1_700_000_000 + index * 60,
+        "open": 100.0,
+        "high": 100.1,
+        "low": 99.9,
+        "close": 100.0,
+    } for index in range(80)]
+    signal = evaluate_ema_touch_reject("GBPUSD", bars)
+    assert signal.status == "WAIT"
+    assert signal.reason == "EMA_TREND_NOT_ALIGNED"
