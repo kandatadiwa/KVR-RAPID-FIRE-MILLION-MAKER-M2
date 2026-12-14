@@ -10,7 +10,7 @@ Exactly three instruments are permitted: XAUUSD, EURUSD, and GBPUSD. All other i
 - DEMO account only; no LIVE mode or LIVE order submission.
 - Existing shared position, volume, per-position risk, aggregate risk, spread, and basket safeguards remain authoritative.
 - Every engine is evaluated independently and separately attributed in the journal.
-- A READY signal is not authorization to submit an order. Each engine must pass validation and explicit integration checks.
+- A valid READY signal from implemented Engine A or Engine C is automatically submitted to the DEMO execution engine when entries are armed. Existing account, spread, stop, volume, exposure, position-count, and broker-reconciliation safeguards remain mandatory.
 
 ## Engine A — EMA Touch & Reject
 
@@ -21,7 +21,7 @@ Current research implementation:
 4. In bearish alignment, require the symmetric EMA 9 touch and bearish close below EMA 9.
 5. Structural stop is beyond the trigger candle extreme with a 0.1 ATR buffer; target is 2R for research output.
 
-This is an initial measurable research definition, not a claim of profitability. It is not connected to order submission.
+This is an initial measurable entry definition, not a claim of profitability. A valid READY signal is routed automatically to guarded DEMO execution.
 
 ## Engine B — First Red Point
 
@@ -35,7 +35,7 @@ Current research implementation:
 1. Identify the prior 20 completed M1 bars as the swing liquidity reference, excluding the sweep, reclaim, and confirmation bars.
 2. Require a sweep beyond the prior swing by at least 0.05 ATR.
 3. Require the next completed candle to close back through the swept level.
-4. C1 records a basic reclaim as RESEARCH_ONLY; it is never executable.
+4. C1 records a basic reclaim as RESEARCH_ONLY; it is not executable.
 5. C2 requires the following completed candle to break the reclaim candle high (BUY) or low (SELL), closing in the continuation direction.
 6. Structural stop is beyond the sweep/reclaim extreme with a 0.1 ATR buffer; target is 2R for research output.
 
@@ -43,7 +43,7 @@ Swing levels are computed only from prior bars to avoid look-ahead pivots. C1 an
 
 ## Current execution gate
 
-The legacy single-engine pullback-breakout trigger is disabled for order submission. A/B/C signals are surfaced independently by the scanner and journaled separately. The execution controller must remain unable to submit a setup until the three-engine integration and validation milestone is completed.
+The legacy single-engine pullback-breakout trigger is disabled for order submission. Engine A and Engine C2 READY signals are automatically routed to the DEMO execution controller when the user starts DEMO execution. C1 remains research-only. Engine B remains disabled until its exact rules are formalised. If A and C are simultaneously READY on one broker symbol, one basket is selected for that symbol (A has deterministic priority); no duplicate same-symbol basket is submitted in the same scan.
 
 ## Research acceptance
 
