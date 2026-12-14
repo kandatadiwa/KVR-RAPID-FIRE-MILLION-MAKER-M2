@@ -103,7 +103,9 @@ def evaluate_lsrc(
     minimum_bars = max(60, swing_lookback + 17)
     if len(bars) < minimum_bars or validate_ohlc_history(bars):
         return _wait("C", symbol, "INSUFFICIENT_OR_INVALID_M1_HISTORY", bar_time)
-    volatility = atr(bars, 14)
+# Freeze the sweep threshold using data available before the sweep candle.
+    # This prevents the sweep/reclaim/confirmation bars from influencing ATR.
+    volatility = atr(bars[:-2], 14)
     if volatility <= 0:
         return _wait("C", symbol, "INVALID_ATR", bar_time)
 
