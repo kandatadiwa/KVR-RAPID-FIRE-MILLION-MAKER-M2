@@ -148,6 +148,26 @@ def _journal_scan_outcomes(report: dict[str, Any]) -> None:
             )
             journaled_outcomes.add(key)
 
+        for engine_signal in candidate.get("entry_engines", []):
+            engine = str(engine_signal.get("engine", "UNKNOWN"))
+            engine_key = (f"ENGINE_{engine}", symbol, bar_time)
+            if engine_key not in journaled_outcomes:
+                journal.record(
+                    "ENGINE_SIGNAL",
+                    engine=engine,
+                    symbol=symbol,
+                    timeframe="M1",
+                    signal_bar_time=engine_signal.get("signal_bar_time"),
+                    status=engine_signal.get("status"),
+                    direction=engine_signal.get("direction"),
+                    reason=engine_signal.get("reason"),
+                    variant=engine_signal.get("variant"),
+                    entry_price=engine_signal.get("entry_price"),
+                    stop_loss=engine_signal.get("stop_loss"),
+                    take_profit=engine_signal.get("take_profit"),
+                )
+                journaled_outcomes.add(engine_key)
+
         if (
             trading_enabled
             and bool(candidate.get("setup"))
