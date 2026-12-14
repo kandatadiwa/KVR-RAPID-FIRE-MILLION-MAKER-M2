@@ -14,6 +14,7 @@ from kvr_rapid_fire.research import (
     evaluate_predictive_model,
     evaluate_predictive_walk_forward,
     run_ema_backtest,
+    run_entry_engine_backtest,
     summarize_directional_trade_metrics,
     summarize_forward_returns,
 )
@@ -770,6 +771,50 @@ def test_predictive_walk_forward_rejects_insufficient_history_and_bad_costs():
         evaluate_predictive_walk_forward(
             make_model_records(1000),
             spread_bps_round_trip=-1,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+        )
+
+
+
+def test_entry_engine_backtest_reports_actual_engine_and_explicit_costs():
+    bars = [{
+        "time": 1_700_000_000 + index * 60,
+        "open": 100.0,
+        "high": 100.1,
+        "low": 99.9,
+        "close": 100.0,
+    } for index in range(120)]
+    report = run_entry_engine_backtest(
+        "EURUSD",
+        bars,
+        engine="A",
+        spread_bps_round_trip=1.0,
+        commission_bps_round_trip=0.2,
+        slippage_bps_per_side=0.1,
+    )
+    assert report["method"] == "ACTUAL_ENTRY_ENGINE_NEXT_BAR_OPEN_OHLC_STOP_TARGET"
+    assert report["symbol"] == "EURUSD"
+    assert report["engine"] == "A"
+    assert report["trade_count"] == 0
+    assert report["net_metrics"] is None
+    assert report["cost_assumptions_bps"]["spread_bps_round_trip"] == 1.0
+
+
+def test_entry_engine_backtest_rejects_unimplemented_engine_b():
+    bars = [{
+        "time": 1_700_000_000 + index * 60,
+        "open": 100.0,
+        "high": 100.1,
+        "low": 99.9,
+        "close": 100.0,
+    } for index in range(120)]
+    with pytest.raises(ValueError, match="only implemented research engines A and C"):
+        run_entry_engine_backtest(
+            "GBPUSD",
+            bars,
+            engine="B",
+            spread_bps_round_trip=0,
             commission_bps_round_trip=0,
             slippage_bps_per_side=0,
         )
