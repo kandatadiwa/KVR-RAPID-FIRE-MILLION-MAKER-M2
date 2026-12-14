@@ -4,7 +4,7 @@ Python 3.13 + MetaTrader 5 M1 scanner for exactly XAUUSD, EURUSD and GBPUSD, wit
 
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
-- Execution starts disabled. `EXECUTION_ARMED=true` is the local safety prerequisite; the dashboard's **Start DEMO** action enables entries for the current session after rechecking the connected DEMO account. `TRADING_ENABLED=false` remains the safe startup default.
+- Execution starts disabled. `EXECUTION_ARMED=true` is a local prerequisite for the existing DEMO coordinator, but A/B/C strategy order submission is separately disabled in this build. `TRADING_ENABLED=false` remains the safe startup default.
 - Orders and basket closures are DEMO-only and risk-capped. KVR basket harvesting and the Close KVR Positions control act only on positions carrying KVR's magic identifier; manual and other-EA positions are excluded.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
@@ -54,7 +54,7 @@ pytest
 
 ## M2 settings
 - `ACCOUNT_MODE=DEMO` (mandatory)
-- `TRADING_ENABLED=false` (safe startup default; Start DEMO enables entries in memory for the current session)
+- `TRADING_ENABLED=false` (safe startup default; A/B/C order submission remains disabled pending validation)
 - `VIRTUAL_CAPITAL_USD=100.00` (displayed allocation only; not broker balance)
 - `M1_BARS=300` (closed M1 bars requested per symbol)
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
@@ -94,14 +94,14 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 
 ## M2 Browser Control Center
 
-See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. Confirm the dashboard shows a connected DEMO account, choose the lot size, and use **Start DEMO** to enable new entries.
+See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. Confirm the dashboard shows a connected DEMO account. The scanner will report A/B/C research signals; new strategy orders are disabled.
 
 
 ## Multi-asset historical research
 
-The API and browser dashboard support a full-universe research run through
+The API and browser dashboard support a three-asset research run through
 `POST /api/research/backtest-all`. The service enumerates every visible Market
-Watch symbol and evaluates each independently using the same EMA 9/21/50,
+Watch symbol among XAUUSD, EURUSD and GBPUSD and evaluates each independently using the same EMA 9/21/50,
 five-bar, next-bar-open methodology and chronological 70% warm-up / final 30%
 test window.
 
@@ -121,7 +121,7 @@ DEMO-only and READ-ONLY.
 ## Multi-asset empirical validation suite
 
 Use `POST /api/research/validate-all` after connecting the local terminal to a
-DEMO account. The endpoint enumerates every visible Market Watch instrument and
+DEMO account. The endpoint enumerates only XAUUSD, EURUSD and GBPUSD from Market Watch and
 requires explicit, independent spread, commission, and slippage assumptions for
 each symbol. It does not copy costs between instruments.
 
@@ -239,7 +239,7 @@ This is experimental DEMO execution, not a validated profitable strategy. Verify
 
 ## Causal M1 feature dataset export
 
-The dashboard can export a selected Market Watch instrument's completed M1
+The dashboard can export a selected approved instrument's completed M1
 history as a CSV dataset for downstream research. The endpoint is
 `POST /api/research/features/{symbol}`; it requires a connected DEMO account
 and verifies that the symbol is visible in Market Watch.
