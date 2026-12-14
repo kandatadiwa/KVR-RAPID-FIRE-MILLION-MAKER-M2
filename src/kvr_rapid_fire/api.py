@@ -46,7 +46,7 @@ state: dict[str, Any] = {
     "account_mode": "DEMO REQUIRED",
     "execution_mode": "READ_ONLY",
     "execution_report": None,
-    "trading_enabled": bool(settings.trading_enabled),
+    "trading_enabled": bool(settings.execution_armed and settings.account_mode == "DEMO"),
     "execution_armed": bool(settings.execution_armed),
     "selected_lot_size": None,
     "basket_report": {
