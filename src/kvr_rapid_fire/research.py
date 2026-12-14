@@ -521,7 +521,11 @@ def run_entry_engine_backtest(
     """
     if engine not in {"A", "C"}:
         raise ValueError("only implemented research engines A and C are supported")
-    if not isinstance(max_holding_bars, int) or isinstance(max_holding_bars, bool) or max_holding_bars < 1:
+    if (
+        not isinstance(max_holding_bars, int)
+        or isinstance(max_holding_bars, bool)
+        or max_holding_bars < 1
+    ):
         raise ValueError("max_holding_bars must be a positive integer")
     if not 0.0 < test_start_fraction < 1.0:
         raise ValueError("test_start_fraction must be between 0 and 1")
