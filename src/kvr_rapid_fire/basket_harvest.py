@@ -190,6 +190,14 @@ class IndependentBasketHarvester:
                         "ticket": int(position["ticket"]),
                         "error": (result or {}).get("error", "CLOSE_FAILED"),
                     })
+                elif self.journal is not None:
+                    self.journal.record(
+                        "POSITION_CLOSE_ACCEPTED",
+                        symbol=position.get("symbol"),
+                        ticket=int(position["ticket"]),
+                        close_deal_ticket=result.get("deal"),
+                        reason="GLOBAL_PORTFOLIO_HARVEST",
+                    )
             except Exception as exc:
                 close_errors.append({
                     "symbol": str(position["symbol"]),
@@ -364,6 +372,14 @@ class IndependentBasketHarvester:
                             "ticket": int(position["ticket"]),
                             "error": (result or {}).get("error", "CLOSE_FAILED"),
                         })
+                    elif self.journal is not None:
+                        self.journal.record(
+                            "POSITION_CLOSE_ACCEPTED",
+                            symbol=symbol,
+                            ticket=int(position["ticket"]),
+                            close_deal_ticket=result.get("deal"),
+                            reason="SYMBOL_BASKET_HARVEST",
+                        )
                 except Exception as exc:
                     close_errors.append({
                         "ticket": int(position["ticket"]),
