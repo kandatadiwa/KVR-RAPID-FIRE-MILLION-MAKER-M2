@@ -311,6 +311,27 @@ class DemoExecutionEngine:
                         if not result.get("success"):
                             raise ValueError(result.get("error", "ORDER_REJECTED"))
                         submitted_results.append(result)
+                        if self.journal is not None:
+                            try:
+                                self.journal.record(
+                                    "ORDER_ACCEPTED",
+                                    symbol=symbol,
+                                    direction=direction,
+                                    ticket=result.get("ticket"),
+                                    order_ticket=result.get("order_ticket"),
+                                    deal_ticket=result.get("deal_ticket"),
+                                    broker_retcode=result.get("retcode"),
+                                    broker_comment=result.get("broker_comment"),
+                                    fill_confirmed=result.get("fill_confirmed", False),
+                                    volume=chosen,
+                                    signal_bar_time=signal_time,
+                                    setup_leg=leg + 1,
+                                    setup_size=setup_slots,
+                                )
+                            except Exception as journal_error:
+                                report.setdefault("journal_errors", []).append(
+                                    str(journal_error)
+                                )
                         total_open_risk += new_risk
                         positions_by_symbol[symbol] = positions_by_symbol.get(symbol, 0) + 1
                         current_open_positions += 1
@@ -328,9 +349,35 @@ class DemoExecutionEngine:
                         try:
                             closed = self.adapter.close_position(int(partial["ticket"]))
                             if not closed or not closed.get("success"):
-                                rollback_errors.append(
-                                    str((closed or {}).get("error", "ROLLBACK_CLOSE_FAILED"))
+                                rollback_error = str(
+                                    (closed or {}).get("error", "ROLLBACK_CLOSE_FAILED")
                                 )
+                                rollback_errors.append(rollback_error)
+                                if self.journal is not None:
+                                    try:
+                                        self.journal.record(
+                                            "ROLLBACK_CLOSE_FAILED",
+                                            symbol=symbol,
+                                            ticket=partial.get("ticket"),
+                                            reason=rollback_error,
+                                        )
+                                    except Exception as journal_error:
+                                        report.setdefault("journal_errors", []).append(
+                                            str(journal_error)
+                                        )
+                            elif self.journal is not None:
+                                try:
+                                    self.journal.record(
+                                        "ROLLBACK_CLOSE_ACCEPTED",
+                                        symbol=symbol,
+                                        ticket=partial.get("ticket"),
+                                        close_deal_ticket=closed.get("deal"),
+                                        reason="TWO_POSITION_SETUP_ROLLBACK",
+                                    )
+                                except Exception as journal_error:
+                                    report.setdefault("journal_errors", []).append(
+                                        str(journal_error)
+                                    )
                         except Exception as rollback_exc:
                             rollback_errors.append(str(rollback_exc))
                     partial_tickets = {
