@@ -4,8 +4,9 @@
 
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
 - M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
-- All visible Market Watch instruments are discovered dynamically.
-- Execution is disabled by default. Optional DEMO-only market orders require TRADING_ENABLED=true and EXECUTION_ARMED=true. REAL, CONTEST, and unknown account modes are always rejected. Automated position modification and closing are not implemented.
+- Approved visible Market Watch instruments are discovered dynamically: Gold, Forex majors, and Deriv synthetics (Boom BUY-only; Crash SELL-only).
+- The dashboard starts in READ_ONLY mode. With ACCOUNT_MODE=DEMO and EXECUTION_ARMED=true, choose a lot size and press Start DEMO to enable broker DEMO orders in memory. TRADING_ENABLED=false remains the safe .env default.
+- REAL, CONTEST, and unknown account modes are rejected. Basket harvesting and manual close controls act only on KVR-tagged positions. Initial SL/TP are attached at entry; trailing-stop and post-entry SL/TP modification are not implemented.
 - The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
 
 ## One-time installation
@@ -23,7 +24,7 @@ Double-click `KVR_START.bat`. It starts the local FastAPI service and opens the 
 
 `http://127.0.0.1:5173`
 
-The dashboard refreshes status every three seconds. The backend scans the full visible Market Watch universe every 20 seconds. Use **Refresh scan** for an immediate scan. Export results with **Export CSV**.
+The dashboard refreshes status every three seconds. The backend scans the approved visible Market Watch universe every three seconds. Use **Refresh scan** for an immediate scan.
 
 
 ## Historical M1 research backtest
@@ -54,11 +55,11 @@ The dashboard sends the supplied cost assumptions to `POST /api/research/backtes
 
 ## Stop
 
-Close both command windows opened by `KVR_START.bat`. This stops the API polling loop and the Vite dashboard. No broker orders are active or managed by this application.
+Press **Stop New Entries** to stop new setups while KVR basket management continues for existing KVR-tagged positions. Use **Close KVR Positions** only when you deliberately want to close all KVR-tagged positions. Closing the application stops its management loops; any remaining broker positions retain their server-side SL/TP but are no longer managed by KVR until the service is restarted.
 
 ## Important
 
-M2 combines market intelligence, historical research, and an optional DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep execution disabled while validating the strategy on broker DEMO data.
+M2 combines market intelligence, historical research, and an opt-in DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep the bot on DEMO and review the journal throughout the 500-position research phase.
 
 
 ## Full Market Watch research batch
@@ -91,13 +92,17 @@ warns that terminal history is shorter than requested. In MT5, check **Tools →
 Options → Charts → Max bars in chart** and set it to at least 100,000; the broker
 must also provide the historical candles.
 
-## Optional DEMO automatic execution
+## DEMO automatic execution
 
-The system continues to scan the entire visible Market Watch universe. When explicitly armed in local .env, each completed scan cycle can submit orders for every instrument with a confirmed M1 trend-pullback-breakout setup. The setup requires EMA 9/21/50 alignment, a previous closed candle pulling back to EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
+The system scans the approved visible Market Watch universe on completed M1 candles. A candidate requires EMA 9/21/50 trend alignment, a previous closed candle touching EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
 
-Execution is off unless all three are set and the application is restarted: ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, EXECUTION_ARMED=true.
+The dashboard starts read-only. With the MT5 terminal connected to a DEMO account, ACCOUNT_MODE=DEMO, and EXECUTION_ARMED=true, choose the lot size and press **Start DEMO**. The endpoint verifies the broker account and enables new entries in memory. Keep TRADING_ENABLED=false in .env as the default. Stop New Entries disables new entries while the independent basket manager continues to manage existing KVR positions.
 
-Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, and a maximum of three concurrent positions per instrument. These are loss-at-stop ceilings, not rules to close a position after a small adverse move; the structurally justified stop remains in place. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission. This is experimental DEMO automation, not evidence of a profitable edge; verify risk amounts and broker contract calculations in your DEMO terminal before arming.
+Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, two positions per symbol, and six positions account-wide. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission and receive server-side SL/TP.
+
+Each KVR symbol basket has a +$2 net floating harvest target; the global KVR portfolio target is +$5. Basket harvesting and **Close KVR Positions** operate only on positions with KVR's magic identifier; manual and other-EA positions are excluded. Initial SL/TP are not trailed or modified after entry in this build. The append-only journal records signals, blocked entries, accepted broker orders and deal IDs, fill confirmation, close events, scan errors, and realised basket reconciliation. The dashboard counts broker-reconciled closed positions toward the 500-position DEMO study.
+
+This is experimental DEMO automation, not evidence of a profitable edge. Verify actual fills, SL/TP placement, basket closures, and journal reconciliation on your DEMO terminal before continuing the 500-position study.
 
 
 ## Raw DEMO M1 market-data export
