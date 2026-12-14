@@ -30,6 +30,7 @@ class MarketScanner:
             raise RuntimeError("M2 safety block: connected account is not DEMO.")
         symbols = self.adapter.market_watch_symbols()
         assessments: list[MarketAssessment] = []
+        rows_by_symbol: dict[str, dict[str, Any]] = {}
         errors: list[dict[str, str]] = []
         history_quality: dict[str, dict[str, Any]] = {}
         excluded: list[dict[str, str]] = []
@@ -52,16 +53,17 @@ class MarketScanner:
                     max_spread_atr_fraction=self.max_spread_atr_fraction,
                     min_tick_age_seconds=self.min_tick_age_seconds,
                 )
-                # Legacy single-engine pullback-breakout signals are display-only while
-                # independent A/B/C entry engines are being built and validated.
+                assessments.append(assessment)
                 row = assessment.to_dict()
                 row["entry_engines"] = [
                     signal.to_dict() for signal in evaluate_all_engines(symbol, history)
                 ]
+                # Never route the old single-engine pullback-breakout trigger to orders.
+                # Multi-engine execution remains disabled until A/B/C validation is complete.
                 if row.get("setup"):
                     row["setup"] = False
                     row["reason"] = "LEGACY_SINGLE_ENGINE_DISABLED_MULTI_ENGINE_BUILD"
-                assessments.append(row)
+                rows_by_symbol[symbol] = row
             except Exception as exc:  # isolate a bad symbol; continue scanning the universe
                 errors.append({"symbol": symbol, "error": str(exc)})
         ranked = rank_assessments(assessments)
@@ -79,5 +81,5 @@ class MarketScanner:
             "eligible_count": sum(item.eligible for item in assessments),
             "errors": errors,
             "history_quality": history_quality,
-            "ranked": [\n                next(\n                    row for row in assessments if row["symbol"] == item.symbol\n                )\n                for item in ranked\n            ],
+            "ranked": [rows_by_symbol[item.symbol] for item in ranked],
         }
