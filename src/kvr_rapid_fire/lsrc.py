@@ -46,7 +46,9 @@ def generate_lsrc_signals(
         raise ValueError("sweep_buffer must be finite and non-negative")
     _validate_bars(bars)
 
-    result = {variant: [] for variant in VARIANTS}
+    result: dict[str, list[dict[str, Any]]] = {
+        variant: [] for variant in VARIANTS
+    }
     latest_low: tuple[int, float] | None = None
     latest_high: tuple[int, float] | None = None
     consumed_lows: set[int] = set()
