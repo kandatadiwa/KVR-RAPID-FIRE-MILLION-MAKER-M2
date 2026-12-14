@@ -1,7 +1,4 @@
-from __future__ import annotations
-
 import re
-from typing import Any
 
 
 # KVR's deliberately restricted execution universe: exactly three instruments.
@@ -17,7 +14,9 @@ def normalize_symbol(value: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", value.upper())
 
 
-def classify_approved_symbol(symbol: str, info: dict[str, Any] | None = None) -> str | None:
+def classify_approved_symbol(
+    symbol: str, info: dict[str, object] | None = None
+) -> str | None:
     """Classify only XAUUSD, EURUSD and GBPUSD; reject every other instrument."""
     normalized = normalize_symbol(symbol)
     metadata = info or {}
