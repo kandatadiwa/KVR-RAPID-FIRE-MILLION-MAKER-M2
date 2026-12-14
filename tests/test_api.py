@@ -653,7 +653,7 @@ def test_scan_journal_records_one_signal_and_one_block_per_m1_bar(monkeypatch, t
         api, "snapshot",
         lambda: {"trading_enabled": True, "selected_lot_size": 0.01},
     )
-    api.journaled_outcomes.clear()
+    monkeypatch.setattr(api, "journaled_outcomes", set())
     report = {
         "generated_at": "2026-12-14T10:00:03+00:00",
         "ranked": [{
