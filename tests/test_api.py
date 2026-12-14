@@ -685,3 +685,75 @@ def test_scan_journal_records_one_signal_and_one_block_per_m1_bar(monkeypatch, t
     assert [row["event"] for row in rows] == ["SIGNAL", "ENTRY_BLOCKED"]
     assert rows[0]["signal_bar_time"] == 1797242400
     assert rows[1]["reason"] == "LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR"
+
+
+
+def test_ready_engine_signal_is_routed_to_demo_execution(monkeypatch):
+    class FakeScanner:
+        def scan(self):
+            return {
+                "generated_at": "2026-12-14T12:00:00+00:00",
+                "universe_count": 1,
+                "assessed_count": 1,
+                "eligible_count": 1,
+                "errors": [],
+                "ranked": [{
+                    "symbol": "XAUUSD",
+                    "setup": False,
+                    "reason": "LEGACY_TRIGGER_UNUSED",
+                    "signal_bar_time": 1765713600,
+                    "atr": 1.0,
+                    "entry_engines": [
+                        {
+                            "engine": "A", "status": "READY", "direction": "BUY",
+                            "signal_bar_time": 1765713600, "entry_price": 100.0,
+                            "stop_loss": 99.5, "trigger_price": 99.5,
+                        },
+                        {
+                            "engine": "C", "status": "READY", "direction": "SELL",
+                            "signal_bar_time": 1765713600, "entry_price": 100.0,
+                            "stop_loss": 100.5, "trigger_price": 100.5,
+                        },
+                        {
+                            "engine": "B", "status": "WAIT", "direction": "NEUTRAL",
+                            "signal_bar_time": 1765713600,
+                        },
+                    ],
+                }],
+            }
+
+    class FakeAdapter:
+        def account_snapshot(self):
+            return {"trade_mode": "DEMO", "balance": 100.0}
+
+    class FakeExecutionEngine:
+        def __init__(self):
+            self.candidates = None
+
+        def process(self, candidates):
+            self.candidates = candidates
+            return {
+                "mode": "DEMO_AUTO",
+                "submitted": 2,
+                "blocked": [],
+                "orders": [{"symbol": "XAUUSD", "ticket": 101},
+                           {"symbol": "XAUUSD", "ticket": 102}],
+            }
+
+    engine = FakeExecutionEngine()
+    monkeypatch.setattr(api, "scanner", FakeScanner())
+    monkeypatch.setattr(api, "adapter", FakeAdapter())
+    monkeypatch.setattr(api, "execution_engine", engine)
+    monkeypatch.setattr(api, "basket_harvester", object())
+    api.update_state(trading_enabled=True, execution_mode="DEMO_AUTO")
+
+    report = api.scan_once()
+
+    assert engine.candidates is not None
+    assert len(engine.candidates) == 1
+    assert engine.candidates[0]["engine"] == "A"
+    assert engine.candidates[0]["direction"] == "BUY"
+    assert report["execution_mode"] == "DEMO_AUTO"
+    assert report["ranked"][0]["execution_status"] == "SUBMITTED"
+    assert report["ranked"][0]["entry_engines"][0]["execution_status"] == "SUBMITTED"
+    api.update_state(trading_enabled=False, execution_mode="READ_ONLY")
