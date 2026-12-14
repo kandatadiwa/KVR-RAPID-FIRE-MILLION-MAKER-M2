@@ -325,10 +325,17 @@ class MT5Adapter:
                 "success": False,
                 "error": f"ORDER_REJECTED: {result.retcode} {result.comment}",
             }
-        ticket = int(getattr(result, "order", 0) or getattr(result, "deal", 0))
+        order_ticket = int(getattr(result, "order", 0) or 0)
+        deal_ticket = int(getattr(result, "deal", 0) or 0)
+        ticket = int(order_ticket or deal_ticket)
         return {
             "success": True,
             "ticket": ticket,
+            "order_ticket": order_ticket,
+            "deal_ticket": deal_ticket,
+            "retcode": int(result.retcode),
+            "broker_comment": str(getattr(result, "comment", "")),
+            "fill_confirmed": int(result.retcode) == done and deal_ticket > 0,
             "requested_price": price,
             "fill_price": float(getattr(result, "price", 0.0) or price),
         }
