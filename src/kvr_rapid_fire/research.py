@@ -499,6 +499,134 @@ def summarize_directional_trade_metrics(
     return results
 
 
+def run_entry_engine_backtest(
+    symbol: str,
+    bars: list[dict[str, Any]],
+    *,
+    engine: str,
+    spread_bps_round_trip: float,
+    commission_bps_round_trip: float,
+    slippage_bps_per_side: float,
+    max_holding_bars: int = 30,
+    test_start_fraction: float = 0.70,
+) -> dict[str, Any]:
+    """Backtest actual completed-bar Engine A or C signals with next-open fills.
+
+    Stops/targets are taken from the signal engine's structural levels. Each
+    subsequent bar is checked using OHLC; if stop and target are both touched
+    in one bar, stop is assumed first (conservative ambiguity handling).
+    Remaining positions are closed at the final available close or the
+    max-holding close. Costs are explicit approximate notional basis points.
+    This is a bar-level research simulation, not broker-fill replication.
+    """
+    if engine not in {"A", "C"}:
+        raise ValueError("only implemented research engines A and C are supported")
+    if not isinstance(max_holding_bars, int) or isinstance(max_holding_bars, bool) or max_holding_bars < 1:
+        raise ValueError("max_holding_bars must be a positive integer")
+    if not 0.0 < test_start_fraction < 1.0:
+        raise ValueError("test_start_fraction must be between 0 and 1")
+    quality = audit_ohlc_history(bars)
+    if (
+        len(bars) < 80
+        or quality["invalid_ohlc_count"]
+        or quality["duplicate_timestamp_count"]
+        or quality["out_of_order_timestamp_count"]
+    ):
+        raise ValueError("engine backtest requires at least 80 valid, ordered OHLC bars")
+    # Import locally to keep the research module independent at import time.
+    from kvr_rapid_fire.entry_engines import evaluate_ema_touch_reject, evaluate_lsrc
+
+    evaluator = evaluate_ema_touch_reject if engine == "A" else evaluate_lsrc
+    test_start = int(len(bars) * test_start_fraction)
+    if test_start >= len(bars) - 2:
+        raise ValueError("not enough bars in the requested test window")
+    trades: list[dict[str, Any]] = []
+    next_signal_index = test_start
+    for signal_index in range(test_start, len(bars) - 1):
+        if signal_index < next_signal_index:
+            continue
+        signal = evaluator(symbol, bars[:signal_index + 1])
+        if signal.status != "READY" or signal.direction not in {"BUY", "SELL"}:
+            continue
+        entry_index = signal_index + 1
+        entry = float(bars[entry_index]["open"])
+        stop = float(signal.stop_loss)
+        target = float(signal.take_profit)
+        is_buy = signal.direction == "BUY"
+        if not all(isfinite(value) and value > 0 for value in (entry, stop, target)):
+            continue
+        if (is_buy and not stop < entry < target) or (
+            not is_buy and not target < entry < stop
+        ):
+            continue
+        last_index = min(len(bars) - 1, entry_index + max_holding_bars - 1)
+        exit_price = float(bars[last_index]["close"])
+        exit_index = last_index
+        exit_reason = "MAX_HOLD_OR_DATA_END"
+        for index in range(entry_index, last_index + 1):
+            bar = bars[index]
+            low, high = float(bar["low"]), float(bar["high"])
+            stop_hit = low <= stop if is_buy else high >= stop
+            target_hit = high >= target if is_buy else low <= target
+            if stop_hit:
+                exit_price, exit_index, exit_reason = stop, index, "STOP_LOSS"
+                break
+            if target_hit:
+                exit_price, exit_index, exit_reason = target, index, "TAKE_PROFIT"
+                break
+        gross_return = (
+            exit_price / entry - 1.0
+            if is_buy else entry / exit_price - 1.0
+        )
+        trades.append({
+            "symbol": symbol,
+            "engine": engine,
+            "variant": signal.variant,
+            "direction": signal.direction,
+            "signal_time": int(bars[signal_index]["time"]),
+            "entry_time": int(bars[entry_index]["time"]),
+            "exit_time": int(bars[exit_index]["time"]),
+            "entry_price": entry,
+            "stop_loss": stop,
+            "take_profit": target,
+            "exit_price": exit_price,
+            "exit_reason": exit_reason,
+            "gross_forward_return": gross_return,
+            "forward_return": gross_return,
+        })
+        next_signal_index = exit_index + 1
+
+    adjusted = apply_transaction_costs(
+        trades,
+        spread_bps_round_trip=spread_bps_round_trip,
+        commission_bps_round_trip=commission_bps_round_trip,
+        slippage_bps_per_side=slippage_bps_per_side,
+    )
+    net = [{"forward_return": row["net_forward_return"]} for row in adjusted]
+    return {
+        "method": "ACTUAL_ENTRY_ENGINE_NEXT_BAR_OPEN_OHLC_STOP_TARGET",
+        "symbol": symbol,
+        "engine": engine,
+        "test_start_time": int(bars[test_start]["time"]),
+        "trade_count": len(adjusted),
+        "cost_assumptions_bps": {
+            "spread_bps_round_trip": spread_bps_round_trip,
+            "commission_bps_round_trip": commission_bps_round_trip,
+            "slippage_bps_per_side": slippage_bps_per_side,
+        },
+        "net_metrics": summarize_forward_returns(net) if net else None,
+        "trades": adjusted,
+        "history_quality": quality,
+        "interpretation": (
+            "Signals are generated from completed bars and filled at the next bar open. "
+            "Structural stop/target levels are tested against subsequent OHLC bars; "
+            "same-bar stop/target ambiguity is resolved against the strategy. "
+            "Costs are approximate explicit bps, not observed broker fills. "
+            "No result establishes future profitability or authorizes order routing."
+        ),
+    }
+
+
 def run_ema_backtest(
     bars: list[dict[str, Any]],
     *,
