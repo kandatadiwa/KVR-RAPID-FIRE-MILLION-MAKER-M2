@@ -369,7 +369,7 @@ def test_successful_entry_records_ema_spread_and_slippage_diagnostics():
     setup.update({"ema9": 100.0, "ema21": 99.8, "ema50": 99.5, "score": 8.0})
     report = DemoExecutionEngine(adapter, journal=journal).process([setup])
     assert report["submitted"] == 2
-    event = journal.events[0]
+    event = next(row for row in journal.events if row["event"] == "ENTRY")
     assert event["event"] == "ENTRY"
     assert event["symbol"] == "EURUSD"
     assert event["ema9_touch_distance_atr"] is not None
