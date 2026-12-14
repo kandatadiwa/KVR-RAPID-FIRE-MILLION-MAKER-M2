@@ -5,8 +5,15 @@ Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execut
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
 - Execution is disabled by default; automatic orders require both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
-- Orders are DEMO-only and risk-capped. Automated position modification and closure are not implemented.
+- Orders and basket closures are DEMO-only and risk-capped. KVR basket harvesting and the Close KVR Positions control act only on positions carrying KVR's magic identifier; manual and other-EA positions are excluded.
 - The $100 virtual allocation is independent of the broker's actual account balance.
+
+## DEMO execution workflow
+- The dashboard's **Start DEMO** action enables new entries after rechecking the connected account mode, local execution arming, selected lot size, and visible tradable Market Watch symbols.
+- The background M1 scan loop evaluates completed-candle setups and submits broker market orders only when the execution engine accepts the setup and all risk, spread, volume, position-count, and direction checks pass.
+- The independent basket manager continues managing existing KVR-tagged positions after **Stop New Entries** is pressed. **Close KVR Positions** stops entries and closes only KVR-tagged positions.
+- Every broker submission is checked against MT5 order-check and order-send responses. A successful API response is not a substitute for verifying actual fills, SL/TP placement, and closures on the user's own DEMO terminal.
+- DEMO broker verification and the 500-completed-trade journal study remain required before any decision to consider LIVE. No LIVE execution is enabled by this project.
 
 ## M2 scope
 - Dynamically discovers every visible Market Watch symbol.
