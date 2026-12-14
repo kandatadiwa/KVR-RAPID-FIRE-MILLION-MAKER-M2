@@ -737,7 +737,7 @@ export default function App() {
       <div className={`status ${connected ? "good" : "bad"}`}><i />{data.connection} · DEMO ONLY</div>
     </header>
 
-    <section className="safety-strip"><b>{data.execution_mode === "DEMO_AUTO" ? "DEMO RESEARCH MONITORING" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_AUTO" ? "A/B/C signals monitored · strategy orders disabled" : "Order submission disabled"}</span><span>EMA M1 entries</span><span>Basket protection active when armed</span></section>
+    <section className="safety-strip"><b>{data.execution_mode === "DEMO_RESEARCH_MONITORING" ? "DEMO RESEARCH MONITORING" : "READ-ONLY MODE"}</b><span>{data.execution_mode === "DEMO_RESEARCH_MONITORING" ? "A/B/C signals monitored · strategy orders disabled" : "Order submission disabled"}</span><span>EMA M1 entries</span><span>Basket protection active when armed</span></section>
 
     <section className="panel execution-controls">
       <div className="research-heading">
