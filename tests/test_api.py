@@ -13,23 +13,23 @@ def test_health_contract() -> None:
         assert response.json() == {
             "ok": True,
             "service": "KVR RAPID FIRE M2",
-            "execution_mode": "READ_ONLY",
-            "trading_enabled": False,
+            "execution_mode": "DEMO_AUTO",
+            "trading_enabled": True,
         }
 
 
-def test_safety_contract_has_no_execution() -> None:
+def test_safety_contract_reports_armed_demo_execution() -> None:
     with TestClient(app) as client:
         response = client.get("/api/safety")
         assert response.status_code == 200
         body = response.json()
         assert body["account_mode_required"] == "DEMO"
         assert body["entry_timeframe"] == "M1"
-        assert body["trading_enabled"] is False
-        assert body["order_submission_available"] is False
+        assert body["trading_enabled"] is True
+        assert body["order_submission_available"] is True
         assert body["order_modification_available"] is False
-        assert body["position_closing_available"] is False
-        assert body["independent_symbol_basket_harvesting"] is False
+        assert body["position_closing_available"] is True
+        assert body["independent_symbol_basket_harvesting"] is True
         assert body["basket_target_usd"] == 2.0
 
 
