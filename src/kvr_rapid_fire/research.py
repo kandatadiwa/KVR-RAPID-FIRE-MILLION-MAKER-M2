@@ -562,10 +562,10 @@ def run_entry_engine_backtest(
         if not all(isfinite(value) and value > 0 for value in (entry, stop, target)):
             continue
         if (is_buy and not stop < entry) or (not is_buy and not stop > entry):
-            # A gap through the protective stop is filled at the worse next-open
-            # price, not at the stale stop level.
-            exit_price, exit_index = entry, entry_index
-            exit_reason = "STOP_GAP_AT_ENTRY"
+            # The next-open fill would place the protective stop on the wrong
+            # side of entry. Reject the invalidated setup; do not create a
+            # synthetic zero-loss trade or invert the stop.
+            continue
         elif (is_buy and not entry < target) or (not is_buy and not entry > target):
             # The target was already passed before the modeled market entry;
             # do not manufacture a late fill for an invalidated setup.
