@@ -58,11 +58,9 @@ class MarketScanner:
                 row["entry_engines"] = [
                     signal.to_dict() for signal in evaluate_all_engines(symbol, history)
                 ]
-                # Never route the old single-engine pullback-breakout trigger to orders.
-                # Multi-engine execution remains disabled until A/B/C validation is complete.
-                if row.get("setup"):
-                    row["setup"] = False
-                    row["reason"] = "LEGACY_SINGLE_ENGINE_DISABLED_MULTI_ENGINE_BUILD"
+                # The legacy single-engine trigger is not used for execution.
+                # Only independently evaluated Engine A or C READY signals are routed
+                # by the API after this scan has completed.
                 rows_by_symbol[symbol] = row
             except Exception as exc:  # isolate a bad symbol; continue scanning the universe
                 errors.append({"symbol": symbol, "error": str(exc)})
