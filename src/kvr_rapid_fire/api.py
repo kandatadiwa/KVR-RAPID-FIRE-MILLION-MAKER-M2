@@ -210,35 +210,84 @@ def _scan_once_locked() -> dict[str, Any]:
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
     if bool(snapshot().get("trading_enabled")):
-        if basket_harvester is None:
-            raise RuntimeError("DEMO basket manager is not initialized.")
-        report["execution_mode"] = "DEMO_RESEARCH_MONITORING"
-        report["execution"] = {
-            "mode": "DEMO_RESEARCH_ONLY",
-            "submitted": 0,
-            "orders": [],
-            "blocked": [
-                {
-                    "symbol": str(candidate.get("symbol", "")),
-                    "reason": "A_B_C_EXECUTION_GATE_DISABLED",
-                }
-                for candidate in report["ranked"]
-                if candidate.get("setup")
-            ],
+        if basket_harvester is None or execution_engine is None:
+            raise RuntimeError("DEMO execution services are not initialized.")
+        engine_candidates: list[dict[str, Any]] = []
+        selected_signal_by_symbol: dict[str, dict[str, Any]] = {}
+        for row in report["ranked"]:
+            symbol = str(row.get("symbol", ""))
+            ready_signals = [
+                signal for signal in row.get("entry_engines", [])
+                if signal.get("status") == "READY"
+                and signal.get("engine") in {"A", "C"}
+            ]
+            if not ready_signals:
+                continue
+            # One two-leg basket per broker symbol at a time. Engine A has
+            # deterministic priority if A and C qualify on the same M1 bar.
+            signal = sorted(
+                ready_signals, key=lambda item: (0 if item.get("engine") == "A" else 1)
+            )[0]
+            selected_signal_by_symbol[symbol] = signal
+            engine_candidates.append({
+                "symbol": symbol,
+                "setup": True,
+                "engine": str(signal["engine"]),
+                "variant": str(signal.get("variant") or ""),
+                "direction": str(signal.get("direction", "")),
+                "signal_bar_time": int(signal.get("signal_bar_time") or 0),
+                "entry_price": float(signal.get("entry_price") or 0.0),
+                "stop_loss": float(signal.get("stop_loss") or 0.0),
+                "trigger_price": float(signal.get("trigger_price") or 0.0),
+                "atr": float(row.get("atr") or 0.0),
+            })
+        with execution_lock:
+            execution_report = execution_engine.process(engine_candidates)
+        report["execution_mode"] = "DEMO_AUTO"
+        report["execution"] = execution_report
+        submitted_symbols = {
+            str(order.get("symbol", ""))
+            for order in execution_report.get("orders", [])
         }
-        for candidate in report["ranked"]:
-            candidate["execution_status"] = "RESEARCH_ONLY"
-            candidate["execution_reason"] = "A_B_C_EXECUTION_GATE_DISABLED"
+        blocked_by_symbol = {
+            str(item.get("symbol", "")): item
+            for item in execution_report.get("blocked", [])
+        }
+        for row in report["ranked"]:
+            symbol = str(row.get("symbol", ""))
+            selected = selected_signal_by_symbol.get(symbol)
+            row["execution_status"] = "NO_READY_SIGNAL"
+            row["execution_reason"] = row.get("reason")
+            for signal in row.get("entry_engines", []):
+                if signal.get("status") != "READY":
+                    continue
+                if signal is not selected:
+                    signal["execution_status"] = "NOT_SELECTED_DUPLICATE_SYMBOL_SIGNAL"
+                    signal["execution_reason"] = "ONE_BASKET_PER_SYMBOL"
+                elif symbol in submitted_symbols:
+                    signal["execution_status"] = "SUBMITTED"
+                    signal["execution_reason"] = None
+                    row["execution_status"] = "SUBMITTED"
+                    row["execution_reason"] = None
+                elif symbol in blocked_by_symbol:
+                    signal["execution_status"] = "BLOCKED"
+                    signal["execution_reason"] = blocked_by_symbol[symbol].get("reason")
+                    row["execution_status"] = "BLOCKED"
+                    row["execution_reason"] = signal["execution_reason"]
+        report["execution"]["mode"] = "DEMO_AUTO"
     else:
         report["execution_mode"] = "READ_ONLY"
         report["execution"] = {"mode": "READ_ONLY", "submitted": 0, "blocked": []}
         for candidate in report["ranked"]:
+            ready = any(
+                signal.get("status") == "READY"
+                for signal in candidate.get("entry_engines", [])
+            )
             candidate["execution_status"] = (
-                "READY_BUT_READ_ONLY" if candidate.get("setup") else "WAITING_FOR_SETUP"
+                "READY_BUT_STOPPED" if ready else "WAITING_FOR_SETUP"
             )
             candidate["execution_reason"] = (
-                "TRADING_DISABLED_OR_NOT_ARMED" if candidate.get("setup")
-                else candidate.get("reason")
+                "NEW_ENTRIES_STOPPED" if ready else candidate.get("reason")
             )
     _journal_scan_outcomes(report)
     update_state(
@@ -450,8 +499,8 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
         "mode": "DEMO_RESEARCH_MONITORING",
         "lot_size": lot_size,
         "note": (
-            "DEMO monitoring is active. A/B/C strategy order submission remains disabled "
-            "until all three entry engines pass validation and are explicitly integrated."
+            "Automatic READY-signal execution is active on DEMO for implemented engines A and C. "
+            "Engine B remains disabled until its rules are formalised."
         ),
     }
 
