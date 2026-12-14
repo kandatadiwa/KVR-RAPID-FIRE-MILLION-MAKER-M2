@@ -235,7 +235,7 @@ def _scan_once_locked() -> dict[str, Any]:
             execution_report = execution_engine.process(
                 report["ranked"], blocked_symbols=blocked_symbols
             )
-        report["execution_mode"] = "DEMO_AUTO"
+        report["execution_mode"] = "DEMO_RESEARCH_MONITORING"
         report["execution"] = execution_report
         submitted_symbols = {
             str(order.get("symbol", "")) for order in execution_report.get("orders", [])
@@ -402,7 +402,7 @@ def health() -> dict[str, Any]:
     return {
         "ok": True,
         "service": "KVR RAPID FIRE M2",
-        "execution_mode": "DEMO_AUTO" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
+        "execution_mode": "DEMO_RESEARCH_MONITORING" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
         "trading_enabled": bool(snapshot().get("trading_enabled")),
     }
 
@@ -467,16 +467,16 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
     update_state(
         trading_enabled=True,
         selected_lot_size=lot_size,
-        execution_mode="DEMO_AUTO",
+        execution_mode="DEMO_RESEARCH_MONITORING",
         last_error=None,
     )
     return {
         "success": True,
-        "mode": "DEMO_AUTO",
+        "mode": "DEMO_RESEARCH_MONITORING",
         "lot_size": lot_size,
         "note": (
-            "The selected volume is checked against each symbol's broker min/max/step "
-            "and all existing risk caps before submission."
+            "DEMO monitoring is active. A/B/C strategy order submission remains disabled "
+            "until all three entry engines pass validation and are explicitly integrated."
         ),
     }
 
@@ -555,12 +555,10 @@ async def close_kvr_positions() -> dict[str, Any]:
 def safety() -> dict[str, Any]:
     return {
         "account_mode_required": "DEMO",
-        "execution_mode": "DEMO_AUTO" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
+        "execution_mode": "DEMO_RESEARCH_MONITORING" if bool(snapshot().get("trading_enabled")) else "READ_ONLY",
         "trading_enabled": bool(snapshot().get("trading_enabled")),
         "execution_armed": settings.execution_armed,
-        "order_submission_available": (
-            bool(snapshot().get("trading_enabled")) and settings.execution_armed
-        ),
+        "order_submission_available": False,
         "order_modification_available": False,
         "position_closing_available": (
             bool(snapshot().get("trading_enabled")) and settings.execution_armed
