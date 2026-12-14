@@ -15,6 +15,7 @@ from kvr_rapid_fire.config import get_settings
 from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.execution_journal import ExecutionJournal
+from kvr_rapid_fire.instruments import classify_approved_symbol
 from kvr_rapid_fire.logging_config import configure_logging
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.portfolio_robustness import (
@@ -422,7 +423,7 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
     account = await asyncio.to_thread(adapter.account_snapshot)
     if account.get("trade_mode") != "DEMO":
         raise HTTPException(status_code=403, detail="KVR refuses execution outside a DEMO account.")
-    symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+    symbols = [\n        symbol for symbol in await asyncio.to_thread(adapter.market_watch_symbols)\n        if classify_approved_symbol(symbol) is not None\n    ]
     tradable_specs = []
     for symbol in symbols:
         info = await asyncio.to_thread(adapter.symbol_info, symbol)
@@ -589,11 +590,11 @@ async def research_backtest(
                 status_code=403,
                 detail="M2 safety block: research backtests require a DEMO account.",
             )
-        visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+        visible_symbols = [\n            item for item in await asyncio.to_thread(adapter.market_watch_symbols)\n            if classify_approved_symbol(item) is not None\n        ]
         if symbol not in visible_symbols:
             raise HTTPException(
                 status_code=404,
-                detail="Symbol is not present in the visible Market Watch universe.",
+                detail="Symbol is outside KVR approved assets (XAUUSD, EURUSD, GBPUSD).",
             )
         history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
         report = await asyncio.to_thread(
