@@ -837,3 +837,72 @@ def test_entry_engine_backtest_rejects_symbols_outside_approved_universe():
             commission_bps_round_trip=0,
             slippage_bps_per_side=0,
         )
+
+
+def test_entry_engine_backtest_gap_through_stop_uses_worse_next_open(monkeypatch):
+    from kvr_rapid_fire import entry_engines
+
+    bars = [{
+        "time": 1_700_000_000 + index * 60,
+        "open": 100.0,
+        "high": 100.2,
+        "low": 99.8,
+        "close": 100.0,
+    } for index in range(120)]
+    # Test window begins at index 84; next-bar entry gaps below the BUY stop.
+    bars[85].update({"open": 98.0, "high": 98.5, "low": 97.5, "close": 98.0})
+
+    def signal_once(symbol, history):
+        if len(history) == 85:
+            return entry_engines.EntrySignal(
+                "A", symbol, "READY", "BUY", "test", history[-1]["time"],
+                100.0, 99.0, 102.0, 99.0, "TEST",
+            )
+        return entry_engines.EntrySignal(
+            "A", symbol, "WAIT", "NEUTRAL", "no signal", history[-1]["time"]
+        )
+
+    monkeypatch.setattr(entry_engines, "evaluate_ema_touch_reject", signal_once)
+    report = run_entry_engine_backtest(
+        "EURUSD", bars, engine="A", spread_bps_round_trip=0,
+        commission_bps_round_trip=0, slippage_bps_per_side=0,
+    )
+    assert report["trade_count"] == 1
+    trade = report["trades"][0]
+    assert trade["exit_reason"] == "STOP_GAP_AT_ENTRY"
+    assert trade["exit_price"] == 98.0
+    assert trade["gross_forward_return"] == pytest.approx(-0.02)
+
+
+def test_entry_engine_backtest_resolves_same_bar_stop_target_against_strategy(monkeypatch):
+    from kvr_rapid_fire import entry_engines
+
+    bars = [{
+        "time": 1_700_000_000 + index * 60,
+        "open": 100.0,
+        "high": 100.2,
+        "low": 99.8,
+        "close": 100.0,
+    } for index in range(120)]
+    # The signal candle is index 84; next bar touches both stop and target.
+    bars[85].update({"open": 100.0, "high": 103.0, "low": 98.0, "close": 101.0})
+
+    def signal_once(symbol, history):
+        if len(history) == 85:
+            return entry_engines.EntrySignal(
+                "A", symbol, "READY", "BUY", "test", history[-1]["time"],
+                100.0, 99.0, 102.0, 99.0, "TEST",
+            )
+        return entry_engines.EntrySignal(
+            "A", symbol, "WAIT", "NEUTRAL", "no signal", history[-1]["time"]
+        )
+
+    monkeypatch.setattr(entry_engines, "evaluate_ema_touch_reject", signal_once)
+    report = run_entry_engine_backtest(
+        "EURUSD", bars, engine="A", spread_bps_round_trip=0,
+        commission_bps_round_trip=0, slippage_bps_per_side=0,
+    )
+    assert report["trade_count"] == 1
+    trade = report["trades"][0]
+    assert trade["exit_reason"] == "STOP_LOSS"
+    assert trade["exit_price"] == 99.0
