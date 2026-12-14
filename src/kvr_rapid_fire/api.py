@@ -486,12 +486,12 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
     update_state(
         trading_enabled=True,
         selected_lot_size=lot_size,
-        execution_mode="DEMO_RESEARCH_MONITORING",
+        execution_mode="DEMO_AUTO",
         last_error=None,
     )
     return {
         "success": True,
-        "mode": "DEMO_RESEARCH_MONITORING",
+        "mode": "DEMO_AUTO",
         "lot_size": lot_size,
         "note": (
             "Automatic READY-signal execution is active on DEMO for implemented engines A and C. "
@@ -575,7 +575,7 @@ def safety() -> dict[str, Any]:
     return {
         "account_mode_required": "DEMO",
         "execution_mode": (
-            "DEMO_RESEARCH_MONITORING"
+            "DEMO_AUTO"
             if bool(snapshot().get("trading_enabled"))
             else "READ_ONLY"
         ),
