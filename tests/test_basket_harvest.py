@@ -221,8 +221,9 @@ def test_harvest_journal_records_excursion_and_time_to_target():
     report = IndependentBasketHarvester(adapter, journal=journal).manage()
     row = report["symbols"][0]
     assert row["harvest_status"] == "HARVESTED"
-    event = journal.events[0]
+    event = next(row for row in journal.events if row["event"] == "BASKET_HARVEST")
     assert event["event"] == "BASKET_HARVEST"
+    assert any(row["event"] == "POSITION_CLOSE_ACCEPTED" for row in journal.events)
     assert event["realised_pnl"] == 2.0
     assert event["max_favorable_excursion"] >= 2.0
     assert event["time_to_target_seconds"] is not None
