@@ -447,7 +447,10 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
     account = await asyncio.to_thread(adapter.account_snapshot)
     if account.get("trade_mode") != "DEMO":
         raise HTTPException(status_code=403, detail="KVR refuses execution outside a DEMO account.")
-    symbols = [\n        symbol for symbol in await asyncio.to_thread(adapter.market_watch_symbols)\n        if classify_approved_symbol(symbol) is not None\n    ]
+    symbols = [
+        symbol for symbol in await asyncio.to_thread(adapter.market_watch_symbols)
+        if classify_approved_symbol(symbol) is not None
+    ]
     tradable_specs = []
     for symbol in symbols:
         info = await asyncio.to_thread(adapter.symbol_info, symbol)
@@ -614,7 +617,10 @@ async def research_backtest(
                 status_code=403,
                 detail="M2 safety block: research backtests require a DEMO account.",
             )
-        visible_symbols = [\n            item for item in await asyncio.to_thread(adapter.market_watch_symbols)\n            if classify_approved_symbol(item) is not None\n        ]
+        visible_symbols = [
+            item for item in await asyncio.to_thread(adapter.market_watch_symbols)
+            if classify_approved_symbol(item) is not None
+        ]
         if symbol not in visible_symbols:
             raise HTTPException(
                 status_code=404,
