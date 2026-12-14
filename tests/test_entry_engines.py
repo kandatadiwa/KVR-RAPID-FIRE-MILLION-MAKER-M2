@@ -90,3 +90,45 @@ def test_engine_b_is_not_fabricated_before_trigger_rules_are_formalised():
 def test_all_three_engines_return_separate_attributed_results():
     signals = evaluate_all_engines("GBPUSD", trending_bars())
     assert [signal.engine for signal in signals] == ["A", "B", "C"]
+
+
+
+def lsrc_sell_bars():
+    bars = [{
+        "time": 1_700_000_000 + index * 60,
+        "open": 200.0,
+        "high": 201.0,
+        "low": 199.0,
+        "close": 200.0,
+    } for index in range(80)]
+    bars[-3] = {**bars[-3], "high": 201.5, "low": 199.5, "close": 200.5}
+    bars[-2] = {**bars[-2], "open": 200.5, "high": 200.8, "low": 199.5, "close": 199.8}
+    bars[-1] = {**bars[-1], "open": 199.8, "high": 199.9, "low": 199.0, "close": 199.2}
+    return bars
+
+
+def test_engine_c_detects_sell_side_sweep_reclaim_and_structure_break():
+    signal = evaluate_lsrc("GBPUSD", lsrc_sell_bars())
+    assert signal.engine == "C"
+    assert signal.status == "READY"
+    assert signal.variant == "C2"
+    assert signal.direction == "SELL"
+    assert signal.stop_loss > signal.entry_price
+    assert signal.take_profit < signal.entry_price
+
+
+def test_engine_c_basic_sell_reclaim_stays_research_only():
+    bars = lsrc_sell_bars()
+    bars[-1]["low"] = 199.6
+    bars[-1]["close"] = 199.7
+    signal = evaluate_lsrc("GBPUSD", bars)
+    assert signal.status == "RESEARCH_ONLY"
+    assert signal.variant == "C1"
+    assert signal.direction == "SELL"
+
+
+def test_engine_c_confirmation_must_be_after_reclaim():
+    bars = lsrc_buy_bars()
+    bars[-1]["close"] = bars[-2]["high"]
+    signal = evaluate_lsrc("XAUUSD", bars)
+    assert signal.status != "READY"
