@@ -1129,7 +1129,7 @@ export default function App() {
     </section>
 
     <section className="lower-grid">
-      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>Only approved Gold, Forex major and Deriv synthetic instruments enter the scanner</li><li>Equities and unrelated indices are excluded before M1 history and tick requests</li><li>$100 virtual allocation kept separate from broker balance</li><li>All automated entries and basket closes are guarded by DEMO account verification</li><li>Per-symbol harvest accounting includes floating profit, opening commission and swap</li></ul></article>
+      <article className="panel"><h2>Safety contract</h2><ul className="checks"><li>DEMO account verified before scanning</li><li>M1 closed candles only (forming candle excluded)</li><li>Only XAUUSD, EURUSD and GBPUSD enter scanning, research or execution</li><li>Equities and unrelated indices are excluded before M1 history and tick requests</li><li>$100 virtual allocation kept separate from broker balance</li><li>All automated entries and basket closes are guarded by DEMO account verification</li><li>Per-symbol harvest accounting includes floating profit, opening commission and swap</li></ul></article>
       <article className="panel"><h2>Scanner diagnostics</h2><p className="muted">Individual symbol failures do not stop the full scan.</p>
         {data.errors.length ? <div className="error-list">{data.errors.slice(0,8).map(err => <div key={err.symbol}><b>{err.symbol}</b><span>{err.error}</span></div>)}</div> : <div className="healthy">No symbol-level errors reported.</div>}
       </article>
