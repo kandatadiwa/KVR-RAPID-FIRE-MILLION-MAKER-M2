@@ -256,4 +256,5 @@ def test_harvester_never_closes_manual_or_other_ea_positions():
 
     assert adapter.closed == [1]
     assert {p["ticket"] for p in adapter.open_positions} == {2, 3, 4}
-    assert report["global_portfolio"]["floating_net_pnl"] == 0.0
+    assert report["symbols"][0]["symbol"] == "XAUUSD"
+    assert report["symbols"][0]["harvest_status"] == "HARVESTED"
