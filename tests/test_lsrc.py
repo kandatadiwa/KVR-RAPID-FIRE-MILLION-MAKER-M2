@@ -67,3 +67,59 @@ def test_invalid_parameters_are_rejected():
         generate_lsrc_signals(buy_fixture(), swing_left=0)
     with pytest.raises(ValueError):
         generate_lsrc_signals(buy_fixture(), sweep_buffer=-0.1)
+
+
+
+def make_replay_bars(count: int = 240):
+    bars = []
+    for index in range(count):
+        close = 100 + 0.012 * index + 1.7 * __import__("math").sin(index / 6)
+        opening = close - 0.1 * __import__("math").cos(index / 4)
+        bars.append({
+            "time": (index + 1) * 60,
+            "open": opening,
+            "high": max(opening, close) + 0.3,
+            "low": min(opening, close) - 0.3,
+            "close": close,
+        })
+    return bars
+
+
+def test_lsrc_backtest_reports_variants_separately_and_uses_test_period_only():
+    from kvr_rapid_fire.lsrc import backtest_lsrc
+
+    bars = make_replay_bars()
+    report = backtest_lsrc(
+        bars, holding_bars=3, swing_left=2, swing_right=2,
+        swing_lookback=30, spread_bps_round_trip=2,
+        commission_bps_round_trip=1, slippage_bps_per_side=0.5,
+    )
+    assert report["execution_mode"] == "READ_ONLY_RESEARCH"
+    assert report["test_start_index"] > int(len(bars) * 0.85)
+    assert set(report["groups"]) == {
+        "C1_SIMPLE_RECLAIM:BUY", "C1_SIMPLE_RECLAIM:SELL",
+        "C2_RECLAIM_MICRO_BREAK:BUY", "C2_RECLAIM_MICRO_BREAK:SELL",
+    }
+    for group in report["groups"].values():
+        for trade in group["trades"]:
+            assert trade["entry_time"] > trade["signal_time"]
+            assert trade["net_return"] < trade["gross_return"]
+            assert trade["exit_reason"] in {"TIME_EXIT", "STRUCTURAL_STOP"}
+
+
+@pytest.mark.parametrize("kwargs", [
+    {"holding_bars": 0},
+    {"holding_bars": 3, "embargo_bars": 2},
+    {"holding_bars": 3, "spread_bps_round_trip": -1},
+])
+def test_lsrc_backtest_rejects_invalid_parameters(kwargs):
+    from kvr_rapid_fire.lsrc import backtest_lsrc
+
+    parameters = {
+        "holding_bars": 3, "swing_left": 2, "swing_right": 2,
+        "swing_lookback": 30, "spread_bps_round_trip": 1,
+        "commission_bps_round_trip": 0, "slippage_bps_per_side": 0,
+    }
+    parameters.update(kwargs)
+    with pytest.raises(ValueError):
+        backtest_lsrc(make_replay_bars(), **parameters)
