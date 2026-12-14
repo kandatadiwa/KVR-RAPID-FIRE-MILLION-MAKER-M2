@@ -60,7 +60,7 @@ def test_scanner_includes_only_the_three_approved_assets():
     report = MarketScanner(FakeAdapter()).scan()
     assert set(report["approved_symbols"]) == {"XAUUSD", "EURUSD", "GBPUSD"}
     assert report["history_quality"]["EURUSD"]["bar_count"] == 100
-    assert report["history_quality"]["EURUSD"]["gap_count"] == 0
+    assert report["history_quality"]["EURUSD"]["gap_count"] == 0\n    row = next(item for item in report["ranked"] if item["symbol"] == "EURUSD")\n    assert [item["engine"] for item in row["entry_engines"]] == ["A", "B", "C"]\n    assert row["setup"] is False
     assert report["universe_count"] == 3
     assert report["market_watch_count"] == 7
     assert {
