@@ -64,7 +64,7 @@ This build combines three-asset market intelligence and independent A/B/C signal
 
 ## Three-asset research batch
 
-The **Full Market Watch research** section runs the historical backtest for
+The **Three-asset research** section runs the historical backtest for
 the three approved symbols. Enter each instrument's own round-trip spread,
 round-trip commission, and per-side slippage assumptions. The inputs are
 intentionally blank until you provide them; symbols without all three values are
@@ -74,7 +74,7 @@ backtests. Review the consolidated gross/net metrics and per-symbol status table
 
 ## Three-asset empirical validation
 
-Use the **Full Market Watch empirical validation** panel to enter explicit
+Use the **Three-asset empirical validation** panel to enter explicit
 spread, commission, and slippage assumptions for every instrument you want to
 include. Run the suite to receive per-symbol history audits, BUY/SELL-separated
 baseline metrics, five-configuration EMA stability results, and walk-forward
@@ -92,19 +92,16 @@ warns that terminal history is shorter than requested. In MT5, check **Tools →
 Options → Charts → Max bars in chart** and set it to at least 100,000; the broker
 must also provide the historical candles.
 
-## DEMO automatic execution
+## DEMO strategy research mode
 
-The scanner independently evaluates Engine A (EMA9 touch and rejection), Engine B (First Red Point; disabled pending formal trigger rules), and Engine C (liquidity sweep, reclaim and micro-structure continuation). The legacy EMA pullback-breakout order trigger is disabled. A/B/C signals are not routed to broker orders in this build.
+The scanner evaluates exactly XAUUSD, EURUSD and GBPUSD using completed M1 candles. Engine A independently detects EMA9 touch-and-rejection within EMA9/21/50 trend alignment. Engine B (First Red Point) remains disabled until its exact candle and structure rules are formally defined. Engine C detects a liquidity sweep, completed-candle reclaim, and micro-structure continuation. C1 basic reclaim is research-only; C2 requires the confirmation break.
 
-The dashboard starts read-only. It scans exactly XAUUSD, EURUSD and GBPUSD and displays independent A/B/C M1 research signals. Engine B remains disabled until its exact First Red Point rules are formalised. No A/B/C signal is routed to broker orders in this build. Keep TRADING_ENABLED=false in .env. Existing KVR basket-management controls remain available for KVR-tagged positions.
+The legacy single-engine EMA pullback-breakout order trigger is disabled. No A/B/C signal is routed to broker orders in this build. The dashboard displays each engine's independent status and the journal records each engine's signal attribution. Keep TRADING_ENABLED=false. Do not interpret a READY signal, EXECUTION_ARMED, or Start DEMO as permission for A/B/C order submission.
 
-Fixed-dollar account-currency limits default to $4 maximum stop risk per position, $15 total open stop risk across the account, two positions per symbol, and six positions account-wide. The broker minimum lot must fit the per-entry cap; otherwise the trade is rejected. All account positions are included in aggregate exposure checks, and any position without a verifiable stop blocks new entries. Orders are pre-checked with MT5 before submission and receive server-side SL/TP.
+The existing shared safety limits are retained for the future execution integration: $4 maximum stop risk per position, $15 aggregate open stop risk, two positions per symbol, and six positions account-wide. Existing KVR-tagged positions can continue to be managed by the basket manager; manual and other-EA positions remain excluded.
 
-Each KVR symbol basket has a +$2 net floating harvest target; the global KVR portfolio target is +$5. Basket harvesting and **Close KVR Positions** operate only on positions with KVR's magic identifier; manual and other-EA positions are excluded. Initial SL/TP are not trailed or modified after entry in this build. The append-only journal records signals, blocked entries, accepted broker orders and deal IDs, fill confirmation, close events, scan errors, and realised basket reconciliation. The dashboard counts broker-reconciled closed positions toward the 500-position DEMO study.
-
-This is experimental DEMO automation, not evidence of a profitable edge. Verify actual fills, SL/TP placement, basket closures, and journal reconciliation on your DEMO terminal before continuing the 500-position study.
-
-
+This is strategy research infrastructure, not a validated profitable system. The 500-position broker-reconciled DEMO study begins only after the three entry engines are formally completed, validated, and deliberately integrated into DEMO execution.
+ 
 ## Raw DEMO M1 market-data export
 
 The Historical M1 Research Backtest panel includes **Export raw DEMO M1
@@ -169,7 +166,7 @@ authorizes order execution. The endpoint is DEMO-only and read-only:
 `POST /api/research/model/{symbol}`.
 
 
-## Full Market Watch predictive intelligence batch
+## Three-asset predictive intelligence batch
 
 The dashboard's **Run full Market Watch predictive batch** action calls
 `POST /api/research/model-all`. It enumerates every currently visible MT5
