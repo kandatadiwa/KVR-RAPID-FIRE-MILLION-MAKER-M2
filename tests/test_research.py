@@ -839,7 +839,7 @@ def test_entry_engine_backtest_rejects_symbols_outside_approved_universe():
         )
 
 
-def test_entry_engine_backtest_gap_through_stop_uses_worse_next_open(monkeypatch):
+def test_entry_engine_backtest_rejects_entry_when_gap_invalidates_stop(monkeypatch):
     from kvr_rapid_fire import entry_engines
 
     bars = [{
@@ -867,11 +867,10 @@ def test_entry_engine_backtest_gap_through_stop_uses_worse_next_open(monkeypatch
         "EURUSD", bars, engine="A", spread_bps_round_trip=0,
         commission_bps_round_trip=0, slippage_bps_per_side=0,
     )
-    assert report["trade_count"] == 1
-    trade = report["trades"][0]
-    assert trade["exit_reason"] == "STOP_GAP_AT_ENTRY"
-    assert trade["exit_price"] == 98.0
-    assert trade["gross_forward_return"] == pytest.approx(-0.02)
+    # The BUY stop is 99, but the next open is 98. A market entry here would
+    # put the protective stop above entry, so the setup must be rejected.
+    assert report["trade_count"] == 0
+    assert report["trades"] == []
 
 
 def test_entry_engine_backtest_resolves_same_bar_stop_target_against_strategy(monkeypatch):
