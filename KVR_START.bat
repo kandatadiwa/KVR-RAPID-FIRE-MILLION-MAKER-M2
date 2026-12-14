@@ -16,7 +16,8 @@ if not exist "dashboard\node_modules" (
  echo.
 echo Confirm MetaTrader 5 is open and logged into a DEMO account.
 echo M2 will refuse to scan or execute on REAL or CONTEST accounts.
-echo Automatic orders are disabled unless TRADING_ENABLED and EXECUTION_ARMED are both true in .env.
+echo New orders remain disabled on launch. Choose a lot size and press Start DEMO in the dashboard.
+echo EXECUTION_ARMED=true is required in .env; Start DEMO enables entries for this session only.
 echo.
 start "KVR M2 API - DEMO ONLY" /D "%~dp0" cmd /k ".venv\Scripts\python.exe -m kvr_rapid_fire.web"
 timeout /t 3 /nobreak >nul
