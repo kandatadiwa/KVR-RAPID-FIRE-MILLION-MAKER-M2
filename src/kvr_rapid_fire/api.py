@@ -210,54 +210,25 @@ def _scan_once_locked() -> dict[str, Any]:
     report = scanner.scan()
     account = adapter.account_snapshot() if adapter else {}
     if bool(snapshot().get("trading_enabled")):
-        if execution_engine is None or basket_harvester is None:
-            raise RuntimeError("DEMO execution and basket engines are not initialized.")
-        with execution_lock:
-            current_baskets = snapshot().get("basket_report", {}).get("symbols", [])
-            blocked_symbols = {
-                str(item["symbol"])
-                for item in current_baskets
-                if item.get("harvest_status") in {
-                    "CLOSED_PENDING_RECONCILIATION", "GLOBAL_HARVESTING"
-                }
-            }
-            global_status = (
-                snapshot().get("basket_report", {}).get("global_portfolio", {}).get(
-                    "harvest_status"
-                )
-            )
-            if global_status in {
-                "HARVESTING", "CLOSE_PARTIAL_FAILURE", "CLOSED_PENDING_RECONCILIATION"
-            }:
-                blocked_symbols.update(
-                    str(item.get("symbol", "")) for item in snapshot().get("ranked", [])
-                )
-            execution_report = execution_engine.process(
-                report["ranked"], blocked_symbols=blocked_symbols
-            )
+        if basket_harvester is None:
+            raise RuntimeError("DEMO basket manager is not initialized.")
         report["execution_mode"] = "DEMO_RESEARCH_MONITORING"
-        report["execution"] = execution_report
-        submitted_symbols = {
-            str(order.get("symbol", "")) for order in execution_report.get("orders", [])
-        }
-        blocked_reasons = {
-            str(item.get("symbol", "")): str(item.get("reason", "EXECUTION_BLOCKED"))
-            for item in execution_report.get("blocked", [])
+        report["execution"] = {
+            "mode": "DEMO_RESEARCH_ONLY",
+            "submitted": 0,
+            "orders": [],
+            "blocked": [
+                {
+                    "symbol": str(candidate.get("symbol", "")),
+                    "reason": "A_B_C_EXECUTION_GATE_DISABLED",
+                }
+                for candidate in report["ranked"]
+                if candidate.get("setup")
+            ],
         }
         for candidate in report["ranked"]:
-            symbol = str(candidate.get("symbol", ""))
-            if not candidate.get("setup"):
-                candidate["execution_status"] = "WAITING_FOR_SETUP"
-                candidate["execution_reason"] = candidate.get("reason")
-            elif symbol in submitted_symbols:
-                candidate["execution_status"] = "SUBMITTED"
-                candidate["execution_reason"] = "TWO_POSITION_SETUP_SUBMITTED"
-            elif symbol in blocked_reasons:
-                candidate["execution_status"] = "BLOCKED"
-                candidate["execution_reason"] = blocked_reasons[symbol]
-            else:
-                candidate["execution_status"] = "NOT_SUBMITTED"
-                candidate["execution_reason"] = "NO_EXECUTION_RESULT_RECORDED"
+            candidate["execution_status"] = "RESEARCH_ONLY"
+            candidate["execution_reason"] = "A_B_C_EXECUTION_GATE_DISABLED"
     else:
         report["execution_mode"] = "READ_ONLY"
         report["execution"] = {"mode": "READ_ONLY", "submitted": 0, "blocked": []}
