@@ -197,7 +197,10 @@ class IndependentBasketHarvester:
                     "error": str(exc),
                 })
         try:
-            remaining = self.adapter.positions()
+            remaining = [
+                position for position in self.adapter.positions()
+                if int(position.get("magic") or 0) == 26112901
+            ]
         except Exception as exc:
             global_state["harvest_status"] = "CLOSE_PARTIAL_FAILURE"
             global_state["close_errors"] = [
@@ -369,7 +372,9 @@ class IndependentBasketHarvester:
 
             try:
                 remaining = [
-                    p for p in self.adapter.positions() if str(p["symbol"]) == symbol
+                    p for p in self.adapter.positions()
+                    if int(p.get("magic") or 0) == 26112901
+                    and str(p["symbol"]) == symbol
                 ]
             except Exception as exc:
                 state["harvest_status"] = "CLOSE_PARTIAL_FAILURE"
