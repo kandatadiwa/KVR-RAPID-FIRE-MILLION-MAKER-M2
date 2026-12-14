@@ -4,8 +4,8 @@
 
 - DEMO account only. Startup and every scan require MT5 to report DEMO mode.
 - M1 is the primary entry-analysis timeframe; only completed M1 candles are analysed.
-- Approved visible Market Watch instruments are discovered dynamically: Gold, Forex majors, and Deriv synthetics (Boom BUY-only; Crash SELL-only).
-- The dashboard starts in READ_ONLY mode. With ACCOUNT_MODE=DEMO and EXECUTION_ARMED=true, choose a lot size and press Start DEMO to enable broker DEMO orders in memory. TRADING_ENABLED=false remains the safe .env default.
+- Exactly three approved instruments: XAUUSD, EURUSD and GBPUSD. All other Market Watch symbols are excluded.
+- The dashboard starts in READ_ONLY mode. The independent A/B/C entry engines are research-only in this build; no strategy signals are routed to broker orders. TRADING_ENABLED=false remains the safe .env default.
 - REAL, CONTEST, and unknown account modes are rejected. Basket harvesting and manual close controls act only on KVR-tagged positions. Initial SL/TP are attached at entry; trailing-stop and post-entry SL/TP modification are not implemented.
 - The $100 virtual allocation is a research allocation, separate from the broker's balance. It is not a funded MT5 account.
 
@@ -24,14 +24,14 @@ Double-click `KVR_START.bat`. It starts the local FastAPI service and opens the 
 
 `http://127.0.0.1:5173`
 
-The dashboard refreshes status every three seconds. The backend scans the approved visible Market Watch universe every three seconds. Use **Refresh scan** for an immediate scan.
+The dashboard refreshes status every three seconds. The backend scans only XAUUSD, EURUSD and GBPUSD every three seconds. Use **Refresh scan** for an immediate scan.
 
 
 ## Historical M1 research backtest
 
 After the dashboard reports **CONNECTED · DEMO ONLY**:
 
-1. In **Historical M1 Research Backtest**, choose a symbol from the visible Market Watch universe.
+1. In **Historical M1 Research Backtest**, choose a symbol from the three approved instruments.
 2. Enter round-trip spread and commission assumptions in basis points.
 3. Enter slippage per side in basis points. The model charges this once on entry and once on exit.
 4. Select **Run historical backtest**.
@@ -59,10 +59,10 @@ Press **Stop New Entries** to stop new setups while KVR basket management contin
 
 ## Important
 
-M2 combines market intelligence, historical research, and an opt-in DEMO-only execution path. The opportunity score and pullback-breakout trigger are heuristic and are not validated probabilities or guarantees of profitability. Keep the bot on DEMO and review the journal throughout the 500-position research phase.
+This build combines three-asset market intelligence and independent A/B/C signal research. The signals are not proven profitable and are not connected to order submission. Keep the bot on DEMO.
 
 
-## Full Market Watch research batch
+## Three-asset research batch
 
 The **Full Market Watch research** section runs the historical backtest for
 every visible Market Watch symbol. Enter each instrument's own round-trip spread,
@@ -72,7 +72,7 @@ reported as skipped. One symbol's history failure does not interrupt the other
 backtests. Review the consolidated gross/net metrics and per-symbol status table.
 
 
-## Full Market Watch empirical validation
+## Three-asset empirical validation
 
 Use the **Full Market Watch empirical validation** panel to enter explicit
 spread, commission, and slippage assumptions for every instrument you want to
@@ -94,7 +94,7 @@ must also provide the historical candles.
 
 ## DEMO automatic execution
 
-The system scans the approved visible Market Watch universe on completed M1 candles. A candidate requires EMA 9/21/50 trend alignment, a previous closed candle touching EMA9/EMA21, and the latest completed candle breaking the previous candle high/low in the trend direction. Entries use current ask/bid, a recent five-bar structural stop plus ATR buffer, and a 2R target.
+The scanner independently evaluates Engine A (EMA9 touch and rejection), Engine B (First Red Point; disabled pending formal trigger rules), and Engine C (liquidity sweep, reclaim and micro-structure continuation). The legacy EMA pullback-breakout order trigger is disabled. A/B/C signals are not routed to broker orders in this build.
 
 The dashboard starts read-only. With the MT5 terminal connected to a DEMO account, ACCOUNT_MODE=DEMO, and EXECUTION_ARMED=true, choose the lot size and press **Start DEMO**. The endpoint verifies the broker account and enables new entries in memory. Keep TRADING_ENABLED=false in .env as the default. Stop New Entries disables new entries while the independent basket manager continues to manage existing KVR positions.
 
