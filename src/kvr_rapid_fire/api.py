@@ -258,23 +258,18 @@ def _scan_once_locked() -> dict[str, Any]:
             selected = selected_signal_by_symbol.get(symbol)
             row["execution_status"] = "NO_READY_SIGNAL"
             row["execution_reason"] = row.get("reason")
-            for signal in row.get("entry_engines", []):
-                if signal.get("status") != "READY":
-                    continue
-                if signal is not selected:
-                    signal["execution_status"] = "NOT_SELECTED_DUPLICATE_SYMBOL_SIGNAL"
-                    signal["execution_reason"] = "ONE_BASKET_PER_SYMBOL"
-                elif symbol in submitted_symbols:
-                    signal["execution_status"] = "SUBMITTED"
-                    signal["execution_reason"] = None
-                    row["execution_status"] = "SUBMITTED"
-                    row["execution_reason"] = None
-                elif symbol in blocked_by_symbol:
-                    signal["execution_status"] = "BLOCKED"
-                    signal["execution_reason"] = blocked_by_symbol[symbol].get("reason")
-                    row["execution_status"] = "BLOCKED"
-                    row["execution_reason"] = signal["execution_reason"]
-        report["execution"]["mode"] = "DEMO_AUTO"
+            if selected is None:
+                continue
+            if symbol in submitted_symbols:
+                selected["execution_status"] = "SUBMITTED"
+                selected["execution_reason"] = None
+                row["execution_status"] = "SUBMITTED"
+                row["execution_reason"] = None
+            elif symbol in blocked_by_symbol:
+                selected["execution_status"] = "BLOCKED"
+                selected["execution_reason"] = blocked_by_symbol[symbol].get("reason")
+                row["execution_status"] = "BLOCKED"
+                row["execution_reason"] = selected["execution_reason"]
     else:
         report["execution_mode"] = "READ_ONLY"
         report["execution"] = {"mode": "READ_ONLY", "submitted": 0, "blocked": []}
