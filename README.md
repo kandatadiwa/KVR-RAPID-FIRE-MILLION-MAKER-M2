@@ -4,7 +4,7 @@ Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execut
 
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
-- Execution is disabled by default; automatic orders require both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
+- Execution starts disabled. `EXECUTION_ARMED=true` is the local safety prerequisite; the dashboard's **Start DEMO** action enables entries for the current session after rechecking the connected DEMO account. `TRADING_ENABLED=false` remains the safe startup default.
 - Orders and basket closures are DEMO-only and risk-capped. KVR basket harvesting and the Close KVR Positions control act only on positions carrying KVR's magic identifier; manual and other-EA positions are excluded.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
@@ -54,7 +54,7 @@ pytest
 
 ## M2 settings
 - `ACCOUNT_MODE=DEMO` (mandatory)
-- `TRADING_ENABLED=false` (mandatory)
+- `TRADING_ENABLED=false` (safe startup default; Start DEMO enables entries in memory for the current session)
 - `VIRTUAL_CAPITAL_USD=100.00` (displayed allocation only; not broker balance)
 - `M1_BARS=300` (closed M1 bars requested per symbol)
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
@@ -229,7 +229,7 @@ data, alter production p-values, qualify a strategy, or authorize execution.
 
 The scanner evaluates the approved visible Market Watch universe on M1. A trade candidate requires EMA 9/21/50 trend alignment, a prior closed-candle pullback to EMA9/EMA21, and a subsequent completed M1 candle breaking the prior candle extreme in the trend direction. Entry uses the current ask/bid; the structural stop is beyond the recent five-bar swing with an ATR buffer; the initial target is 2R. This is a heuristic setup definition and is not yet proven profitable by the historical research suite.
 
-The dashboard starts in READ_ONLY mode. With `ACCOUNT_MODE=DEMO` and `EXECUTION_ARMED=true`, choose the lot size and press **Start DEMO**. The API rechecks the connected broker account and enables the M1 execution loop in memory; `TRADING_ENABLED=false` remains the safe default in `.env`. Do not enable execution by changing the account mode or by supplying LIVE credentials.
+The dashboard starts in READ_ONLY mode. With `ACCOUNT_MODE=DEMO` and `EXECUTION_ARMED=true`, choose the lot size and press **Start DEMO**. The API rechecks the connected broker account and enables the M1 execution loop in memory; `TRADING_ENABLED=false` remains the safe startup default in `.env`. Do not enable execution by changing the account mode or by supplying LIVE credentials.
 
 Initial fixed-dollar guardrails (in the MT5 account currency) are `RISK_PER_TRADE=4.00` maximum stop risk per position, `MAX_TOTAL_OPEN_RISK=15.00` maximum effective combined open stop risk across the account, `MAX_POSITIONS_PER_ASSET=2`, and `MAX_TOTAL_OPEN_POSITIONS=6`. User-entered values above these KVR safety ceilings are capped for execution; lower values are respected. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. Each qualified setup submits exactly two positions, with a hard maximum of two open positions per symbol and six account-wide. It checks the broker `order_check` result and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
 
