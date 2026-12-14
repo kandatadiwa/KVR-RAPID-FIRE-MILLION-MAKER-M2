@@ -49,6 +49,7 @@ def test_journal_summary_counts_signal_rejections_and_position_closes(tmp_path):
     journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
     journal.record("SIGNAL", symbol="XAUUSD", signal_bar_time=123)
     journal.record("ENTRY_BLOCKED", symbol="EURUSD", reason="SPREAD_TOO_HIGH")
+    journal.record("ORDER_ACCEPTED", symbol="XAUUSD", fill_confirmed=True)
     journal.record("ENTRY", symbol="XAUUSD", fill_confirmed=True)
     journal.record("POSITION_CLOSE_ACCEPTED", symbol="XAUUSD", ticket=77)
     journal.record("SCAN_ERROR", symbol="GBPUSD", error="history unavailable")
@@ -59,6 +60,7 @@ def test_journal_summary_counts_signal_rejections_and_position_closes(tmp_path):
     assert report["signal_count"] == 1
     assert report["entry_blocked_count"] == 1
     assert report["entry_count"] == 1
+    assert report["order_accepted_count"] == 1
     assert report["confirmed_fill_count"] == 1
     assert report["position_close_event_count"] == 1
     assert report["scan_error_count"] == 1
