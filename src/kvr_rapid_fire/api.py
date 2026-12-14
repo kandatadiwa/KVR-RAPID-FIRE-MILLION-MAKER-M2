@@ -104,6 +104,76 @@ def update_state(**values: Any) -> None:
         state.update(values)
 
 
+journaled_outcomes: set[tuple[str, str, str]] = {
+    (
+        str(row.get("event")),
+        str(row.get("symbol", "")),
+        str(row.get("signal_bar_time") or row.get("scan_time") or ""),
+    )
+    for row in journal.rows()
+    if row.get("event") in {"SIGNAL", "ENTRY_BLOCKED"}
+}
+
+
+def _journal_scan_outcomes(report: dict[str, Any]) -> None:
+    """Persist one signal assessment per symbol/M1 bar and every blocked entry."""
+    scan_time = str(report.get("generated_at") or datetime.now(UTC).isoformat())
+    trading_enabled = bool(snapshot().get("trading_enabled"))
+    for candidate in report.get("ranked", []):
+        symbol = str(candidate.get("symbol", ""))
+        bar_time = str(candidate.get("signal_bar_time") or scan_time)
+        key = ("SIGNAL", symbol, bar_time)
+        if key not in journaled_outcomes:
+            journal.record(
+                "SIGNAL",
+                symbol=symbol,
+                timeframe="M1",
+                signal_bar_time=candidate.get("signal_bar_time"),
+                direction=candidate.get("direction"),
+                regime=candidate.get("regime"),
+                eligible=candidate.get("eligible"),
+                setup=candidate.get("setup"),
+                reason=candidate.get("reason"),
+                execution_status=candidate.get("execution_status"),
+                execution_reason=candidate.get("execution_reason"),
+                score=candidate.get("score"),
+                close=candidate.get("close"),
+                atr=candidate.get("atr"),
+                ema9=candidate.get("ema9"),
+                ema21=candidate.get("ema21"),
+                ema50=candidate.get("ema50"),
+                spread=candidate.get("spread"),
+                spread_atr_fraction=candidate.get("spread_atr_fraction"),
+            )
+            journaled_outcomes.add(key)
+
+        if (
+            trading_enabled
+            and bool(candidate.get("setup"))
+            and candidate.get("execution_status") != "SUBMITTED"
+        ):
+            blocked_key = ("ENTRY_BLOCKED", symbol, bar_time)
+            if blocked_key not in journaled_outcomes:
+                journal.record(
+                    "ENTRY_BLOCKED",
+                    symbol=symbol,
+                    timeframe="M1",
+                    signal_bar_time=candidate.get("signal_bar_time"),
+                    direction=candidate.get("direction"),
+                    reason=candidate.get("execution_reason") or "ENTRY_NOT_SUBMITTED",
+                    requested_volume=snapshot().get("selected_lot_size"),
+                )
+                journaled_outcomes.add(blocked_key)
+
+    for error in report.get("errors", []):
+        journal.record(
+            "SCAN_ERROR",
+            symbol=error.get("symbol"),
+            error=error.get("error"),
+            scan_time=scan_time,
+        )
+
+
 def scan_once() -> dict[str, Any]:
     with scan_lock:
         return _scan_once_locked()
@@ -174,6 +244,7 @@ def _scan_once_locked() -> dict[str, Any]:
                 "TRADING_DISABLED_OR_NOT_ARMED" if candidate.get("setup")
                 else candidate.get("reason")
             )
+    _journal_scan_outcomes(report)
     update_state(
         connection="CONNECTED",
         account_mode="DEMO",
