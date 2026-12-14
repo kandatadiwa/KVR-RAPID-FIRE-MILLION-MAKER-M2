@@ -463,3 +463,34 @@ def test_selected_lot_is_kept_when_it_fits_risk_cap():
     assert report["submitted"] == 2
     assert [order["volume"] for order in report["orders"]] == [0.8, 0.8]
     assert all(order["lot_fallback_used"] is False for order in report["orders"])
+
+
+
+def test_partial_setup_journals_accepted_first_leg_and_rollback_close():
+    class Journal:
+        def __init__(self):
+            self.events = []
+
+        def record(self, event, **fields):
+            self.events.append({"event": event, **fields})
+
+    class FailSecondLegAdapter(FakeExecutionAdapter):
+        def submit_market_order(self, **kwargs):
+            if len(self.sent) == 1:
+                self.sent.append(kwargs)
+                return {"success": False, "error": "second leg rejected"}
+            return super().submit_market_order(**kwargs)
+
+        def close_position(self, ticket):
+            return {"success": True, "ticket": ticket, "deal": 9001}
+
+    journal = Journal()
+    adapter = FailSecondLegAdapter()
+    report = DemoExecutionEngine(adapter, journal=journal).process([candidate("EURUSD")])
+
+    assert report["submitted"] == 0
+    assert [row["event"] for row in journal.events] == [
+        "ORDER_ACCEPTED", "ROLLBACK_CLOSE_ACCEPTED"
+    ]
+    assert journal.events[0]["ticket"] == 1001
+    assert journal.events[1]["close_deal_ticket"] == 9001
