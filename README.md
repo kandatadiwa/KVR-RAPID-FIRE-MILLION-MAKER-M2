@@ -100,8 +100,7 @@ See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 o
 ## Multi-asset historical research
 
 The API and browser dashboard support a three-asset research run through
-`POST /api/research/backtest-all`. The service enumerates every visible Market
-Watch symbol among XAUUSD, EURUSD and GBPUSD and evaluates each independently using the same EMA 9/21/50,
+`POST /api/research/backtest-all`. The service enumerates only XAUUSD, EURUSD and GBPUSD and evaluates each independently using the same EMA 9/21/50,
 five-bar, next-bar-open methodology and chronological 70% warm-up / final 30%
 test window.
 
@@ -225,17 +224,13 @@ This experiment does not use market
 data, alter production p-values, qualify a strategy, or authorize execution.
 
 
-## DEMO-only automatic execution (opt-in)
+## DEMO strategy research mode
 
-The scanner evaluates the approved visible Market Watch universe on M1. A trade candidate requires EMA 9/21/50 trend alignment, a prior closed-candle pullback to EMA9/EMA21, and a subsequent completed M1 candle breaking the prior candle extreme in the trend direction. Entry uses the current ask/bid; the structural stop is beyond the recent five-bar swing with an ATR buffer; the initial target is 2R. This is a heuristic setup definition and is not yet proven profitable by the historical research suite.
+The scanner evaluates exactly XAUUSD, EURUSD and GBPUSD on completed M1 candles. Engine A evaluates EMA 9/21/50 alignment plus EMA9 touch-and-rejection. Engine B is intentionally disabled until the First Red Point trigger is formally defined. Engine C evaluates liquidity sweep, reclaim and micro-structure confirmation. The legacy single-engine pullback-breakout order trigger is disabled, and none of the A/B/C research signals is routed to broker orders in this build.
 
-The dashboard starts in READ_ONLY mode. With `ACCOUNT_MODE=DEMO` and `EXECUTION_ARMED=true`, choose the lot size and press **Start DEMO**. The API rechecks the connected broker account and enables the M1 execution loop in memory; `TRADING_ENABLED=false` remains the safe startup default in `.env`. Do not enable execution by changing the account mode or by supplying LIVE credentials.
+The dashboard can connect to MT5 DEMO and report the three independent engine states. Do not interpret Start DEMO, EXECUTION_ARMED, or any READY research signal as permission for A/B/C order submission. Existing KVR-tagged positions can still be managed by the independent basket manager.
 
-Initial fixed-dollar guardrails (in the MT5 account currency) are `RISK_PER_TRADE=4.00` maximum stop risk per position, `MAX_TOTAL_OPEN_RISK=15.00` maximum effective combined open stop risk across the account, `MAX_POSITIONS_PER_ASSET=2`, and `MAX_TOTAL_OPEN_POSITIONS=6`. User-entered values above these KVR safety ceilings are capped for execution; lower values are respected. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. Each qualified setup submits exactly two positions, with a hard maximum of two open positions per symbol and six account-wide. It checks the broker `order_check` result and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
-
-The independent basket manager harvests KVR-tagged positions at the configured +$2 per-symbol and +$5 global floating-net targets. **Stop New Entries** prevents new setups while basket management continues. **Close KVR Positions** stops new entries and closes only KVR-tagged positions; manual and other-EA positions are excluded. Initial SL/TP are not trailed or modified after entry in this build.
-
-This is experimental DEMO execution, not a validated profitable strategy. Verify broker symbol specifications, contract sizing, order fills, SL/TP placement, and journal reconciliation on the connected DEMO terminal before beginning the 500-position study.
+The existing fixed-dollar safety ceilings remain documented for the future execution integration: RISK_PER_TRADE=$4, MAX_TOTAL_OPEN_RISK=$15, MAX_POSITIONS_PER_ASSET=2, and MAX_TOTAL_OPEN_POSITIONS=6. These controls do not activate strategy order submission.
 
 ## Causal M1 feature dataset export
 
@@ -287,9 +282,9 @@ authorizes order execution. The endpoint is DEMO-only and read-only:
 `POST /api/research/model/{symbol}`.
 
 
-## Full Market Watch predictive intelligence batch
+## Three-asset predictive intelligence batch
 
-The dashboard's **Run full Market Watch predictive batch** action calls
+The dashboard's **Run three-asset predictive batch** action calls
 `POST /api/research/model-all`. It enumerates every currently visible MT5
 Market Watch instrument and independently builds causal M1 features, fits a
 standardized logistic baseline, selects a confidence threshold on that
@@ -330,7 +325,7 @@ DEMO-only and READ-ONLY.
 
 ## Held-out portfolio drawdown risk diagnostics
 
-The full Market Watch predictive batch adds realized portfolio drawdown diagnostics
+The three-asset predictive batch adds realized portfolio drawdown diagnostics
 to its synchronized, untouched test-period replay. It reports peak-to-recovery
 drawdown episodes, episode depth and duration, whether the final drawdown remains
 unrecovered, and the maximum number of overlapping negative-return trade
@@ -362,7 +357,7 @@ computed from a silently reduced set of observations.
 
 ## Synchronized walk-forward portfolio replay
 
-The full Market Watch walk-forward endpoint now returns a combined virtual
+The three-asset walk-forward endpoint now returns a combined virtual
 portfolio replay across common calendar intersections of same-numbered held-out
 folds. Each fold's model and confidence threshold are frozen before its test
 period; the portfolio layer does not tune thresholds or select instruments from
