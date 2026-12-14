@@ -1,6 +1,3 @@
-import re
-
-
 # KVR's deliberately restricted execution universe: exactly three instruments.
 # Broker suffixes (for example EURUSD.a) are accepted after normalization.
 APPROVED_SYMBOLS = {
@@ -11,7 +8,7 @@ APPROVED_SYMBOLS = {
 
 
 def normalize_symbol(value: str) -> str:
-    return re.sub(r"[^A-Z0-9]", "", value.upper())
+    return "".join(character for character in value.upper() if character.isalnum())
 
 
 def classify_approved_symbol(
