@@ -55,7 +55,8 @@ cd ..
 echo.
 echo INSTALLATION COMPLETE.
 echo Next: open MetaTrader 5, log into your DERIV DEMO account, then run KVR_START.bat.
-echo This build is DEMO-only and READ-ONLY. No orders can be placed.
+echo DEMO execution is available only after MT5 DEMO connects and you press Start DEMO in the dashboard.
+echo No orders are sent merely by installing or launching KVR.
 pause
 exit /b 0
 :failed
