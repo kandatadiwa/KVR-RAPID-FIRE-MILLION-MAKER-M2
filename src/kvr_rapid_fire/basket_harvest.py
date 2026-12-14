@@ -264,7 +264,12 @@ class IndependentBasketHarvester:
         for symbol in symbols or []:
             self._state(str(symbol))
 
-        positions = self.adapter.positions()
+        # Basket harvesting must never touch manual or other-EA positions.
+        # Unknown/missing magic values are excluded rather than assumed to be KVR.
+        positions = [
+            position for position in self.adapter.positions()
+            if int(position.get("magic") or 0) == 26112901
+        ]
         grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for position in positions:
             grouped[str(position["symbol"])].append(position)
