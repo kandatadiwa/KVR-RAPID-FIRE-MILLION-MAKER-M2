@@ -641,3 +641,47 @@ def test_execution_journal_endpoints_return_summary_and_csv():
     assert summary.json()["completion_target"] == 500
     assert exported.status_code == 200
     assert "text/csv" in exported.headers["content-type"]
+
+
+
+def test_scan_journal_records_one_signal_and_one_block_per_m1_bar(monkeypatch, tmp_path):
+    from kvr_rapid_fire.execution_journal import ExecutionJournal
+
+    journal = ExecutionJournal(str(tmp_path / "scan-journal.jsonl"))
+    monkeypatch.setattr(api, "journal", journal)
+    monkeypatch.setattr(
+        api, "snapshot",
+        lambda: {"trading_enabled": True, "selected_lot_size": 0.01},
+    )
+    api.journaled_outcomes.clear()
+    report = {
+        "generated_at": "2026-12-14T10:00:03+00:00",
+        "ranked": [{
+            "symbol": "XAUUSD",
+            "signal_bar_time": 1797242400,
+            "direction": "BUY",
+            "regime": "TRENDING",
+            "eligible": True,
+            "setup": True,
+            "reason": "CONFIRMED_PULLBACK_BREAKOUT_SETUP",
+            "execution_status": "BLOCKED",
+            "execution_reason": "LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR",
+            "score": 88.0,
+            "close": 2000.0,
+            "atr": 2.0,
+            "ema9": 1999.0,
+            "ema21": 1998.0,
+            "ema50": 1995.0,
+            "spread": 0.5,
+            "spread_atr_fraction": 0.25,
+        }],
+        "errors": [],
+    }
+
+    api._journal_scan_outcomes(report)
+    api._journal_scan_outcomes(report)
+
+    rows = journal.rows()
+    assert [row["event"] for row in rows] == ["SIGNAL", "ENTRY_BLOCKED"]
+    assert rows[0]["signal_bar_time"] == 1797242400
+    assert rows[1]["reason"] == "LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR"
