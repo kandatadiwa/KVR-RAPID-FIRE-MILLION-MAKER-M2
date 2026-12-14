@@ -30,7 +30,10 @@ class FakeAdapter:
         return {"trade_mode": self.mode}
 
     def market_watch_symbols(self):
-        return ["EURUSD", "AAPL.OQ", "Germany 40", "Boom 1000 Index", "Crash 500 Index"]
+        return [
+            "XAUUSD", "EURUSD", "GBPUSD", "USDJPY",
+            "AAPL.OQ", "Germany 40", "Boom 1000 Index",
+        ]
 
     def symbol_info(self, symbol):
         return {
@@ -53,14 +56,16 @@ class FakeAdapter:
         return self.bars
 
 
-def test_scanner_includes_per_symbol_history_quality():
+def test_scanner_includes_only_the_three_approved_assets():
     report = MarketScanner(FakeAdapter()).scan()
+    assert set(report["approved_symbols"]) == {"XAUUSD", "EURUSD", "GBPUSD"}
     assert report["history_quality"]["EURUSD"]["bar_count"] == 100
     assert report["history_quality"]["EURUSD"]["gap_count"] == 0
-    assert report["ranked"][0]["symbol"] == "EURUSD"
     assert report["universe_count"] == 3
-    assert report["market_watch_count"] == 5
-    assert {row["symbol"] for row in report["excluded_symbols"]} == {"AAPL.OQ", "Germany 40"}
+    assert report["market_watch_count"] == 7
+    assert {
+        row["symbol"] for row in report["excluded_symbols"]
+    } == {"USDJPY", "AAPL.OQ", "Germany 40", "Boom 1000 Index"}
 
 
 def test_scanner_reports_history_gaps_without_aborting_scan():
