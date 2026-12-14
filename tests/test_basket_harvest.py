@@ -41,6 +41,7 @@ def pos(ticket, symbol, profit, *, commission=-0.02, swap=0.0, side="BUY"):
     return {
         "ticket": ticket, "identifier": ticket, "symbol": symbol, "type": side,
         "profit": profit, "commission": commission, "swap": swap,
+        "magic": 26112901,
     }
 
 
@@ -240,3 +241,19 @@ def test_per_symbol_realised_totals_restore_from_persistent_journal(tmp_path):
     assert row["completed_baskets"] == 2
     assert row["realised_pnl"] == 4.1
     assert row["harvest_status"] == "HARVESTED"
+
+
+
+def test_harvester_never_closes_manual_or_other_ea_positions():
+    kvr = pos(1, "XAUUSD", 2.2)
+    manual = {**pos(2, "XAUUSD", 8.0), "magic": 0}
+    other_ea = {**pos(3, "EURUSD", 8.0), "magic": 123456}
+    unknown = pos(4, "GBPUSD", 8.0)
+    unknown.pop("magic")
+    adapter = FakeBasketAdapter([kvr, manual, other_ea, unknown])
+
+    report = IndependentBasketHarvester(adapter).manage()
+
+    assert adapter.closed == [1]
+    assert {p["ticket"] for p in adapter.open_positions} == {2, 3, 4}
+    assert report["global_portfolio"]["floating_net_pnl"] == 0.0
