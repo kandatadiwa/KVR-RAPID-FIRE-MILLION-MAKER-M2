@@ -107,12 +107,16 @@ def update_state(**values: Any) -> None:
 
 journaled_outcomes: set[tuple[str, str, str]] = {
     (
-        str(row.get("event")),
+        (
+            f"ENGINE_{row.get('engine')}"
+            if row.get("event") == "ENGINE_SIGNAL"
+            else str(row.get("event"))
+        ),
         str(row.get("symbol", "")),
         str(row.get("signal_bar_time") or row.get("scan_time") or ""),
     )
     for row in journal.rows()
-    if row.get("event") in {"SIGNAL", "ENTRY_BLOCKED"}
+    if row.get("event") in {"SIGNAL", "ENTRY_BLOCKED", "ENGINE_SIGNAL"}
 }
 
 
