@@ -5,6 +5,7 @@ type Assessment = {
   score: number; close: number; atr: number; ema9: number; ema21: number; ema50: number;
   spread: number; spread_atr_fraction: number; bars: number;
   history_quality?: {gap_count:number;max_gap_seconds:number;invalid_ohlc_count:number;duplicate_timestamp_count:number;out_of_order_timestamp_count:number};
+  entry_engines?: {engine:string;status:string;direction:string;reason:string;variant?:string}[];
 };
 type Status = {
   connection: string; account_mode: string; execution_mode: string; trading_enabled?: boolean; execution_armed?: boolean; selected_lot_size?: number | null; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {signal_count:number;entry_blocked_count:number;entry_count:number;order_accepted_count:number;confirmed_fill_count:number;position_close_event_count:number;scan_error_count:number;completed_baskets:number;completed_positions:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
@@ -762,7 +763,7 @@ export default function App() {
       <Metric label="Broker balance" value={data.broker_balance == null ? "—" : `${fmt(data.broker_balance,2)} ${data.currency ?? ""}`} sub={data.server ?? "Waiting for DEMO connection"} />
       <Metric label="Approved instruments" value={String(data.universe_count)} sub={`${data.assessed_count} assessed · ${data.excluded_count ?? 0} excluded from ${data.market_watch_count ?? data.universe_count} visible`} />
       <Metric label="Trend-aligned" value={String(data.eligible_count)} sub="EMA structure candidates" />
-      <Metric label="Confirmed triggers" value={String(data.ranked.filter(row => row.setup).length)} sub="Pullback + breakout on closed M1" />
+      <Metric label="Engine signals ready" value={String(data.ranked.reduce((count,row) => count + (row.entry_engines ?? []).filter(engine => engine.status === "READY").length,0))} sub="Independent A/B/C M1 research signals" />
     </section>
 
     <section className="toolbar panel">
@@ -773,9 +774,9 @@ export default function App() {
     {(message || data.last_error) && <div className="notice">{data.last_error ?? message}</div>}
     {data.configuration_warnings?.length ? <div className="notice">Configuration safety adjustments: {data.configuration_warnings.map(item => `${item.setting}: requested ${item.requested}, effective ${item.effective}`).join(" · ")}. KVR keeps your requested values visible but enforces the agreed safety ceilings.</div> : null}
     <section className="panel table-panel">
-      <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Approved Gold, Forex majors and Deriv synthetics only · sorted by eligibility and transparent 0–100 score</p></div>
+      <div className="table-head"><div><h2>Ranked opportunities</h2><p className="muted">Exactly XAUUSD, EURUSD and GBPUSD · sorted by eligibility and transparent 0–100 score</p></div>
         <select value={filter} onChange={e => setFilter(e.target.value)} aria-label="Filter instruments">
-          <option value="ALL">All instruments</option><option value="ELIGIBLE">Eligible only</option><option value="BUY">BUY bias</option><option value="SELL">SELL bias</option><option value="NEUTRAL">Neutral</option>
+          <option value="ALL">All 3 instruments</option><option value="ELIGIBLE">Eligible only</option><option value="BUY">BUY bias</option><option value="SELL">SELL bias</option><option value="NEUTRAL">Neutral</option>
         </select></div>
       <div className="table-wrap"><table><thead><tr><th>#</th><th>Instrument</th><th>Status</th><th>Trigger</th><th>Execution</th><th>Bias</th><th>Regime</th><th>Score</th><th>Close</th><th>ATR(14)</th><th>Spread/ATR</th><th>Data gaps</th><th>Max gap (s)</th><th>Bad OHLC</th><th>Assessment</th></tr></thead>
         <tbody>{visible.map((row,index) => <tr key={row.symbol}><td>{index+1}</td><td className="symbol">{row.symbol}</td>
@@ -787,6 +788,18 @@ export default function App() {
           {!visible.length && <tr><td colSpan={15} className="empty">{connected ? "No assessed instruments yet. Waiting for the first scan." : "Waiting for the local MT5 service. Start KVR_START.bat with MetaTrader 5 open and logged into DEMO."}</td></tr>}
         </tbody></table></div>
       <div className="table-foot"><span>{visible.length} displayed · {data.errors.length} symbol errors</span><span>Last scan: {data.last_scan ? new Date(data.last_scan).toLocaleString() : "Not yet completed"}</span></div>
+      <h3>Independent entry engines · M1</h3>
+      <div className="table-wrap"><table><thead><tr><th>Instrument</th><th>Engine A · EMA Touch & Reject</th><th>Engine B · First Red Point</th><th>Engine C · LSRC</th><th>Signal details</th></tr></thead>
+        <tbody>{visible.map(row => <tr key={row.symbol + "-engines"}>
+          <td className="symbol">{row.symbol}</td>
+          {(row.entry_engines ?? []).map(engine => <td key={engine.engine}>
+            <b>{engine.status}</b> · {engine.direction}
+            <div className="muted">{engine.variant ?? ""} {engine.reason}</div>
+          </td>)}
+          <td className="reason">{(row.entry_engines ?? []).map(engine => engine.engine + ": " + engine.reason).join(" | ")}</td>
+        </tr>)}
+        {!visible.length && <tr><td colSpan={5} className="empty">Waiting for the first M1 scan.</td></tr>}</tbody></table></div>
+      <p className="research-disclaimer">Engine A and Engine C currently generate independent research signals. Engine B remains disabled until its exact First Red Point rules are formalised. No A/B/C signal is routed to broker orders in this build.</p>
       {data.execution_report && <p className="muted">Execution cycle: {data.execution_report.submitted} order(s) submitted · {data.execution_report.blocked.length} blocked · mode {data.execution_report.mode}</p>}
       {data.execution_report?.blocked.length ? <div className="notice">{data.execution_report.blocked.map(item => item.symbol + ": " + item.reason).join(" · ")}</div> : null}
     </section>
