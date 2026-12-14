@@ -581,7 +581,9 @@ def safety() -> dict[str, Any]:
         ),
         "trading_enabled": bool(snapshot().get("trading_enabled")),
         "execution_armed": settings.execution_armed,
-        "order_submission_available": (\n            bool(snapshot().get("trading_enabled")) and settings.execution_armed\n        ),
+        "order_submission_available": (
+            bool(snapshot().get("trading_enabled")) and settings.execution_armed
+        ),
         "order_modification_available": False,
         "position_closing_available": (
             bool(snapshot().get("trading_enabled")) and settings.execution_armed
