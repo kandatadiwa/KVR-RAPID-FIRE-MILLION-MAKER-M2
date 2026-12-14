@@ -128,3 +128,171 @@ def generate_lsrc_signals(
                 consumed_highs.add(pivot_id)
 
     return result
+
+
+
+def _return_metrics(values: list[float]) -> dict[str, float | int | None]:
+    if not values:
+        return {
+            "trade_count": 0, "mean_return": None, "win_rate": None,
+            "profit_factor": None, "max_drawdown": None,
+        }
+    gains = sum(value for value in values if value > 0)
+    losses = abs(sum(value for value in values if value < 0))
+    equity = 1.0
+    peak = equity
+    drawdown = 0.0
+    for value in values:
+        equity *= 1.0 + value
+        peak = max(peak, equity)
+        if peak > 0:
+            drawdown = max(drawdown, (peak - equity) / peak)
+    return {
+        "trade_count": len(values),
+        "mean_return": sum(values) / len(values),
+        "win_rate": sum(value > 0 for value in values) / len(values),
+        "profit_factor": gains / losses if losses > 0 else None,
+        "max_drawdown": drawdown,
+    }
+
+
+def backtest_lsrc(
+    bars: list[dict[str, Any]],
+    *,
+    holding_bars: int = 5,
+    swing_left: int = 2,
+    swing_right: int = 2,
+    swing_lookback: int = 50,
+    sweep_buffer: float = 0.0,
+    spread_bps_round_trip: float,
+    commission_bps_round_trip: float,
+    slippage_bps_per_side: float,
+    train_fraction: float = 0.70,
+    validation_fraction: float = 0.15,
+    embargo_bars: int | None = None,
+) -> dict[str, Any]:
+    """Research-only next-bar-open LSRC replay with stop and explicit estimated costs.
+
+    Stops sit at the sweep extreme. If a later candle gaps through the stop,
+    the candle open is used as the adverse fill. Otherwise a stop touch fills at
+    the stop. Trades are non-overlapping per variant/direction. Remaining trades
+    exit at the close after holding_bars. Costs are approximate basis points of
+    notional, not broker-observed fills. Only the untouched chronological test
+    partition contributes to reported performance.
+    """
+    if not isinstance(holding_bars, int) or isinstance(holding_bars, bool) or holding_bars < 1:
+        raise ValueError("holding_bars must be a positive integer")
+    if not 0.0 < train_fraction < 1.0 or not 0.0 < validation_fraction < 1.0:
+        raise ValueError("train and validation fractions must be between 0 and 1")
+    if train_fraction + validation_fraction >= 1.0:
+        raise ValueError("train and validation fractions must leave a test partition")
+    embargo = holding_bars if embargo_bars is None else embargo_bars
+    if not isinstance(embargo, int) or isinstance(embargo, bool) or embargo < holding_bars:
+        raise ValueError("embargo_bars must be at least holding_bars")
+    cost_inputs = (spread_bps_round_trip, commission_bps_round_trip, slippage_bps_per_side)
+    if any(not isfinite(value) or value < 0 for value in cost_inputs):
+        raise ValueError("all cost assumptions must be finite and non-negative")
+    if len(bars) < 30:
+        raise ValueError("at least 30 M1 bars are required")
+    _validate_bars(bars)
+
+    signals = generate_lsrc_signals(
+        bars, swing_left=swing_left, swing_right=swing_right,
+        swing_lookback=swing_lookback, sweep_buffer=sweep_buffer,
+    )
+    train_end = int(len(bars) * train_fraction)
+    validation_end = int(len(bars) * (train_fraction + validation_fraction))
+    test_start = validation_end + embargo
+    if train_end + embargo >= validation_end or test_start >= len(bars):
+        raise ValueError("not enough bars after chronological embargo")
+    total_cost = (
+        spread_bps_round_trip + commission_bps_round_trip
+        + 2.0 * slippage_bps_per_side
+    ) / 10_000.0
+
+    groups: dict[str, Any] = {}
+    all_trades: list[dict[str, Any]] = []
+    for variant, events in signals.items():
+        for direction in ("BUY", "SELL"):
+            candidates = [
+                event for event in events
+                if event["direction"] == direction
+                and event["signal_index"] >= test_start
+            ]
+            trades: list[dict[str, Any]] = []
+            next_available = test_start
+            for event in candidates:
+                entry_index = int(event["signal_index"]) + 1
+                exit_limit = entry_index + holding_bars
+                if entry_index < next_available or exit_limit >= len(bars):
+                    continue
+                entry = float(bars[entry_index]["open"])
+                stop = float(event["sweep_extreme"])
+                if direction == "BUY" and not 0 < stop < entry:
+                    continue
+                if direction == "SELL" and not entry < stop:
+                    continue
+                exit_index = exit_limit
+                exit_price = float(bars[exit_index]["close"])
+                exit_reason = "TIME_EXIT"
+                for index in range(entry_index, exit_limit + 1):
+                    candle = bars[index]
+                    opening = float(candle["open"])
+                    if direction == "BUY" and float(candle["low"]) <= stop:
+                        exit_index = index
+                        exit_price = min(stop, opening) if opening < stop else stop
+                        exit_reason = "STRUCTURAL_STOP"
+                        break
+                    if direction == "SELL" and float(candle["high"]) >= stop:
+                        exit_index = index
+                        exit_price = max(stop, opening) if opening > stop else stop
+                        exit_reason = "STRUCTURAL_STOP"
+                        break
+                gross = exit_price / entry - 1.0 if direction == "BUY" else entry / exit_price - 1.0
+                net = gross - total_cost
+                trade = {
+                    "variant": variant, "direction": direction,
+                    "signal_time": int(event["signal_time"]),
+                    "entry_time": int(bars[entry_index]["time"]),
+                    "exit_time": int(bars[exit_index]["time"]),
+                    "entry_price": entry, "exit_price": exit_price,
+                    "stop_price": stop, "exit_reason": exit_reason,
+                    "gross_return": gross, "estimated_cost_return": total_cost,
+                    "net_return": net,
+                }
+                trades.append(trade)
+                all_trades.append(trade)
+                next_available = exit_index + 1
+            gross_metrics = _return_metrics([trade["gross_return"] for trade in trades])
+            net_metrics = _return_metrics([trade["net_return"] for trade in trades])
+            groups[f"{variant}:{direction}"] = {
+                "trade_count": len(trades),
+                "gross_metrics": gross_metrics,
+                "net_metrics": net_metrics,
+                "trades": trades,
+            }
+
+    return {
+        "method": "LSRC_NEXT_BAR_OPEN_STRUCTURAL_STOP_FIXED_HORIZON",
+        "execution_mode": "READ_ONLY_RESEARCH",
+        "bars_count": len(bars),
+        "train_end_time": int(bars[train_end - 1]["time"]),
+        "validation_end_time": int(bars[validation_end - 1]["time"]),
+        "test_start_time": int(bars[test_start]["time"]),
+        "test_start_index": test_start,
+        "holding_bars": holding_bars,
+        "embargo_bars": embargo,
+        "cost_assumptions_bps": {
+            "spread_bps_round_trip": spread_bps_round_trip,
+            "commission_bps_round_trip": commission_bps_round_trip,
+            "slippage_bps_per_side": slippage_bps_per_side,
+            "total_round_trip_bps": total_cost * 10_000.0,
+            "status": "ESTIMATED_NOT_BROKER_OBSERVED",
+        },
+        "groups": groups,
+        "trade_count": len(all_trades),
+        "interpretation": (
+            "Only untouched chronological test-period trades are reported. "
+            "OHLC stop fills and basis-point costs are estimates, not broker fills."
+        ),
+    }
