@@ -16,6 +16,7 @@ from kvr_rapid_fire.cross_asset import build_cross_asset_intelligence
 from kvr_rapid_fire.execution import DemoExecutionEngine
 from kvr_rapid_fire.execution_journal import ExecutionJournal
 from kvr_rapid_fire.logging_config import configure_logging
+from kvr_rapid_fire.lsrc import backtest_lsrc
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.portfolio_robustness import (
     build_walk_forward_portfolio_replay,
@@ -551,6 +552,67 @@ async def research_backtest(
         logger.exception("Historical research backtest failed for %s", symbol)
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
+
+
+
+@app.post("/api/research/lsrc/{symbol}")
+async def research_lsrc_backtest(
+    symbol: str,
+    holding_bars: int = Query(default=5, ge=1, le=500),
+    bars_count: int = Query(default=50000, ge=100, le=100000),
+    spread_bps_round_trip: float = Query(..., ge=0),
+    commission_bps_round_trip: float = Query(..., ge=0),
+    slippage_bps_per_side: float = Query(..., ge=0),
+    swing_left: int = Query(default=2, ge=1, le=20),
+    swing_right: int = Query(default=2, ge=1, le=20),
+    swing_lookback: int = Query(default=50, ge=5, le=500),
+    sweep_buffer: float = Query(default=0.0, ge=0),
+) -> dict[str, Any]:
+    """Run isolated, read-only LSRC research on closed M1 DEMO history."""
+    current = snapshot()
+    if current["connection"] != "CONNECTED" or adapter is None:
+        raise HTTPException(status_code=503, detail="MT5 DEMO connection is not ready.")
+    try:
+        account = await asyncio.to_thread(adapter.account_snapshot)
+        if account.get("trade_mode") != "DEMO":
+            raise HTTPException(
+                status_code=403,
+                detail="M2 safety block: LSRC research requires a DEMO account.",
+            )
+        visible_symbols = await asyncio.to_thread(adapter.market_watch_symbols)
+        if symbol not in visible_symbols:
+            raise HTTPException(
+                status_code=404,
+                detail="Symbol is not present in the visible Market Watch universe.",
+            )
+        history = await asyncio.to_thread(adapter.m1_rates, symbol, bars_count)
+        report = await asyncio.to_thread(
+            backtest_lsrc,
+            history,
+            holding_bars=holding_bars,
+            swing_left=swing_left,
+            swing_right=swing_right,
+            swing_lookback=swing_lookback,
+            sweep_buffer=sweep_buffer,
+            spread_bps_round_trip=spread_bps_round_trip,
+            commission_bps_round_trip=commission_bps_round_trip,
+            slippage_bps_per_side=slippage_bps_per_side,
+        )
+        return {
+            "symbol": symbol,
+            "timeframe": "M1",
+            "account_mode": "DEMO",
+            "execution_mode": "READ_ONLY_RESEARCH",
+            "generated_at": datetime.now(UTC).isoformat(),
+            **report,
+        }
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("LSRC historical research failed for %s", symbol)
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 

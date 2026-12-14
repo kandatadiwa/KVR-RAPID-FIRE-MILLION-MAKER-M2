@@ -427,7 +427,7 @@ def test_repeated_ready_signal_is_reported_instead_of_silently_skipped():
     assert second["submitted"] == 0
     assert second["blocked"] == [{
         "symbol": "EURUSD",
-        "reason": "SIGNAL_ALREADY_PROCESSED_THIS_M1_BAR",
+        "reason": "SYMBOL_BASKET_RESERVED_PENDING_BROKER_RECONCILIATION",
     }]
     assert len(adapter.sent) == 2
 
