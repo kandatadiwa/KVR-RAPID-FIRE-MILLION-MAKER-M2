@@ -13,6 +13,8 @@ Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execut
 - The background M1 scan loop evaluates completed-candle setups and submits broker market orders only when the execution engine accepts the setup and all risk, spread, volume, position-count, and direction checks pass.
 - The independent basket manager continues managing existing KVR-tagged positions after **Stop New Entries** is pressed. **Close KVR Positions** stops entries and closes only KVR-tagged positions.
 - Every broker submission is checked against MT5 order-check and order-send responses. A successful API response is not a substitute for verifying actual fills, SL/TP placement, and closures on the user's own DEMO terminal.
+- The append-only journal records each symbol's M1 signal assessment once per bar, blocked entry reasons, broker order/deal identifiers and fill confirmation, accepted position closes, scan errors, and realised basket reconciliation.
+- The dashboard's 500-trade counter counts broker-reconciled closed positions (not merely setup baskets); it also exposes signal, rejection, fill, close, and scan-error counts.
 - DEMO broker verification and the 500-completed-trade journal study remain required before any decision to consider LIVE. No LIVE execution is enabled by this project.
 
 ## M2 scope
