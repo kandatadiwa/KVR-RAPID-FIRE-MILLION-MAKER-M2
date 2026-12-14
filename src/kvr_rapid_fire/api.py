@@ -423,7 +423,7 @@ def health() -> dict[str, Any]:
         "ok": True,
         "service": "KVR RAPID FIRE M2",
         "execution_mode": (
-            "DEMO_RESEARCH_MONITORING"
+            "DEMO_AUTO"
             if bool(snapshot().get("trading_enabled"))
             else "READ_ONLY"
         ),
@@ -586,7 +586,7 @@ def safety() -> dict[str, Any]:
         ),
         "trading_enabled": bool(snapshot().get("trading_enabled")),
         "execution_armed": settings.execution_armed,
-        "order_submission_available": False,
+        "order_submission_available": (\n            bool(snapshot().get("trading_enabled")) and settings.execution_armed\n        ),
         "order_modification_available": False,
         "position_closing_available": (
             bool(snapshot().get("trading_enabled")) and settings.execution_armed
