@@ -33,7 +33,7 @@ def test_c1_reclaim_and_c2_micro_break_are_separate_events():
 
 
 def test_c2_does_not_confirm_without_next_bar_break():
-    bars = buy_fixture()[:-1] + [candle(7, 10.0, 10.4, 9.8, 10.2)]
+    bars = buy_fixture()[:-1] + [candle(7, 10.0, 10.2, 9.8, 10.0)]
     signals = generate_lsrc_signals(bars, swing_left=1, swing_right=1, swing_lookback=10)
     assert len(signals["C1_SIMPLE_RECLAIM"]) == 1
     assert signals["C2_RECLAIM_MICRO_BREAK"] == []
