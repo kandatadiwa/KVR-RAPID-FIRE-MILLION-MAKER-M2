@@ -818,3 +818,22 @@ def test_entry_engine_backtest_rejects_unimplemented_engine_b():
             commission_bps_round_trip=0,
             slippage_bps_per_side=0,
         )
+
+
+def test_entry_engine_backtest_rejects_symbols_outside_approved_universe():
+    bars = [{
+        "time": 1_700_000_000 + index * 60,
+        "open": 100.0,
+        "high": 100.1,
+        "low": 99.9,
+        "close": 100.0,
+    } for index in range(120)]
+    with pytest.raises(ValueError, match="restricted to XAUUSD, EURUSD, and GBPUSD"):
+        run_entry_engine_backtest(
+            "BTCUSD",
+            bars,
+            engine="A",
+            spread_bps_round_trip=0,
+            commission_bps_round_trip=0,
+            slippage_bps_per_side=0,
+        )
