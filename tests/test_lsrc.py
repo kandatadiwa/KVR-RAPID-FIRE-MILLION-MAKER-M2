@@ -39,9 +39,16 @@ def test_c2_does_not_confirm_without_next_bar_break():
     assert signals["C2_RECLAIM_MICRO_BREAK"] == []
 
 
-def test_unconfirmed_swing_cannot_be_used_early():
+def test_sweep_before_swing_confirmation_is_not_retroactively_signalled():
+    bars = [
+        candle(1, 10.0, 10.5, 9.8, 10.2),
+        candle(2, 10.2, 10.4, 9.5, 10.0),
+        candle(3, 9.9, 10.1, 9.4, 9.8),
+        candle(4, 9.8, 10.2, 9.7, 10.1),
+        candle(5, 10.1, 10.4, 9.9, 10.3),
+    ]
     signals = generate_lsrc_signals(
-        buy_fixture(), swing_left=1, swing_right=2, swing_lookback=10
+        bars, swing_left=1, swing_right=2, swing_lookback=10
     )
     assert signals["C1_SIMPLE_RECLAIM"] == []
 
