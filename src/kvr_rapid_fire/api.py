@@ -226,7 +226,7 @@ def _scan_once_locked() -> dict[str, Any]:
             # One two-leg basket per broker symbol at a time. Engine A has
             # deterministic priority if A and C qualify on the same M1 bar.
             signal = sorted(
-                ready_signals, key=lambda item: ({"A": 0, "B": 1, "C": 2}.get(str(item.get("engine")), 99))
+                ready_signals,\n                key=lambda item: {"A": 0, "B": 1, "C": 2}.get(\n                    str(item.get("engine")), 99\n                )
             )[0]
             selected_signal_by_symbol[symbol] = signal
             engine_candidates.append({
