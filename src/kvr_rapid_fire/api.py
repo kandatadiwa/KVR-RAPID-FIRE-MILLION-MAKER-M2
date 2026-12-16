@@ -497,8 +497,8 @@ async def start_demo_execution(payload: Annotated[dict[str, Any], Body()]) -> di
         "mode": "DEMO_AUTO",
         "lot_size": lot_size,
         "note": (
-            "Automatic READY-signal execution is active on DEMO for implemented engines A and C. "
-            "Engine B remains disabled until its rules are formalised."
+            "Automatic READY-signal execution is active on DEMO for engines A, B and C. "
+            "Priority is A, then B, then C; Engine B uses the documented proposed First Red Point definition."
         ),
     }
 
