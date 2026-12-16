@@ -172,19 +172,32 @@ def _journal_scan_outcomes(report: dict[str, Any]) -> None:
                 )
                 journaled_outcomes.add(engine_key)
 
+        ready_signals = [
+            signal for signal in candidate.get("entry_engines", [])
+            if signal.get("status") == "READY"
+            and signal.get("engine") in {"A", "B", "C"}
+        ]
         if (
             trading_enabled
-            and bool(candidate.get("setup"))
+            and ready_signals
             and candidate.get("execution_status") != "SUBMITTED"
         ):
+            selected_signal = sorted(
+                ready_signals,
+                key=lambda item: {"A": 0, "B": 1, "C": 2}.get(
+                    str(item.get("engine")), 99
+                ),
+            )[0]
             blocked_key = ("ENTRY_BLOCKED", symbol, bar_time)
             if blocked_key not in journaled_outcomes:
                 journal.record(
                     "ENTRY_BLOCKED",
                     symbol=symbol,
+                    engine=selected_signal.get("engine"),
+                    variant=selected_signal.get("variant"),
                     timeframe="M1",
-                    signal_bar_time=candidate.get("signal_bar_time"),
-                    direction=candidate.get("direction"),
+                    signal_bar_time=selected_signal.get("signal_bar_time"),
+                    direction=selected_signal.get("direction"),
                     reason=candidate.get("execution_reason") or "ENTRY_NOT_SUBMITTED",
                     requested_volume=snapshot().get("selected_lot_size"),
                 )
