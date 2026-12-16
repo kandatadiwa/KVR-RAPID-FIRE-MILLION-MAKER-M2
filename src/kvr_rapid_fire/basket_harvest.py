@@ -212,8 +212,16 @@ class IndependentBasketHarvester:
             try:
                 # Persist one authoritative, broker-reconciled observation per
                 # closed position. BASKET_HARVEST below remains aggregate-only.
+                reconciled_ids = {
+                    int(row["position_id"])
+                    for row in self.journal.rows()
+                    if row.get("event") == "POSITION_EXIT_RECONCILED"
+                    and row.get("position_id") is not None
+                }
                 for raw_position_id in state.get("position_ids", []):
                     position_id = int(raw_position_id)
+                    if position_id in reconciled_ids:
+                        continue
                     reconciled, position_pnl = self._reconcile([position_id])
                     if not reconciled:
                         continue
