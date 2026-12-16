@@ -198,6 +198,10 @@ class MT5Adapter:
         entry_out = int(getattr(self._mt5, "DEAL_ENTRY_OUT", 1))
         entry_out_by = int(getattr(self._mt5, "DEAL_ENTRY_OUT_BY", 3))
         entry_inout = int(getattr(self._mt5, "DEAL_ENTRY_INOUT", 2))
+        if any(deal["entry"] == entry_inout for deal in deals):
+            # INOUT represents a reversal; the position identifier may remain
+            # active on the opposite side, so do not treat it as flat.
+            return False
         opened = sum(
             deal["volume"] for deal in deals if deal["entry"] == entry_in
         )
