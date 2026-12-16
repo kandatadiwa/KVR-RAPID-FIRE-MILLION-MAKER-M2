@@ -1,16 +1,16 @@
 # KVR RAPID FIRE — MILLION MAKER (M2 Market Intelligence)
 
-Python 3.13 + MetaTrader 5 M1 scanner for exactly XAUUSD, EURUSD and GBPUSD, with independent A/B/C research signals and a React/TypeScript dashboard.
+Python 3.13 + MetaTrader 5 M1 DEMO execution system for six approved Gold/Forex symbols (XAUUSD, XAUUSDmicro, EURUSD, EURUSDmicro, GBPUSD, GBPUSDmicro), with three independent A/B/C entry engines and a React/TypeScript dashboard.
 
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
-- Execution starts disabled. `EXECUTION_ARMED=true` is a local prerequisite for the existing DEMO coordinator, but A/B/C strategy order submission is separately disabled in this build. `TRADING_ENABLED=false` remains the safe startup default.
+- DEMO execution is armed by default when `EXECUTION_ARMED=true` and the connected account is confirmed DEMO. REAL, CONTEST, and unknown account modes are rejected. LIVE execution is not implemented or enabled.
 - Orders and basket closures are DEMO-only and risk-capped. KVR basket harvesting and the Close KVR Positions control act only on positions carrying KVR's magic identifier; manual and other-EA positions are excluded.
 - The $100 virtual allocation is independent of the broker's actual account balance.
 
 ## DEMO execution workflow
-- The dashboard can connect to DEMO and scan the three approved assets. New A/B/C signals are research-only in this build; broker order submission from these engines is intentionally disabled until all three are implemented and validated.
-- The M1 scan loop evaluates completed candles and reports separate A/B/C signal states. The legacy single-engine pullback-breakout order trigger is disabled.
+- The dashboard connects to DEMO, scans the six approved Gold/Forex symbols, and routes READY signals from Engines A, B and C automatically. Priority is A → B → C, with one two-leg basket per symbol per M1 signal bar.
+- The M1 scan loop evaluates completed candles and reports separate A/B/C signal states. Engine A evaluates EMA-aligned pullback rejection at EMA9; Engine B uses the proposed First Red Point pullback-breakout interpretation; Engine C evaluates liquidity sweep, reclaim and continuation. Engine B's rule is a testable interpretation, not a user-specified formula.
 - The independent basket manager continues managing existing KVR-tagged positions after **Stop New Entries** is pressed. **Close KVR Positions** stops entries and closes only KVR-tagged positions.
 - Every broker submission is checked against MT5 order-check and order-send responses. A successful API response is not a substitute for verifying actual fills, SL/TP placement, and closures on the user's own DEMO terminal.
 - Initial SL/TP are attached to each broker order. This build does not yet run a trailing-stop or post-entry SL/TP modification engine.
@@ -20,7 +20,7 @@ Python 3.13 + MetaTrader 5 M1 scanner for exactly XAUUSD, EURUSD and GBPUSD, wit
 - DEMO broker verification and the 500-completed-trade journal study remain required before any decision to consider LIVE. No LIVE execution is enabled by this project.
 
 ## M2 scope
-- Discovers visible Market Watch symbols but accepts only XAUUSD, EURUSD and GBPUSD.
+- Discovers visible Market Watch symbols but accepts only XAUUSD, XAUUSDmicro, EURUSD, EURUSDmicro, GBPUSD and GBPUSDmicro (broker suffixes are normalized).
 - Retrieves closed M1 candles (the currently forming candle is excluded).
 - Reads contract/tick/volume specifications and current bid/ask.
 - Rejects disabled/close-only symbols, invalid specifications, missing data, insufficient history, and excessive spread relative to ATR.
@@ -54,7 +54,7 @@ pytest
 
 ## M2 settings
 - `ACCOUNT_MODE=DEMO` (mandatory)
-- `TRADING_ENABLED=false` (safe startup default; A/B/C order submission remains disabled pending validation)
+- `EXECUTION_ARMED=true` (DEMO-only automatic execution armed by default; REAL accounts are refused)
 - `VIRTUAL_CAPITAL_USD=100.00` (displayed allocation only; not broker balance)
 - `M1_BARS=300` (closed M1 bars requested per symbol)
 - `MAX_SPREAD_ATR_FRACTION=0.15` (configurable initial filter)
