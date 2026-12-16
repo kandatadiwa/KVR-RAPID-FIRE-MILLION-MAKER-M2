@@ -168,6 +168,23 @@ class IndependentBasketHarvester:
                 state["floating_net_pnl"] = 0.0
                 state["open_positions"] = 0
 
+    def _engine_realised_breakdown(self, position_ids: list[int]) -> dict[str, float]:
+        """Attribute broker-reconciled net P&L to the engine that opened each position."""
+        if self.journal is None:
+            return {}
+        entries = {
+            int(row["position_id"]): str(row.get("engine") or "UNATTRIBUTED")
+            for row in self.journal.rows()
+            if row.get("event") == "ENTRY" and row.get("position_id")
+        }
+        breakdown: dict[str, float] = {}
+        for position_id in position_ids:
+            engine = entries.get(int(position_id), "UNATTRIBUTED")
+            reconciled, value = self._reconcile([int(position_id)])
+            if reconciled:
+                breakdown[engine] = round(breakdown.get(engine, 0.0) + value, 2)
+        return breakdown
+
     def _complete(self, symbol: str, state: dict[str, Any], realised: float) -> None:
         state["realised_pnl"] += realised
         state["completed_baskets"] += 1
@@ -184,6 +201,12 @@ class IndependentBasketHarvester:
                     target_usd=self.target_usd,
                     floating_net_at_trigger=state.get("floating_net_at_trigger"),
                     realised_pnl=realised,
+                    engine_realised_pnl=self._engine_realised_breakdown(
+                        [int(value) for value in state.get("position_ids", [])]
+                    ),
+                    engine_names=sorted(self._engine_realised_breakdown(
+                        [int(value) for value in state.get("position_ids", [])]
+                    )),
                     max_favorable_excursion=state["max_favorable_excursion"],
                     max_adverse_excursion=state["max_adverse_excursion"],
                     max_spread_price=state["max_spread_price"],
