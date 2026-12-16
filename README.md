@@ -25,11 +25,11 @@ Python 3.13 + MetaTrader 5 M1 DEMO execution system for six approved Gold/Forex 
 - Reads contract/tick/volume specifications and current bid/ask.
 - Rejects disabled/close-only symbols, invalid specifications, missing data, insufficient history, and excessive spread relative to ATR.
 - Calculates EMA 9/21/50, ATR(14), directional alignment, a simple market-regime classification, and a transparent 0–100 opportunity score.
-- Ranks only the three approved assets; eligibility is separate from ranking.
+- Ranks the six approved Gold/Forex symbols; eligibility is separate from ranking.
 - Continues scanning if an individual symbol returns an error.
 
 ## Important interpretation
-M2 is an intelligence and research layer, not a signal guarantee. The initial spread/ATR threshold (15%) is a configurable research filter, not a proven optimum. The EMA/ATR scoring model requires historical validation and must not be interpreted as evidence of profitability. Only XAUUSD, EURUSD and GBPUSD are scanned. Other symbols are excluded before history and tick requests.
+M2 is an intelligence and research layer, not a signal guarantee. The initial spread/ATR threshold (15%) is a configurable research filter, not a proven optimum. The EMA/ATR scoring model requires historical validation and must not be interpreted as evidence of profitability. Only the six approved Gold/Forex symbols are scanned. Other symbols are excluded before history and tick requests.
 
 ## Setup (PowerShell)
 ```powershell
@@ -94,7 +94,7 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 
 ## M2 Browser Control Center
 
-See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. Confirm the dashboard shows a connected DEMO account. The scanner will report A/B/C research signals; new strategy orders are disabled.
+See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. Confirm the dashboard shows a connected DEMO account. With `EXECUTION_ARMED=true`, READY A/B/C signals are routed automatically for DEMO execution; the UI's Stop New Entries control disables new entries without stopping basket management.
 
 
 ## Multi-asset historical research
@@ -228,9 +228,9 @@ data, alter production p-values, qualify a strategy, or authorize execution.
 
 The scanner evaluates the approved six-symbol universe (XAUUSD, XAUUSDmicro, EURUSD, EURUSDmicro, GBPUSD and GBPUSDmicro) on completed M1 candles. Engine A evaluates EMA 9/21/50 alignment plus EMA9 touch-and-rejection. Engine B uses a proposed, testable First Red Point interpretation: the first countertrend candle in an aligned EMA trend followed by a completed-candle break of that pullback candle. Engine C evaluates liquidity sweep, reclaim and micro-structure confirmation. READY signals from A/B/C are routed automatically to DEMO order submission when armed, with deterministic A-then-B-then-C priority per symbol. This is DEMO-only; LIVE execution is not enabled.
 
-The dashboard can connect to MT5 DEMO and report the three independent engine states. Do not interpret Start DEMO, EXECUTION_ARMED, or any READY research signal as permission for A/B/C order submission. Existing KVR-tagged positions can still be managed by the independent basket manager.
+The dashboard reports the three independent engine states and the status of DEMO order submission. READY signals are eligible for automatic DEMO routing when armed, subject to broker validation and risk controls. Existing KVR-tagged positions can still be managed by the independent basket manager.
 
-The existing fixed-dollar safety ceilings remain documented for the future execution integration: RISK_PER_TRADE=$4, MAX_TOTAL_OPEN_RISK=$15, MAX_POSITIONS_PER_ASSET=2, and MAX_TOTAL_OPEN_POSITIONS=6. These controls do not activate strategy order submission.
+The active DEMO execution coordinator enforces fixed-dollar safety ceilings: RISK_PER_TRADE=$4, MAX_TOTAL_OPEN_RISK=$15, MAX_POSITIONS_PER_ASSET=2, and MAX_TOTAL_OPEN_POSITIONS=6. These controls do not enable LIVE trading.
 
 ## Causal M1 feature dataset export
 
