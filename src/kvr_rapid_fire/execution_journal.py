@@ -111,22 +111,30 @@ class ExecutionJournal:
             ).total_seconds() / 3600.0
             if elapsed_hours > 0:
                 harvest_frequency = count / elapsed_hours
+        # Position exits are the sole source of engine trade statistics.
+        # Basket harvests are aggregate lifecycle events and must never be
+        # added to position exits as a second copy of the same realised P&L.
+        engine_exit_rows = [
+            row for row in rows
+            if row.get("event") == "POSITION_EXIT_RECONCILED"
+            and row.get("engine") in {"A", "B", "C"}
+            and row.get("realised_pnl") is not None
+        ]
         engine_results: dict[str, dict[str, Any]] = {}
         for engine in ("A", "B", "C"):
             engine_trades = [
-                float((row.get("engine_realised_pnl") or {}).get(engine, 0.0))
-                for row in rows
-                if row.get("event") in {"BASKET_HARVEST", "POSITION_EXIT_RECONCILED"}
-                and engine in (row.get("engine_realised_pnl") or {})
+                float(row.get("realised_pnl") or 0.0)
+                for row in engine_exit_rows if row.get("engine") == engine
             ]
             engine_wins = [value for value in engine_trades if value > 0]
             engine_losses = [value for value in engine_trades if value < 0]
+            engine_baskets = [
+                row for row in baskets
+                if engine in (row.get("engine_realised_pnl") or {})
+            ]
             engine_results[engine] = {
                 "completed_trades": len(engine_trades),
-                "completed_baskets": sum(
-                    1 for row in baskets
-                    if engine in (row.get("engine_realised_pnl") or {})
-                ),
+                "completed_baskets": len(engine_baskets),
                 "wins": len(engine_wins),
                 "losses": len(engine_losses),
                 "win_rate": len(engine_wins) / len(engine_trades) if engine_trades else None,
