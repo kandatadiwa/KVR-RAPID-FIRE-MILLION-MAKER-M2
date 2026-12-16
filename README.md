@@ -88,7 +88,7 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 ## M2 limitations / next hardening
 - The first scoring model is deliberately transparent and rule-based; it is not statistically validated.
 - Broker-specific session calendars, tick-value currency conversion, and margin estimates require further hardening.
-- The historical research endpoints remain read-only. The existing DEMO execution coordinator and basket manager remain in the codebase, but the new A/B/C entry engines are not yet connected to order submission. Existing KVR-tagged positions can still be managed when the service is running.
+- The historical research endpoints remain read-only. Completed-bar A/B/C entry signals are routed automatically to the DEMO execution coordinator when DEMO execution is armed; the coordinator and basket manager retain broker, spread, stop, volume, and aggregate-risk checks. Existing KVR-tagged positions can still be managed when the service is running.
 - Initial SL/TP are attached at entry. Automated trailing-stop or post-entry SL/TP modification is not implemented.
 - REAL, CONTEST, and unknown account modes are rejected. No LIVE execution path is enabled.
 
@@ -226,7 +226,7 @@ data, alter production p-values, qualify a strategy, or authorize execution.
 
 ## DEMO strategy research mode
 
-The scanner evaluates exactly XAUUSD, EURUSD and GBPUSD on completed M1 candles. Engine A evaluates EMA 9/21/50 alignment plus EMA9 touch-and-rejection. Engine B is intentionally disabled until the First Red Point trigger is formally defined. Engine C evaluates liquidity sweep, reclaim and micro-structure confirmation. The legacy single-engine pullback-breakout order trigger is disabled, and none of the A/B/C research signals is routed to broker orders in this build.
+The scanner evaluates the approved six-symbol universe (XAUUSD, XAUUSDmicro, EURUSD, EURUSDmicro, GBPUSD and GBPUSDmicro) on completed M1 candles. Engine A evaluates EMA 9/21/50 alignment plus EMA9 touch-and-rejection. Engine B uses a proposed, testable First Red Point interpretation: the first countertrend candle in an aligned EMA trend followed by a completed-candle break of that pullback candle. Engine C evaluates liquidity sweep, reclaim and micro-structure confirmation. READY signals from A/B/C are routed automatically to DEMO order submission when armed, with deterministic A-then-B-then-C priority per symbol. This is DEMO-only; LIVE execution is not enabled.
 
 The dashboard can connect to MT5 DEMO and report the three independent engine states. Do not interpret Start DEMO, EXECUTION_ARMED, or any READY research signal as permission for A/B/C order submission. Existing KVR-tagged positions can still be managed by the independent basket manager.
 
