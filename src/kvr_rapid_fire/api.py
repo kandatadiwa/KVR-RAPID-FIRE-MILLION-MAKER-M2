@@ -48,7 +48,7 @@ state: dict[str, Any] = {
     "execution_report": None,
     "trading_enabled": bool(settings.execution_armed and settings.account_mode == "DEMO"),
     "execution_armed": bool(settings.execution_armed),
-    "selected_lot_size": None,
+    "selected_lot_size": settings.default_lot_size,
     "basket_report": {
         "target_usd": 2.0,
         "global_portfolio": {
@@ -370,6 +370,7 @@ async def lifespan(_: FastAPI):
                 max_total_open_positions=settings.effective_max_total_open_positions,
                 max_spread_atr_fraction=settings.max_spread_atr_fraction,
                 journal=journal,
+                requested_volume=settings.default_lot_size,
             )
         update_state(
             connection="CONNECTED",
