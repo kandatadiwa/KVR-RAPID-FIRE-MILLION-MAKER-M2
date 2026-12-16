@@ -403,7 +403,7 @@ def test_repeated_ready_signal_is_reported_instead_of_silently_skipped():
     assert len(adapter.sent) == 2
 
 
-def test_selected_lot_falls_back_to_broker_second_smallest_when_risk_is_too_high():
+def test_selected_lot_is_not_silently_changed_when_risk_is_too_high():
     adapter = FakeExecutionAdapter()
     engine = DemoExecutionEngine(
         adapter,
@@ -414,10 +414,13 @@ def test_selected_lot_falls_back_to_broker_second_smallest_when_risk_is_too_high
 
     report = engine.process([candidate("EURUSD")])
 
-    assert report["submitted"] == 2
-    assert [order["volume"] for order in report["orders"]] == [0.02, 0.02]
-    assert all(order["requested_volume"] == 0.8 for order in report["orders"])
-    assert all(order["lot_fallback_used"] is True for order in report["orders"])
+    assert report["submitted"] == 0
+    assert report["orders"] == []
+    assert report["blocked"] == [{
+        "symbol": "EURUSD",
+        "reason": "SELECTED_LOT_EXCEEDS_PER_POSITION_RISK_CAP",
+    }]
+    assert adapter.sent == []
 
 
 def test_selected_lot_is_kept_when_it_fits_risk_cap():
