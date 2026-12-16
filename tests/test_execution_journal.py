@@ -104,7 +104,7 @@ def test_journal_summary_ranks_only_realised_engine_attribution(tmp_path):
 
 
 
-def test_reconciled_position_exits_drive_completed_trade_count_without_basket_double_count(tmp_path):
+def test_reconciled_position_exits_drive_trade_count_without_double_count(tmp_path):
     journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
     journal.record(
         "POSITION_EXIT_RECONCILED", symbol="XAUUSD", position_id=11,
