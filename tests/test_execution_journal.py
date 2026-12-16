@@ -71,16 +71,30 @@ def test_journal_summary_counts_signal_rejections_and_position_closes(tmp_path):
 def test_journal_summary_ranks_only_realised_engine_attribution(tmp_path):
     journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
     journal.record(
+        "POSITION_EXIT_RECONCILED", symbol="EURUSD", position_id=101,
+        realised_pnl=0.75, engine="B", setup_id="b-1",
+    )
+    journal.record(
+        "POSITION_EXIT_RECONCILED", symbol="EURUSD", position_id=102,
+        realised_pnl=0.75, engine="B", setup_id="b-1",
+    )
+    journal.record(
         "BASKET_HARVEST", symbol="EURUSD", position_count=2, realised_pnl=1.5,
         engine_realised_pnl={"B": 1.5},
     )
     journal.record(
-        "BASKET_HARVEST", symbol="GBPUSD", position_count=2, realised_pnl=-0.5,
+        "POSITION_EXIT_RECONCILED", symbol="GBPUSD", position_id=201,
+        realised_pnl=-0.5, engine="A", setup_id="a-1",
+    )
+    journal.record(
+        "BASKET_HARVEST", symbol="GBPUSD", position_count=1, realised_pnl=-0.5,
         engine_realised_pnl={"A": -0.5},
     )
     report = journal.summary()
     assert report["engine_performance"]["B"]["completed_baskets"] == 1
+    assert report["engine_performance"]["B"]["completed_trades"] == 2
     assert report["engine_performance"]["B"]["realised_net_pnl"] == 1.5
     assert report["engine_performance"]["B"]["win_rate"] == 1.0
+    assert report["engine_performance"]["A"]["completed_trades"] == 1
     assert report["engine_performance"]["A"]["realised_net_pnl"] == -0.5
     assert report["engine_performance"]["C"]["completed_baskets"] == 0
