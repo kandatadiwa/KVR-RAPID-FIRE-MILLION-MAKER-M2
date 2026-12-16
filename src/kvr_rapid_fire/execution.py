@@ -504,7 +504,9 @@ class DemoExecutionEngine:
                                 engine=candidate.get("engine"),
                                 engine_variant=candidate.get("variant"),
                                 engine_reason=candidate.get("signal_reason"),
-                                setup_id=str(candidate.get("setup_id") or f"{symbol}:{signal_time}"),
+                                setup_id=str(
+                                    candidate.get("setup_id") or f"{symbol}:{signal_time}"
+                                ),
                                 signal_age_seconds=max(0.0, time.time() - signal_time),
                                 expected_entry_price=entry,
                                 fill_price=fill_price,
