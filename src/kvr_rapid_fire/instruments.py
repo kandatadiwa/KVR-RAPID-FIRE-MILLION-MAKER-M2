@@ -19,21 +19,34 @@ def normalize_symbol(value: str) -> str:
     return re.sub(r"[^A-Z0-9]", "", value.upper())
 
 
+def _is_gold_symbol(value: str) -> bool:
+    """Recognise XAUUSD and broker aliases such as GOLD / GOLDmicro."""
+    normalized = normalize_symbol(value)
+    return (
+        normalized.startswith("XAUUSD")
+        or normalized == "GOLD"
+        or normalized == "GOLDM"
+        or normalized.startswith("GOLDMICRO")
+    )
+
+
 def classify_approved_symbol(symbol: str, info: dict[str, Any] | None = None) -> str | None:
     """Return GOLD, FOREX_MAJOR, or DERIV_SYNTHETIC; reject everything else."""
     normalized = normalize_symbol(symbol)
     metadata = info or {}
-    name = normalize_symbol(str(metadata.get("name") or symbol))
+    name = str(metadata.get("name") or symbol)
 
-    if normalized.startswith("XAUUSD") or name.startswith("XAUUSD"):
+    # MT5 brokers use both XAUUSD* and GOLD* naming conventions. Gold Micro
+    # is commonly exposed as GOLDmicro, which must not be silently excluded.
+    if _is_gold_symbol(symbol) or _is_gold_symbol(name):
         return "GOLD"
 
     # Broker suffixes are accepted, but only the seven conventional major pairs.
     for pair in FOREX_MAJORS:
-        if normalized.startswith(pair) or name.startswith(pair):
+        if normalized.startswith(pair) or normalize_symbol(name).startswith(pair):
             return "FOREX_MAJOR"
 
-    if any(marker in name or marker in normalized for marker in SYNTHETIC_MARKERS):
+    if any(marker in normalize_symbol(name) or marker in normalized for marker in SYNTHETIC_MARKERS):
         return "DERIV_SYNTHETIC"
     return None
 
