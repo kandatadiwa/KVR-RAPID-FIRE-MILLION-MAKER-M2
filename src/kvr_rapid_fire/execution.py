@@ -229,7 +229,6 @@ class DemoExecutionEngine:
                     float(self.requested_volume)
                     if self.requested_volume is not None else None
                 )
-                fallback_used = False
                 if requested is not None:
                     steps = (requested - float(info["volume_min"])) / step
                     requested_is_valid = (
@@ -237,37 +236,18 @@ class DemoExecutionEngine:
                         and requested <= maximum + 1e-9
                         and abs(steps - round(steps)) <= 1e-7
                     )
-                    if requested_is_valid:
-                        loss = self.adapter.calculate_profit(
-                            direction, symbol, requested, entry, stop
-                        )
-                        if loss is None:
-                            raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
-                        risk = max(0.0, -float(loss))
-                        if risk <= self.risk_per_trade:
-                            chosen = requested
-
-                    # If the preferred UI lot cannot fit the broker's volume
-                    # specification or per-position stop-risk cap, fall back
-                    # to the broker's second-smallest valid volume increment.
-                    if chosen is None:
-                        fallback = round(float(info["volume_min"]) + step, 8)
-                        if fallback > maximum + step * 1e-8:
-                            raise ValueError(
-                                "BROKER_HAS_NO_SECOND_MINIMUM_VOLUME_FOR_FALLBACK"
-                            )
-                        fallback_loss = self.adapter.calculate_profit(
-                            direction, symbol, fallback, entry, stop
-                        )
-                        if fallback_loss is None:
-                            raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
-                        fallback_risk = max(0.0, -float(fallback_loss))
-                        if fallback_risk > self.risk_per_trade:
-                            raise ValueError(
-                                "BROKER_SECOND_MINIMUM_VOLUME_EXCEEDS_PER_TRADE_RISK_CAP"
-                            )
-                        chosen = fallback
-                        fallback_used = True
+                    if not requested_is_valid:
+                        raise ValueError("SELECTED_LOT_INVALID_FOR_BROKER_VOLUME_SPEC")
+                    loss = self.adapter.calculate_profit(
+                        direction, symbol, requested, entry, stop
+                    )
+                    if loss is None:
+                        raise ValueError("STOP_RISK_CALCULATION_UNAVAILABLE")
+                    risk = max(0.0, -float(loss))
+                    if risk > self.risk_per_trade:
+                        raise ValueError("SELECTED_LOT_EXCEEDS_PER_POSITION_RISK_CAP")
+                    chosen = requested
+                    fallback_used = False
                 else:
                     while volume <= maximum + step * 1e-8:
                         loss = self.adapter.calculate_profit(
