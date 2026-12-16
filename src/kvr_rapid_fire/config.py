@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     trading_enabled: bool = False
     execution_armed: bool = True
     risk_per_trade: float = Field(default=4.0, gt=0, le=10)
+    default_lot_size: float = Field(default=0.01, gt=0)
     max_total_open_risk: float = Field(default=15.0, gt=0)
     max_positions_per_asset: int = Field(default=2, ge=1)
     max_total_open_positions: int = Field(default=6, ge=1)
