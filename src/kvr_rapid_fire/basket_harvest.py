@@ -241,6 +241,7 @@ class IndependentBasketHarvester:
                     symbol=symbol,
                     direction=state["direction"],
                     position_count=len(state["position_ids"]),
+                    position_ids=sorted(int(value) for value in state.get("position_ids", [])),
                     target_usd=self.target_usd,
                     floating_net_at_trigger=state.get("floating_net_at_trigger"),
                     realised_pnl=realised,
