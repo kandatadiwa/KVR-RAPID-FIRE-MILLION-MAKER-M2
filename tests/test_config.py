@@ -1,6 +1,10 @@
 from kvr_rapid_fire.config import Settings
 
 
+def test_default_demo_lot_size_is_explicit_and_conservative():
+    assert Settings().default_lot_size == 0.01
+
+
 def test_virtual_capital_defaults_to_100():
     settings = Settings()
     assert settings.virtual_capital_usd == 100.0
