@@ -7,6 +7,19 @@ def test_classifies_gold_and_major_forex_with_broker_suffixes():
     assert classify_approved_symbol("USDJPY") == "FOREX_MAJOR"
 
 
+def test_classifies_gold_broker_aliases_including_gold_micro():
+    assert classify_approved_symbol("GOLD") == "GOLD"
+    assert classify_approved_symbol("GOLDmicro") == "GOLD"
+    assert classify_approved_symbol("GOLD.micro") == "GOLD"
+    assert classify_approved_symbol("GOLDm") == "GOLD"
+    assert classify_approved_symbol("XAUUSDmicro") == "GOLD"
+
+
+def test_classifies_gold_using_broker_symbol_metadata_name():
+    assert classify_approved_symbol("broker-symbol-1", {"name": "GOLDmicro"}) == "GOLD"
+    assert classify_approved_symbol("broker-symbol-2", {"name": "XAUUSD.a"}) == "GOLD"
+
+
 def test_classifies_deriv_synthetic_families():
     for symbol in (
         "Boom 1000 Index", "Crash 500 Index", "Volatility 75 Index",
