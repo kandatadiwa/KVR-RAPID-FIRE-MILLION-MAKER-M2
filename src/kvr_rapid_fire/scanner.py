@@ -59,8 +59,8 @@ class MarketScanner:
                     signal.to_dict() for signal in evaluate_all_engines(symbol, history)
                 ]
                 # The legacy single-engine trigger is not used for execution.
-                # Only independently evaluated Engine A or C READY signals are routed
-                # by the API after this scan has completed.
+                # Independently evaluated A/B/C READY signals are considered for DEMO
+                # routing by the API after this scan has completed.
                 rows_by_symbol[symbol] = row
             except Exception as exc:  # isolate a bad symbol; continue scanning the universe
                 errors.append({"symbol": symbol, "error": str(exc)})
