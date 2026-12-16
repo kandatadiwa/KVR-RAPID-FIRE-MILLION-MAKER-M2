@@ -112,3 +112,57 @@ def test_real_account_is_blocked_before_broker_order_send():
         raise AssertionError("REAL account order submission must be blocked")
 
     assert mt5.send_calls == 0
+
+
+
+def test_position_history_confirms_full_close_by_volume():
+    class HistoryMT5(FakeMT5):
+        DEAL_ENTRY_IN = 0
+        DEAL_ENTRY_OUT = 1
+
+        def history_deals_get(self, *, position=None, ticket=None):
+            if ticket is not None:
+                return [SimpleNamespace(position_id=77)]
+            return [
+                SimpleNamespace(
+                    ticket=1, position_id=77, entry=0, volume=0.02,
+                    profit=0.0, commission=0.0, swap=0.0,
+                ),
+                SimpleNamespace(
+                    ticket=2, position_id=77, entry=1, volume=0.02,
+                    profit=1.0, commission=0.0, swap=0.0,
+                ),
+            ]
+
+    adapter = MT5Adapter()
+    adapter._mt5 = HistoryMT5()
+    adapter._connected = True
+
+    assert adapter.position_id_for_deal(2) == 77
+    assert adapter.position_is_fully_closed(77) is True
+
+
+def test_position_history_does_not_mark_partial_close_as_flat():
+    class HistoryMT5(FakeMT5):
+        DEAL_ENTRY_IN = 0
+        DEAL_ENTRY_OUT = 1
+
+        def history_deals_get(self, *, position=None, ticket=None):
+            if ticket is not None:
+                return [SimpleNamespace(position_id=77)]
+            return [
+                SimpleNamespace(
+                    ticket=1, position_id=77, entry=0, volume=0.02,
+                    profit=0.0, commission=0.0, swap=0.0,
+                ),
+                SimpleNamespace(
+                    ticket=2, position_id=77, entry=1, volume=0.01,
+                    profit=0.5, commission=0.0, swap=0.0,
+                ),
+            ]
+
+    adapter = MT5Adapter()
+    adapter._mt5 = HistoryMT5()
+    adapter._connected = True
+
+    assert adapter.position_is_fully_closed(77) is False
