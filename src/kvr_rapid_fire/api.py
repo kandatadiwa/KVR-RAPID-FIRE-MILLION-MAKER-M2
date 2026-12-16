@@ -231,6 +231,18 @@ def _scan_once_locked() -> dict[str, Any]:
             raise RuntimeError("DEMO execution services are not initialized.")
         engine_candidates: list[dict[str, Any]] = []
         selected_signal_by_symbol: dict[str, dict[str, Any]] = {}
+        existing_entries = [
+            item for item in journal.rows() if item.get("event") == "ENTRY"
+        ]
+        engine_counts = {
+            engine: len({
+                str(item.get("setup_id") or (
+                    str(item.get("symbol")) + ":" + str(item.get("signal_bar_time"))
+                ))
+                for item in existing_entries if item.get("engine") == engine
+            })
+            for engine in ("A", "B", "C")
+        }
         for row in report["ranked"]:
             symbol = str(row.get("symbol", ""))
             ready_signals = [
@@ -243,13 +255,6 @@ def _scan_once_locked() -> dict[str, Any]:
             # One two-leg basket per broker symbol. Prefer the least-used READY
             # engine from actual ENTRY records; deterministic tie-breaking avoids
             # permanently privileging engine A when several engines agree.
-            engine_counts = {
-                engine: sum(
-                    1 for item in journal.rows()
-                    if item.get("event") == "ENTRY" and item.get("engine") == engine
-                )
-                for engine in ("A", "B", "C")
-            }
             signal = sorted(
                 ready_signals,
                 key=lambda item: (
