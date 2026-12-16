@@ -92,6 +92,73 @@ class IndependentBasketHarvester:
             )
         return True, round(total, 2)
 
+    def _prune_broker_closed_positions(
+        self, grouped: dict[str, list[dict[str, Any]]]
+    ) -> None:
+        """Remove positions that exited by broker SL/TP before a basket harvest.
+
+        A symbol can open a fresh setup after an earlier position closes at its
+        attached SL/TP. Those historical position IDs must not be carried into
+        the next basket's realised-P&L reconciliation.
+        """
+        terminal_states = {
+            "HARVESTING", "CLOSE_PARTIAL_FAILURE", "CLOSED_PENDING_RECONCILIATION",
+            "GLOBAL_HARVESTING",
+        }
+        for symbol, state in self._baskets.items():
+            if state["harvest_status"] in terminal_states:
+                continue
+            current_ids = {
+                int(item.get("identifier") or item.get("ticket") or 0)
+                for item in grouped.get(symbol, [])
+            }
+            tracked_ids = set(int(value) for value in state.get("position_ids", []))
+            exited_ids = tracked_ids - current_ids
+            if not exited_ids:
+                continue
+            if not hasattr(self.adapter, "position_is_fully_closed"):
+                continue
+            confirmed_closed: set[int] = set()
+            for position_id in exited_ids:
+                try:
+                    fully_closed = self.adapter.position_is_fully_closed(position_id)
+                    if fully_closed is not True:
+                        continue
+                    reconciled, realised = self._reconcile([position_id])
+                    if not reconciled:
+                        continue
+                except Exception:
+                    continue
+                confirmed_closed.add(position_id)
+                state["realised_pnl"] += realised
+                if self.journal is not None:
+                    try:
+                        self.journal.record(
+                            "POSITION_EXIT_RECONCILED",
+                            symbol=symbol,
+                            position_id=position_id,
+                            realised_pnl=realised,
+                            reason="BROKER_CLOSED_BEFORE_BASKET_HARVEST",
+                        )
+                    except Exception as exc:
+                        state["journal_error"] = str(exc)
+            if not confirmed_closed:
+                continue
+            state["position_ids"] = sorted(tracked_ids - confirmed_closed)
+            if not state["position_ids"]:
+                # The old setup is flat. A subsequent entry starts a clean
+                # basket and cannot inherit prior SL/TP deal history.
+                state["harvest_status"] = "IDLE"
+                state["basket_started_at"] = None
+                state["target_reached_at"] = None
+                state["time_to_target_seconds"] = None
+                state["max_favorable_excursion"] = 0.0
+                state["max_adverse_excursion"] = 0.0
+                state["max_spread_price"] = 0.0
+                state["floating_net_at_trigger"] = None
+                state["floating_net_pnl"] = 0.0
+                state["open_positions"] = 0
+
     def _complete(self, symbol: str, state: dict[str, Any], realised: float) -> None:
         state["realised_pnl"] += realised
         state["completed_baskets"] += 1
@@ -299,6 +366,8 @@ class IndependentBasketHarvester:
                     state["open_positions"] = 0
                 else:
                     state["harvest_status"] = "CLOSED_PENDING_RECONCILIATION"
+
+        self._prune_broker_closed_positions(grouped)
 
         for symbol, basket_positions in grouped.items():
             state = self._state(symbol)
