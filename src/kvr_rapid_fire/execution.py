@@ -46,6 +46,7 @@ class DemoExecutionEngine:
         # subsequently confirmed flat by a fresh account snapshot.
         self._reserved_symbols: set[str] = set()
         self._reservation_seen_open: set[str] = set()
+        self._reserved_deal_tickets: dict[str, set[int]] = {}
 
     def _position_risk(self, position: dict[str, Any]) -> float | None:
         stop = float(position.get("sl") or 0.0)
@@ -76,15 +77,38 @@ class DemoExecutionEngine:
         for reserved_symbol in tuple(self._reserved_symbols):
             if reserved_symbol in open_symbols:
                 self._reservation_seen_open.add(reserved_symbol)
-            elif (
-                reserved_symbol in self._reservation_seen_open
-                and reserved_symbol not in blocked_symbols
-                and not pending_orders
+                continue
+            if reserved_symbol in blocked_symbols or pending_orders:
+                continue
+
+            deal_tickets = self._reserved_deal_tickets.get(reserved_symbol, set())
+            history_reconciled = False
+            if deal_tickets and hasattr(self.adapter, "position_id_for_deal") and hasattr(
+                self.adapter, "position_is_fully_closed"
             ):
-                # Release only after MT5 has shown the basket open and a later
-                # snapshot confirms it flat, with no close reconciliation pending.
+                closure_states: list[bool] = []
+                for deal_ticket in deal_tickets:
+                    position_id = self.adapter.position_id_for_deal(deal_ticket)
+                    if position_id is None:
+                        closure_states = []
+                        break
+                    closed = self.adapter.position_is_fully_closed(position_id)
+                    if closed is None:
+                        closure_states = []
+                        break
+                    closure_states.append(closed)
+                history_reconciled = bool(closure_states) and all(closure_states)
+
+            # Deal history also catches baskets opened and harvested between
+            # position snapshots. Fall back to observed-open then confirmed-flat
+            # only when the broker did not return executed deal tickets.
+            snapshot_reconciled = (
+                not deal_tickets and reserved_symbol in self._reservation_seen_open
+            )
+            if history_reconciled or snapshot_reconciled:
                 self._reserved_symbols.discard(reserved_symbol)
                 self._reservation_seen_open.discard(reserved_symbol)
+                self._reserved_deal_tickets.pop(reserved_symbol, None)
         if pending_orders:
             return {
                 "mode": "DEMO_AUTO",
@@ -408,6 +432,17 @@ class DemoExecutionEngine:
                     raise ValueError(
                         "TWO_POSITION_SETUP_NOT_COMPLETED: " + str(submit_error)
                     ) from submit_error
+
+                # Retain broker deal tickets so a fast open-and-harvest cycle
+                # can release its reservation from deal history even if no
+                # position snapshot ever observed the short-lived basket.
+                deal_tickets = {
+                    int(result.get("deal_ticket") or 0)
+                    for result in submitted_results
+                    if int(result.get("deal_ticket") or 0) > 0
+                }
+                if deal_tickets:
+                    self._reserved_deal_tickets[symbol] = deal_tickets
 
                 # Keep the reservation after success; broker position snapshots
                 # can lag the order acknowledgements across scanner cycles.
