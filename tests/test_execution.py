@@ -495,3 +495,32 @@ def test_fast_harvested_basket_releases_from_deal_history_without_position_snaps
     second = engine.process([candidate("EURUSD", signal_time=802)])
     assert second["submitted"] == 2
     assert len(adapter.sent) == 4
+
+
+
+def test_observed_flat_snapshot_releases_reservation_when_deal_history_lags():
+    class HistoryLagAdapter(FakeExecutionAdapter):
+        def submit_market_order(self, **kwargs):
+            result = super().submit_market_order(**kwargs)
+            result["deal_ticket"] = result["ticket"] + 5000
+            return result
+
+        def position_id_for_deal(self, deal_ticket):
+            return None
+
+        def position_is_fully_closed(self, position_id):
+            return None
+
+    adapter = HistoryLagAdapter()
+    engine = DemoExecutionEngine(adapter)
+    assert engine.process([candidate("EURUSD", signal_time=801)])["submitted"] == 2
+
+    adapter.open_positions = [{
+        "symbol": "EURUSD", "type": "BUY", "volume": 0.01,
+        "price_open": 100.0, "sl": 99.5, "tp": 101.0,
+    }]
+    engine.process([candidate("EURUSD", signal_time=802)])
+    adapter.open_positions = []
+
+    released = engine.process([candidate("EURUSD", signal_time=803)])
+    assert released["submitted"] == 2
