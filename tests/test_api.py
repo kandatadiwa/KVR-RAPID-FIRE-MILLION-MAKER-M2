@@ -715,8 +715,9 @@ def test_ready_engine_signal_is_routed_to_demo_execution(monkeypatch):
                             "stop_loss": 100.5, "trigger_price": 100.5,
                         },
                         {
-                            "engine": "B", "status": "WAIT", "direction": "NEUTRAL",
-                            "signal_bar_time": 1765713600,
+                            "engine": "B", "status": "READY", "direction": "BUY",
+                            "signal_bar_time": 1765713600, "entry_price": 100.0,
+                            "stop_loss": 99.4, "trigger_price": 99.4,
                         },
                     ],
                 }],
