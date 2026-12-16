@@ -98,6 +98,9 @@ def test_journal_summary_ranks_only_realised_engine_attribution(tmp_path):
     assert report["engine_performance"]["A"]["completed_trades"] == 1
     assert report["engine_performance"]["A"]["realised_net_pnl"] == -0.5
     assert report["engine_performance"]["C"]["completed_baskets"] == 0
+    assert report["engine_performance"]["B"]["sample_status"] == "INSUFFICIENT_SAMPLE"
+    assert report["engine_performance"]["B"]["minimum_ranking_sample"] == 30
+    assert report["engine_performance"]["A"]["max_realised_drawdown"] == 0.5
 
 
 
