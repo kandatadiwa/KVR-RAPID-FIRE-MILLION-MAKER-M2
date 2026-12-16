@@ -106,12 +106,11 @@ class DemoExecutionEngine:
                     closure_states.append(closed)
                 history_reconciled = bool(closure_states) and all(closure_states)
 
-            # Deal history also catches baskets opened and harvested between
-            # position snapshots. Fall back to observed-open then confirmed-flat
-            # only when the broker did not return executed deal tickets.
-            snapshot_reconciled = (
-                not deal_tickets and reserved_symbol in self._reservation_seen_open
-            )
+            # Deal history catches fast open/close cycles between snapshots.
+            # If history cannot yet resolve a deal ticket, an observed-open then
+            # confirmed-flat broker snapshot is also sufficient to release the
+            # reservation; never use this fallback before an open was observed.
+            snapshot_reconciled = reserved_symbol in self._reservation_seen_open
             if history_reconciled or snapshot_reconciled:
                 self._reserved_symbols.discard(reserved_symbol)
                 self._reservation_seen_open.discard(reserved_symbol)
