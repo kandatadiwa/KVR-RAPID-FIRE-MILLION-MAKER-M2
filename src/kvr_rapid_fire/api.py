@@ -179,15 +179,19 @@ def _journal_scan_outcomes(report: dict[str, Any]) -> None:
         ]
         if (
             trading_enabled
-            and ready_signals
+            and (ready_signals or bool(candidate.get("setup")))
             and candidate.get("execution_status") != "SUBMITTED"
         ):
-            selected_signal = sorted(
-                ready_signals,
-                key=lambda item: {"A": 0, "B": 1, "C": 2}.get(
-                    str(item.get("engine")), 99
-                ),
-            )[0]
+            selected_signal = (
+                sorted(
+                    ready_signals,
+                    key=lambda item: {"A": 0, "B": 1, "C": 2}.get(
+                        str(item.get("engine")), 99
+                    ),
+                )[0]
+                if ready_signals
+                else candidate
+            )
             blocked_key = ("ENTRY_BLOCKED", symbol, bar_time)
             if blocked_key not in journaled_outcomes:
                 journal.record(
