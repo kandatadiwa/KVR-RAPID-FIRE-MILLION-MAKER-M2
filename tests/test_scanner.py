@@ -63,6 +63,17 @@ def test_scanner_includes_per_symbol_history_quality():
     assert {row["symbol"] for row in report["excluded_symbols"]} == {"AAPL.OQ", "Germany 40"}
 
 
+def test_scanner_includes_gold_micro_market_watch_symbol():
+    class GoldMicroAdapter(FakeAdapter):
+        def market_watch_symbols(self):
+            return [*super().market_watch_symbols(), "GOLDmicro"]
+
+    report = MarketScanner(GoldMicroAdapter()).scan()
+    assert "GOLDmicro" in report["approved_symbols"]
+    assert "GOLDmicro" in report["history_quality"]
+    assert "GOLDmicro" not in {row["symbol"] for row in report["excluded_symbols"]}
+
+
 def test_scanner_reports_history_gaps_without_aborting_scan():
     bars = make_bars()
     bars[-1] = {**bars[-1], "time": bars[-2]["time"] + 600}
