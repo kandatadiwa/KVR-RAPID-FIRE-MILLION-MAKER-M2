@@ -265,7 +265,10 @@ def _scan_once_locked() -> dict[str, Any]:
                 "engine": str(signal["engine"]),
                 "variant": str(signal.get("variant") or ""),
                 "signal_reason": str(signal.get("reason") or ""),
-                "setup_id": f"{symbol}:{int(signal.get('signal_bar_time') or 0)}:{signal['engine']}",
+                "setup_id": (
+                    f"{symbol}:{int(signal.get('signal_bar_time') or 0)}:"
+                    f"{signal['engine']}"
+                ),
                 "ema9": float(row.get("ema9") or 0.0),
                 "ema21": float(row.get("ema21") or 0.0),
                 "ema50": float(row.get("ema50") or 0.0),
