@@ -70,10 +70,26 @@ class ExecutionJournal:
             }
         ]
         scan_errors = [row for row in rows if row.get("event") == "SCAN_ERROR"]
-        completed_positions = sum(
-            int(row.get("position_count") or 0) for row in baskets
-        )
-        profits = [float(row.get("realised_pnl") or 0.0) for row in baskets]
+        # Prefer unique broker-reconciled position exits. Basket aggregates
+        # are only a legacy fallback when the journal has no position exits.
+        reconciled_by_position: dict[int, dict[str, Any]] = {}
+        for row in rows:
+            if row.get("event") != "POSITION_EXIT_RECONCILED":
+                continue
+            try:
+                position_id = int(row["position_id"])
+                if row.get("realised_pnl") is not None:
+                    reconciled_by_position[position_id] = row
+            except (KeyError, TypeError, ValueError):
+                continue
+        if reconciled_by_position:
+            position_profit_rows = list(reconciled_by_position.values())
+            completed_positions = len(reconciled_by_position)
+            profits = [float(row.get("realised_pnl") or 0.0) for row in position_profit_rows]
+        else:
+            # Pre-position-journal files only recorded aggregate basket totals.
+            completed_positions = sum(int(row.get("position_count") or 0) for row in baskets)
+            profits = [float(row.get("realised_pnl") or 0.0) for row in baskets]
         wins = [value for value in profits if value > 0]
         losses = [value for value in profits if value < 0]
         equity = 0.0
@@ -98,6 +114,7 @@ class ExecutionJournal:
         gross_wins = sum(wins)
         gross_losses = abs(sum(losses))
         count = len(profits)
+        basket_count = len(baskets)
         basket_times: list[datetime] = []
         for row in baskets:
             try:
@@ -110,7 +127,7 @@ class ExecutionJournal:
                 max(basket_times) - min(basket_times)
             ).total_seconds() / 3600.0
             if elapsed_hours > 0:
-                harvest_frequency = count / elapsed_hours
+                harvest_frequency = basket_count / elapsed_hours
         # Position exits are the sole source of engine trade statistics.
         # Basket harvests are aggregate lifecycle events and must never be
         # added to position exits as a second copy of the same realised P&L.
@@ -158,7 +175,7 @@ class ExecutionJournal:
             ),
             "position_close_event_count": len(close_events),
             "scan_error_count": len(scan_errors),
-            "completed_baskets": count,
+            "completed_baskets": basket_count,
             "completed_positions": completed_positions,
             "completion_target": completion_target,
             "remaining_to_target": max(0, completion_target - completed_positions),
