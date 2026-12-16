@@ -175,11 +175,27 @@ class IndependentBasketHarvester:
         if self.journal is None:
             return {"engine": "UNATTRIBUTED", "setup_id": None}
         for row in reversed(self.journal.rows()):
+            if row.get("event") != "ENTRY":
+                continue
+            matched = False
+            if row.get("position_id") is not None:
+                try:
+                    matched = int(row["position_id"]) == int(position_id)
+                except (TypeError, ValueError):
+                    matched = False
+            # MT5 may acknowledge the deal before its position identifier is
+            # queryable. Resolve the durable deal ticket again at close time.
             if (
-                row.get("event") == "ENTRY"
-                and row.get("position_id") is not None
-                and int(row["position_id"]) == int(position_id)
+                not matched
+                and row.get("deal_ticket") is not None
+                and hasattr(self.adapter, "position_id_for_deal")
             ):
+                try:
+                    resolved = self.adapter.position_id_for_deal(int(row["deal_ticket"]))
+                    matched = resolved is not None and int(resolved) == int(position_id)
+                except Exception:
+                    matched = False
+            if matched:
                 engine = str(row.get("engine") or "UNATTRIBUTED")
                 return {
                     "engine": engine if engine in {"A", "B", "C"} else "UNATTRIBUTED",
