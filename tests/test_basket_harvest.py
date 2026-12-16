@@ -300,3 +300,21 @@ def test_harvester_never_closes_manual_or_other_ea_positions():
     assert {p["ticket"] for p in adapter.open_positions} == {2, 3, 4}
     assert report["symbols"][0]["symbol"] == "XAUUSD"
     assert report["symbols"][0]["harvest_status"] == "HARVESTED"
+
+
+
+def test_delayed_position_identity_is_recovered_from_entry_deal_ticket():
+    class DelayedIdentityAdapter(FakeBasketAdapter):
+        def position_id_for_deal(self, deal_ticket):
+            return 505 if deal_ticket == 9005 else None
+
+    adapter = DelayedIdentityAdapter([])
+    journal = FakeJournal()
+    journal.events.append({
+        "event": "ENTRY", "position_id": None, "deal_ticket": 9005,
+        "engine": "C", "setup_id": "c-setup-1",
+    })
+    harvester = IndependentBasketHarvester(adapter, journal=journal)
+
+    attribution = harvester._entry_attribution(505)
+    assert attribution == {"engine": "C", "setup_id": "c-setup-1"}
