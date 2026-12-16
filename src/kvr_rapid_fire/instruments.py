@@ -46,7 +46,11 @@ def classify_approved_symbol(symbol: str, info: dict[str, Any] | None = None) ->
         if normalized.startswith(pair) or normalize_symbol(name).startswith(pair):
             return "FOREX_MAJOR"
 
-    if any(marker in normalize_symbol(name) or marker in normalized for marker in SYNTHETIC_MARKERS):
+    normalized_name = normalize_symbol(name)
+    if any(
+        marker in normalized_name or marker in normalized
+        for marker in SYNTHETIC_MARKERS
+    ):
         return "DERIV_SYNTHETIC"
     return None
 
