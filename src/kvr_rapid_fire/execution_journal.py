@@ -111,7 +111,31 @@ class ExecutionJournal:
             ).total_seconds() / 3600.0
             if elapsed_hours > 0:
                 harvest_frequency = count / elapsed_hours
+        engine_results: dict[str, dict[str, Any]] = {}
+        for engine in ("A", "B", "C"):
+            engine_baskets = [
+                float((row.get("engine_realised_pnl") or {}).get(engine, 0.0))
+                for row in baskets
+                if engine in (row.get("engine_realised_pnl") or {})
+            ]
+            engine_wins = [value for value in engine_baskets if value > 0]
+            engine_losses = [value for value in engine_baskets if value < 0]
+            engine_results[engine] = {
+                "completed_baskets": len(engine_baskets),
+                "wins": len(engine_wins),
+                "losses": len(engine_losses),
+                "win_rate": len(engine_wins) / len(engine_baskets) if engine_baskets else None,
+                "realised_net_pnl": round(sum(engine_baskets), 2),
+                "profit_factor": (
+                    sum(engine_wins) / abs(sum(engine_losses))
+                    if engine_losses else (float("inf") if engine_wins else None)
+                ),
+                "expectancy_per_basket": (
+                    sum(engine_baskets) / len(engine_baskets) if engine_baskets else None
+                ),
+            }
         return {
+            "engine_performance": engine_results,
             "signal_count": len(signals),
             "entry_blocked_count": len(blocked_entries),
             "entry_count": len(entries),
