@@ -113,25 +113,30 @@ class ExecutionJournal:
                 harvest_frequency = count / elapsed_hours
         engine_results: dict[str, dict[str, Any]] = {}
         for engine in ("A", "B", "C"):
-            engine_baskets = [
+            engine_trades = [
                 float((row.get("engine_realised_pnl") or {}).get(engine, 0.0))
-                for row in baskets
-                if engine in (row.get("engine_realised_pnl") or {})
+                for row in rows
+                if row.get("event") in {"BASKET_HARVEST", "POSITION_EXIT_RECONCILED"}
+                and engine in (row.get("engine_realised_pnl") or {})
             ]
-            engine_wins = [value for value in engine_baskets if value > 0]
-            engine_losses = [value for value in engine_baskets if value < 0]
+            engine_wins = [value for value in engine_trades if value > 0]
+            engine_losses = [value for value in engine_trades if value < 0]
             engine_results[engine] = {
-                "completed_baskets": len(engine_baskets),
+                "completed_trades": len(engine_trades),
+                "completed_baskets": sum(
+                    1 for row in baskets
+                    if engine in (row.get("engine_realised_pnl") or {})
+                ),
                 "wins": len(engine_wins),
                 "losses": len(engine_losses),
-                "win_rate": len(engine_wins) / len(engine_baskets) if engine_baskets else None,
-                "realised_net_pnl": round(sum(engine_baskets), 2),
+                "win_rate": len(engine_wins) / len(engine_trades) if engine_trades else None,
+                "realised_net_pnl": round(sum(engine_trades), 2),
                 "profit_factor": (
                     sum(engine_wins) / abs(sum(engine_losses))
                     if engine_losses else None
                 ),
-                "expectancy_per_basket": (
-                    sum(engine_baskets) / len(engine_baskets) if engine_baskets else None
+                "expectancy_per_trade": (
+                    sum(engine_trades) / len(engine_trades) if engine_trades else None
                 ),
             }
         return {
