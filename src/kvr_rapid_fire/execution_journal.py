@@ -145,6 +145,13 @@ class ExecutionJournal:
             ]
             engine_wins = [value for value in engine_trades if value > 0]
             engine_losses = [value for value in engine_trades if value < 0]
+            engine_equity = 0.0
+            engine_peak = 0.0
+            engine_max_drawdown = 0.0
+            for value in engine_trades:
+                engine_equity += value
+                engine_peak = max(engine_peak, engine_equity)
+                engine_max_drawdown = max(engine_max_drawdown, engine_peak - engine_equity)
             engine_baskets = [
                 row for row in baskets
                 if engine in (row.get("engine_realised_pnl") or {})
@@ -163,6 +170,9 @@ class ExecutionJournal:
                 "expectancy_per_trade": (
                     sum(engine_trades) / len(engine_trades) if engine_trades else None
                 ),
+                "max_realised_drawdown": round(engine_max_drawdown, 2),
+                "minimum_ranking_sample": 30,
+                "sample_status": "PROVISIONAL" if len(engine_trades) >= 30 else "INSUFFICIENT_SAMPLE",
             }
         return {
             "engine_performance": engine_results,
