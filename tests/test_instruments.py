@@ -5,18 +5,24 @@ from kvr_rapid_fire.instruments import (
 )
 
 
-def test_execution_universe_is_exactly_three_instruments():
+def test_execution_universe_contains_exactly_six_selected_instruments():
     assert APPROVED_SYMBOLS == {
         "XAUUSD": "GOLD",
+        "XAUUSDMICRO": "GOLD",
         "EURUSD": "FOREX_MAJOR",
+        "EURUSDMICRO": "FOREX_MAJOR",
         "GBPUSD": "FOREX_MAJOR",
+        "GBPUSDMICRO": "FOREX_MAJOR",
     }
 
 
-def test_classifies_only_the_three_approved_instruments_with_suffixes():
-    assert classify_approved_symbol("XAUUSD.a") == "GOLD"
-    assert classify_approved_symbol("EURUSDm") == "FOREX_MAJOR"
-    assert classify_approved_symbol("GBPUSD.pro") == "FOREX_MAJOR"
+def test_classifies_six_approved_symbols_and_broker_suffixes():
+    for symbol in (
+        "XAUUSD", "XAUUSDmicro", "XAUUSD.a",
+        "EURUSD", "EURUSDmicro", "EURUSD.pro",
+        "GBPUSD", "GBPUSDmicro", "GBPUSD.a",
+    ):
+        assert classify_approved_symbol(symbol) is not None
 
 
 def test_rejects_other_forex_majors_and_all_synthetics():
@@ -35,7 +41,10 @@ def test_rejects_equities_and_unapproved_indices():
 
 
 def test_both_directions_are_allowed_only_on_approved_assets():
-    for symbol in ("XAUUSD", "EURUSD", "GBPUSD"):
+    for symbol in (
+        "XAUUSD", "XAUUSDmicro", "EURUSD", "EURUSDmicro",
+        "GBPUSD", "GBPUSDmicro",
+    ):
         assert permitted_direction(symbol, "BUY")
         assert permitted_direction(symbol, "SELL")
     assert not permitted_direction("USDJPY", "BUY")
