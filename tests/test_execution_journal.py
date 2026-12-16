@@ -98,3 +98,40 @@ def test_journal_summary_ranks_only_realised_engine_attribution(tmp_path):
     assert report["engine_performance"]["A"]["completed_trades"] == 1
     assert report["engine_performance"]["A"]["realised_net_pnl"] == -0.5
     assert report["engine_performance"]["C"]["completed_baskets"] == 0
+
+
+
+def test_reconciled_position_exits_drive_completed_trade_count_without_basket_double_count(tmp_path):
+    journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
+    journal.record(
+        "POSITION_EXIT_RECONCILED", symbol="XAUUSD", position_id=11,
+        realised_pnl=-1.25, engine="A",
+    )
+    journal.record(
+        "POSITION_EXIT_RECONCILED", symbol="XAUUSD", position_id=12,
+        realised_pnl=1.75, engine="A",
+    )
+    journal.record(
+        "BASKET_HARVEST", symbol="XAUUSD", position_count=2,
+        position_ids=[11, 12], realised_pnl=0.50,
+        engine_realised_pnl={"A": 0.50},
+    )
+
+    report = journal.summary()
+    assert report["completed_positions"] == 2
+    assert report["completed_baskets"] == 1
+    assert report["realised_net_pnl"] == 0.50
+    assert report["win_rate"] == 0.5
+    assert report["engine_performance"]["A"]["completed_trades"] == 2
+    assert report["engine_performance"]["A"]["realised_net_pnl"] == 0.50
+
+
+def test_legacy_journal_uses_basket_count_when_position_exit_events_are_absent(tmp_path):
+    journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
+    journal.record("BASKET_HARVEST", symbol="EURUSD", position_count=2, realised_pnl=1.4)
+    journal.record("BASKET_HARVEST", symbol="GBPUSD", position_count=1, realised_pnl=-0.4)
+
+    report = journal.summary()
+    assert report["completed_positions"] == 3
+    assert report["completed_baskets"] == 2
+    assert report["realised_net_pnl"] == 1.0
