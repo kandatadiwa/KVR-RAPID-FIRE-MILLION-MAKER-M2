@@ -128,7 +128,7 @@ class ExecutionJournal:
                 "realised_net_pnl": round(sum(engine_baskets), 2),
                 "profit_factor": (
                     sum(engine_wins) / abs(sum(engine_losses))
-                    if engine_losses else (float("inf") if engine_wins else None)
+                    if engine_losses else None
                 ),
                 "expectancy_per_basket": (
                     sum(engine_baskets) / len(engine_baskets) if engine_baskets else None
