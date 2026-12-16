@@ -225,6 +225,7 @@ class DemoExecutionEngine:
                     raise ValueError("INVALID_BROKER_VOLUME_SPECIFICATION")
 
                 chosen: float | None = None
+                fallback_used = False
                 requested = (
                     float(self.requested_volume)
                     if self.requested_volume is not None else None
@@ -247,7 +248,6 @@ class DemoExecutionEngine:
                     if risk > self.risk_per_trade:
                         raise ValueError("SELECTED_LOT_EXCEEDS_PER_POSITION_RISK_CAP")
                     chosen = requested
-                    fallback_used = False
                 else:
                     while volume <= maximum + step * 1e-8:
                         loss = self.adapter.calculate_profit(
