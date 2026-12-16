@@ -2,7 +2,7 @@
 
 ## Locked execution universe
 
-Exactly three instruments are permitted: XAUUSD, EURUSD, and GBPUSD. All other instruments are excluded from scanning, research batches, market-data exports, and order execution. Broker symbol suffixes are accepted when the normalized base symbol matches one of the three approved instruments.
+Exactly six selected instruments are permitted: XAUUSD, XAUUSDmicro, EURUSD, EURUSDmicro, GBPUSD, and GBPUSDmicro. All other instruments are excluded from scanning, research batches, market-data exports, and order execution. Broker suffixes are accepted for these approved symbols.
 
 ## Shared operating constraints
 
@@ -47,6 +47,6 @@ The legacy single-engine pullback-breakout trigger is disabled for order submiss
 
 ## Research acceptance
 
-Evaluate each engine independently on XAUUSD, EURUSD, and GBPUSD. Report BUY and SELL separately. Include spread, commission, slippage, and execution delay where available. Use chronological train/validation/test partitions and out-of-sample evaluation. Track net expectancy, profit factor, drawdown, trade count, win/loss distribution, signal overlap, and incremental contribution when other engines have no signal.
+Evaluate each engine independently on XAUUSD, XAUUSDmicro, EURUSD, EURUSDmicro, GBPUSD, and GBPUSDmicro. Report BUY and SELL separately. Include spread, commission, slippage, and execution delay where available. Use chronological train/validation/test partitions and out-of-sample evaluation. Track net expectancy, profit factor, drawdown, trade count, win/loss distribution, signal overlap, and incremental contribution when other engines have no signal.
 
 No engine is promoted on an in-sample result alone.
