@@ -240,11 +240,22 @@ def _scan_once_locked() -> dict[str, Any]:
             ]
             if not ready_signals:
                 continue
-            # One two-leg basket per broker symbol; priority is A, then B, then C.
+            # One two-leg basket per broker symbol. Prefer the least-used READY
+            # engine from actual ENTRY records; deterministic tie-breaking avoids
+            # permanently privileging engine A when several engines agree.
+            engine_counts = {
+                engine: sum(
+                    1 for item in journal.rows()
+                    if item.get("event") == "ENTRY" and item.get("engine") == engine
+                )
+                for engine in ("A", "B", "C")
+            }
             signal = sorted(
                 ready_signals,
-                key=lambda item: {"A": 0, "B": 1, "C": 2}.get(
-                    str(item.get("engine")), 99
+                key=lambda item: (
+                    engine_counts.get(str(item.get("engine")), 0),
+                    (int(item.get("signal_bar_time") or 0) // 60
+                     + {"A": 0, "B": 1, "C": 2}.get(str(item.get("engine")), 99)) % 3,
                 ),
             )[0]
             selected_signal_by_symbol[symbol] = signal
@@ -253,6 +264,14 @@ def _scan_once_locked() -> dict[str, Any]:
                 "setup": True,
                 "engine": str(signal["engine"]),
                 "variant": str(signal.get("variant") or ""),
+                "signal_reason": str(signal.get("reason") or ""),
+                "setup_id": f"{symbol}:{int(signal.get('signal_bar_time') or 0)}:{signal['engine']}",
+                "ema9": float(row.get("ema9") or 0.0),
+                "ema21": float(row.get("ema21") or 0.0),
+                "ema50": float(row.get("ema50") or 0.0),
+                "close": float(row.get("close") or 0.0),
+                "score": float(row.get("score") or 0.0),
+                "regime": str(row.get("regime") or ""),
                 "direction": str(signal.get("direction", "")),
                 "signal_bar_time": int(signal.get("signal_bar_time") or 0),
                 "entry_price": float(signal.get("entry_price") or 0.0),
