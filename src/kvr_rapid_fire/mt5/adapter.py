@@ -162,6 +162,17 @@ class MT5Adapter:
             })
         return result
 
+    def position_id_for_deal(self, deal_ticket: int) -> int | None:
+        """Resolve an executed deal to its durable MT5 position identifier."""
+        self._require_connection()
+        rows = self._mt5.history_deals_get(ticket=int(deal_ticket))
+        if rows is None:
+            return None
+        if not rows:
+            return None
+        position_id = int(getattr(rows[0], "position_id", 0) or 0)
+        return position_id or None
+
     def position_deals(self, position_id: int) -> list[dict[str, Any]] | None:
         """Return broker deal-ledger values for one MT5 position identifier."""
         self._require_connection()
@@ -170,11 +181,33 @@ class MT5Adapter:
             return None
         return [{
             "ticket": int(row.ticket),
+            "position_id": int(getattr(row, "position_id", position_id) or position_id),
             "entry": int(row.entry),
+            "volume": float(getattr(row, "volume", 0.0) or 0.0),
             "profit": float(row.profit),
             "commission": float(row.commission),
             "swap": float(row.swap),
         } for row in rows]
+
+    def position_is_fully_closed(self, position_id: int) -> bool | None:
+        """Confirm closure from MT5 deal history; None means history is inconclusive."""
+        deals = self.position_deals(position_id)
+        if not deals:
+            return None
+        entry_in = int(getattr(self._mt5, "DEAL_ENTRY_IN", 0))
+        entry_out = int(getattr(self._mt5, "DEAL_ENTRY_OUT", 1))
+        entry_out_by = int(getattr(self._mt5, "DEAL_ENTRY_OUT_BY", 3))
+        entry_inout = int(getattr(self._mt5, "DEAL_ENTRY_INOUT", 2))
+        opened = sum(
+            deal["volume"] for deal in deals if deal["entry"] == entry_in
+        )
+        closed = sum(
+            deal["volume"] for deal in deals
+            if deal["entry"] in {entry_out, entry_out_by, entry_inout}
+        )
+        if opened <= 0:
+            return None
+        return closed >= opened - 1e-8
 
     def close_position(self, ticket: int) -> dict[str, Any]:
         """Close one position at market; execution is strictly DEMO-only."""
