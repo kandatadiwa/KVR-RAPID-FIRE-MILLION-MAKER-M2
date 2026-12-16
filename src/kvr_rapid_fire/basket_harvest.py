@@ -169,14 +169,30 @@ class IndependentBasketHarvester:
                 state["floating_net_pnl"] = 0.0
                 state["open_positions"] = 0
 
+    def _entry_attribution(self, position_id: int) -> dict[str, Any]:
+        """Recover the engine/setup identity recorded when this position opened."""
+        if self.journal is None:
+            return {"engine": "UNATTRIBUTED", "setup_id": None}
+        for row in reversed(self.journal.rows()):
+            if (
+                row.get("event") == "ENTRY"
+                and row.get("position_id") is not None
+                and int(row["position_id"]) == int(position_id)
+            ):
+                engine = str(row.get("engine") or "UNATTRIBUTED")
+                return {
+                    "engine": engine if engine in {"A", "B", "C"} else "UNATTRIBUTED",
+                    "setup_id": row.get("setup_id"),
+                }
+        return {"engine": "UNATTRIBUTED", "setup_id": None}
+
     def _engine_realised_breakdown(self, position_ids: list[int]) -> dict[str, float]:
         """Attribute broker-reconciled net P&L to the engine that opened each position."""
         if self.journal is None:
             return {}
         entries = {
-            int(row["position_id"]): str(row.get("engine") or "UNATTRIBUTED")
-            for row in self.journal.rows()
-            if row.get("event") == "ENTRY" and row.get("position_id")
+            position_id: str(self._entry_attribution(position_id)["engine"])
+            for position_id in position_ids
         }
         breakdown: dict[str, float] = {}
         for position_id in position_ids:
@@ -193,6 +209,23 @@ class IndependentBasketHarvester:
         state["harvest_status"] = "HARVESTED"
         if self.journal is not None:
             try:
+                # Persist one authoritative, broker-reconciled observation per
+                # closed position. BASKET_HARVEST below remains aggregate-only.
+                for raw_position_id in state.get("position_ids", []):
+                    position_id = int(raw_position_id)
+                    reconciled, position_pnl = self._reconcile([position_id])
+                    if not reconciled:
+                        continue
+                    attribution = self._entry_attribution(position_id)
+                    self.journal.record(
+                        "POSITION_EXIT_RECONCILED",
+                        symbol=symbol,
+                        position_id=position_id,
+                        realised_pnl=position_pnl,
+                        engine=attribution["engine"],
+                        setup_id=attribution["setup_id"],
+                        reason="KVR_BASKET_HARVEST",
+                    )
                 started = float(state.get("basket_started_at") or time.time())
                 self.journal.record(
                     "BASKET_HARVEST",
