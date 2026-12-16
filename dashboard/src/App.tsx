@@ -322,7 +322,7 @@ export default function App() {
       const body = await response.json();
       if (!response.ok) throw new Error(body.detail ?? `Start failed (${response.status})`);
       await refresh();
-      setMessage(`DEMO monitoring started at lot size ${value}. A/B/C strategy order routing remains disabled while the engines are validated.`);
+      setMessage(`Automatic DEMO execution is active at lot size ${value}. READY signals from implemented engines A and C are routed automatically; Engine B is not yet implemented.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Could not start DEMO execution.");
     } finally { setExecutionBusy(false); }
