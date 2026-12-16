@@ -80,11 +80,43 @@ def test_engine_c_labels_basic_reclaim_research_only_until_break():
     assert signal.reason == "LSRC_BASIC_RECLAIM_AWAITING_STRUCTURE_BREAK"
 
 
-def test_engine_b_is_not_fabricated_before_trigger_rules_are_formalised():
-    signal = evaluate_first_red_point("GBPUSD", trending_bars())
+def test_engine_b_detects_first_red_pullback_and_bullish_continuation():
+    bars = trending_bars()
+    bars[-3] = {**bars[-3], "open": 107.35, "high": 107.65, "low": 107.30, "close": 107.60}
+    bars[-2] = {**bars[-2], "open": 107.65, "high": 107.70, "low": 107.40, "close": 107.50}
+    bars[-1] = {**bars[-1], "open": 107.55, "high": 107.95, "low": 107.50, "close": 107.90}
+    signal = evaluate_first_red_point("GBPUSD", bars)
     assert signal.engine == "B"
-    assert signal.status == "WAIT"
-    assert signal.reason == "FIRST_RED_POINT_RULES_NOT_FORMALISED"
+    assert signal.status == "READY"
+    assert signal.variant == "B1"
+    assert signal.direction == "BUY"
+    assert signal.reason == "FIRST_RED_PULLBACK_HIGH_BREAK"
+    assert signal.stop_loss < signal.entry_price
+    assert signal.take_profit > signal.entry_price
+
+
+def test_engine_b_detects_first_green_pullback_and_bearish_continuation():
+    bars = []
+    for index in range(80):
+        close = 200.0 - index * 0.1
+        bars.append({
+            "time": 1_700_000_000 + index * 60,
+            "open": close + 0.05,
+            "high": close + 0.12,
+            "low": close - 0.12,
+            "close": close,
+        })
+    bars[-3] = {**bars[-3], "open": 192.75, "high": 192.80, "low": 192.45, "close": 192.50}
+    bars[-2] = {**bars[-2], "open": 192.45, "high": 192.70, "low": 192.40, "close": 192.65}
+    bars[-1] = {**bars[-1], "open": 192.60, "high": 192.65, "low": 192.20, "close": 192.25}
+    signal = evaluate_first_red_point("GBPUSD", bars)
+    assert signal.engine == "B"
+    assert signal.status == "READY"
+    assert signal.variant == "B1"
+    assert signal.direction == "SELL"
+    assert signal.reason == "FIRST_GREEN_PULLBACK_LOW_BREAK"
+    assert signal.stop_loss > signal.entry_price
+    assert signal.take_profit < signal.entry_price
 
 
 def test_all_three_engines_return_separate_attributed_results():
