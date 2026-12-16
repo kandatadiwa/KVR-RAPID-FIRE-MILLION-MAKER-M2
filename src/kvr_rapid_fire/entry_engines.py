@@ -57,7 +57,6 @@ def evaluate_ema_touch_reject(
     if volatility <= 0:
         return _wait("A", symbol, "INVALID_ATR", bar_time)
 
-    # Trend and EMA reference are calculated before the trigger candle closes.
     prior_closes = [float(row["close"]) for row in bars[:-1]]
     e9, e21, e50 = (ema(prior_closes, period) for period in (9, 21, 50))
     candle = bars[-1]
@@ -87,6 +86,63 @@ def evaluate_ema_touch_reject(
     return _wait("A", symbol, "EMA_TREND_NOT_ALIGNED", bar_time)
 
 
+def evaluate_first_red_point(symbol: str, bars: list[dict[str, Any]]) -> EntrySignal:
+    """Engine B: first countertrend candle in an aligned EMA trend, then break.
+
+    Proposed operational definition for the previously unnamed First Red Point
+    trigger: in an EMA9/21/50-aligned uptrend, the first bearish pullback candle
+    after a bullish candle is confirmed by a completed bullish candle closing
+    above the pullback high. The downtrend is mirrored. All decisions use closed
+    M1 candles; the entry is the confirmation close and the stop is beyond the
+    pullback candle. This is a testable interpretation, not a claim about an
+    earlier user-specified formula.
+    """
+    bar_time = int(bars[-1].get("time", 0)) if bars else 0
+    if len(bars) < 60 or validate_ohlc_history(bars):
+        return _wait("B", symbol, "INSUFFICIENT_OR_INVALID_M1_HISTORY", bar_time)
+    volatility = atr(bars, 14)
+    if volatility <= 0:
+        return _wait("B", symbol, "INVALID_ATR", bar_time)
+
+    prior_closes = [float(row["close"]) for row in bars[:-2]]
+    e9, e21, e50 = (ema(prior_closes, period) for period in (9, 21, 50))
+    impulse, pullback, confirmation = bars[-3], bars[-2], bars[-1]
+    impulse_open, impulse_close = float(impulse["open"]), float(impulse["close"])
+    pullback_open, pullback_close = float(pullback["open"]), float(pullback["close"])
+    confirm_open = float(confirmation["open"])
+    confirm_close = float(confirmation["close"])
+
+    if e9 > e21 > e50:
+        first_red = impulse_close > impulse_open and pullback_close < pullback_open
+        continuation = (
+            confirm_close > confirm_open
+            and confirm_close > float(pullback["high"])
+        )
+        if first_red and continuation:
+            stop = float(pullback["low"]) - 0.1 * volatility
+            return _signal(
+                "B", symbol, "BUY", "FIRST_RED_PULLBACK_HIGH_BREAK",
+                bar_time, confirm_close, stop, "B1",
+            )
+        return _wait("B", symbol, "NO_FIRST_RED_BULLISH_CONTINUATION", bar_time)
+
+    if e9 < e21 < e50:
+        first_green = impulse_close < impulse_open and pullback_close > pullback_open
+        continuation = (
+            confirm_close < confirm_open
+            and confirm_close < float(pullback["low"])
+        )
+        if first_green and continuation:
+            stop = float(pullback["high"]) + 0.1 * volatility
+            return _signal(
+                "B", symbol, "SELL", "FIRST_GREEN_PULLBACK_LOW_BREAK",
+                bar_time, confirm_close, stop, "B1",
+            )
+        return _wait("B", symbol, "NO_FIRST_GREEN_BEARISH_CONTINUATION", bar_time)
+
+    return _wait("B", symbol, "EMA_TREND_NOT_ALIGNED", bar_time)
+
+
 def evaluate_lsrc(
     symbol: str,
     bars: list[dict[str, Any]],
@@ -103,8 +159,7 @@ def evaluate_lsrc(
     minimum_bars = max(60, swing_lookback + 17)
     if len(bars) < minimum_bars or validate_ohlc_history(bars):
         return _wait("C", symbol, "INSUFFICIENT_OR_INVALID_M1_HISTORY", bar_time)
-# Freeze the sweep threshold using data available before the sweep candle.
-    # This prevents the sweep/reclaim/confirmation bars from influencing ATR.
+    # Freeze the sweep threshold using data available before the sweep candle.
     volatility = atr(bars[:-2], 14)
     if volatility <= 0:
         return _wait("C", symbol, "INVALID_ATR", bar_time)
@@ -115,7 +170,6 @@ def evaluate_lsrc(
     swing_low = min(float(row["low"]) for row in swing_window)
     penetration = minimum_sweep_atr * volatility
 
-    # C2 BUY: sweep below prior swing low, reclaim above it, then break reclaim high.
     swept_low = float(sweep["low"]) < swing_low - penetration
     reclaimed_low = float(reclaim["close"]) > swing_low
     confirmed_buy = (
@@ -128,7 +182,6 @@ def evaluate_lsrc(
         return _signal("C", symbol, "BUY", "LSRC_SWEEP_RECLAIM_STRUCTURE_BREAK",
                        bar_time, entry, stop, "C2")
 
-    # C2 SELL: sweep above prior swing high, reclaim below it, then break reclaim low.
     swept_high = float(sweep["high"]) > swing_high + penetration
     reclaimed_high = float(reclaim["close"]) < swing_high
     confirmed_sell = (
@@ -141,7 +194,6 @@ def evaluate_lsrc(
         return _signal("C", symbol, "SELL", "LSRC_SWEEP_RECLAIM_STRUCTURE_BREAK",
                        bar_time, entry, stop, "C2")
 
-    # Surface a valid basic reclaim separately for research; it is never executable.
     basic_buy = swept_low and reclaimed_low
     basic_sell = swept_high and reclaimed_high
     if basic_buy or basic_sell:
@@ -151,12 +203,6 @@ def evaluate_lsrc(
             variant="C1",
         )
     return _wait("C", symbol, "NO_CONFIRMED_LIQUIDITY_SWEEP_RECLAIM", bar_time)
-
-
-def evaluate_first_red_point(symbol: str, bars: list[dict[str, Any]]) -> EntrySignal:
-    """Engine B remains deliberately disabled until the user's exact trigger is specified."""
-    bar_time = int(bars[-1].get("time", 0)) if bars else 0
-    return _wait("B", symbol, "FIRST_RED_POINT_RULES_NOT_FORMALISED", bar_time)
 
 
 def evaluate_all_engines(
