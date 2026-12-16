@@ -251,7 +251,16 @@ def test_broker_closed_positions_are_pruned_before_the_next_basket():
 
     harvest = [row for row in journal.events if row["event"] == "BASKET_HARVEST"][-1]
     exits = [row for row in journal.events if row["event"] == "POSITION_EXIT_RECONCILED"]
-    assert {row["position_id"] for row in exits} == {1, 2}
+    assert {row["position_id"] for row in exits} == {1, 2, 3, 4}
+    broker_exits = [
+        row for row in exits
+        if row.get("reason") == "BROKER_CLOSED_BEFORE_BASKET_HARVEST"
+    ]
+    harvested_exits = [
+        row for row in exits if row.get("reason") == "KVR_BASKET_HARVEST"
+    ]
+    assert {row["position_id"] for row in broker_exits} == {1, 2}
+    assert {row["position_id"] for row in harvested_exits} == {3, 4}
     assert harvest["position_count"] == 2
     assert harvest["realised_pnl"] == 4.0
 
