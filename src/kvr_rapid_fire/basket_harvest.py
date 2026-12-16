@@ -138,7 +138,8 @@ class IndependentBasketHarvester:
                             symbol=symbol,
                             position_id=position_id,
                             realised_pnl=realised,
-                            engine_realised_pnl=self._engine_realised_breakdown([position_id]),
+                            engine=self._entry_attribution(position_id)["engine"],
+                            setup_id=self._entry_attribution(position_id)["setup_id"],
                             reason="BROKER_CLOSED_BEFORE_BASKET_HARVEST",
                         )
                     except Exception as exc:
