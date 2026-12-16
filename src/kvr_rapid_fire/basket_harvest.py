@@ -145,6 +145,15 @@ class IndependentBasketHarvester:
             if not confirmed_closed:
                 continue
             state["position_ids"] = sorted(tracked_ids - confirmed_closed)
+            global_ids = set(
+                int(value)
+                for value in self._global["position_ids"].get(symbol, [])
+            )
+            self._global["position_ids"][symbol] = sorted(
+                global_ids - confirmed_closed
+            )
+            if not self._global["position_ids"][symbol]:
+                self._global["position_ids"].pop(symbol, None)
             if not state["position_ids"]:
                 # The old setup is flat. A subsequent entry starts a clean
                 # basket and cannot inherit prior SL/TP deal history.
