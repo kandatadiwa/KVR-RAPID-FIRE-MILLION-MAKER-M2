@@ -468,3 +468,30 @@ def test_partial_setup_journals_accepted_first_leg_and_rollback_close():
     ]
     assert journal.events[0]["ticket"] == 1001
     assert journal.events[1]["close_deal_ticket"] == 9001
+
+
+def test_fast_harvested_basket_releases_from_deal_history_without_position_snapshot():
+    class FastClosedDealAdapter(FakeExecutionAdapter):
+        def submit_market_order(self, **kwargs):
+            result = super().submit_market_order(**kwargs)
+            result["deal_ticket"] = 5000 + len(self.sent)
+            return result
+
+        def position_id_for_deal(self, deal_ticket):
+            return deal_ticket + 10000
+
+        def position_is_fully_closed(self, position_id):
+            return True
+
+    adapter = FastClosedDealAdapter()
+    engine = DemoExecutionEngine(adapter)
+
+    first = engine.process([candidate("EURUSD", signal_time=801)])
+    assert first["submitted"] == 2
+    assert adapter.open_positions == []
+
+    # Both legs opened and were harvested between scans; positions_get never
+    # exposed them, but broker deal history confirms both are fully closed.
+    second = engine.process([candidate("EURUSD", signal_time=802)])
+    assert second["submitted"] == 2
+    assert len(adapter.sent) == 4
