@@ -321,6 +321,16 @@ class DemoExecutionEngine:
                         )
                         if not result.get("success"):
                             raise ValueError(result.get("error", "ORDER_REJECTED"))
+                        if result.get("deal_ticket") and hasattr(
+                            self.adapter, "position_id_for_deal"
+                        ):
+                            try:
+                                result["position_id"] = self.adapter.position_id_for_deal(
+                                    int(result["deal_ticket"])
+                                )
+                            except Exception:
+                                # Fill history may lag; retain deal ticket and engine identity.
+                                result["position_id"] = None
                         submitted_results.append(result)
                         if self.journal is not None:
                             try:
@@ -331,6 +341,7 @@ class DemoExecutionEngine:
                                     ticket=result.get("ticket"),
                                     order_ticket=result.get("order_ticket"),
                                     deal_ticket=result.get("deal_ticket"),
+                                    position_id=result.get("position_id"),
                                     broker_retcode=result.get("retcode"),
                                     broker_comment=result.get("broker_comment"),
                                     fill_confirmed=result.get("fill_confirmed", False),
@@ -483,6 +494,7 @@ class DemoExecutionEngine:
                                 ticket=result.get("ticket"),
                                 order_ticket=result.get("order_ticket"),
                                 deal_ticket=result.get("deal_ticket"),
+                                position_id=result.get("position_id"),
                                 broker_retcode=result.get("retcode"),
                                 broker_comment=result.get("broker_comment"),
                                 fill_confirmed=result.get("fill_confirmed", False),
