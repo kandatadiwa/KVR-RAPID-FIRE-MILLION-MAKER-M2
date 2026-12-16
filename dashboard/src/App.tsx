@@ -8,7 +8,7 @@ type Assessment = {
   entry_engines?: {engine:string;status:string;direction:string;reason:string;variant?:string}[];
 };
 type Status = {
-  connection: string; account_mode: string; execution_mode: string; trading_enabled?: boolean; execution_armed?: boolean; selected_lot_size?: number | null; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {signal_count:number;entry_blocked_count:number;entry_count:number;order_accepted_count:number;confirmed_fill_count:number;position_close_event_count:number;scan_error_count:number;completed_baskets:number;completed_positions:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
+  connection: string; account_mode: string; execution_mode: string; trading_enabled?: boolean; execution_armed?: boolean; selected_lot_size?: number | null; execution_report: {mode:string;submitted:number;blocked:{symbol:string;reason:string}[]} | null; basket_report?: {target_usd:number;global_portfolio?:{target_usd:number;realised_pnl_since_last_harvest:number;floating_net_pnl:number;combined_net_pnl:number;harvest_status:string;completed_global_harvests:number;last_realised_pnl?:number;last_cycle_net_pnl?:number;close_errors?:{symbol:string;ticket:number;error:string}[]};symbols:{symbol:string;direction:string;open_positions:number;floating_net_pnl:number;target_usd:number;harvest_status:string;realised_pnl:number;completed_baskets:number;max_favorable_excursion?:number;max_adverse_excursion?:number;time_to_target_seconds?:number|null;max_spread_price?:number;close_errors?:{ticket:number;error:string}[]}[]}; journal_summary?: {engine_performance?: Record<string,{completed_trades:number;completed_baskets:number;wins:number;losses:number;win_rate:number|null;realised_net_pnl:number;profit_factor:number|null;expectancy_per_trade:number|null}>;signal_count:number;entry_blocked_count:number;entry_count:number;order_accepted_count:number;confirmed_fill_count:number;position_close_event_count:number;scan_error_count:number;completed_baskets:number;completed_positions:number;completion_target:number;remaining_to_target:number;win_rate:number|null;average_profit:number|null;average_loss:number|null;expectancy:number|null;profit_factor:number|null;realised_net_pnl:number;max_realised_drawdown:number;average_spread_cost_usd:number|null;average_slippage_cost_usd:number|null;average_time_to_target_seconds:number|null;harvest_frequency_per_hour:number|null}; entry_timeframe: string;
   virtual_capital_usd: number; broker_balance: number | null; server: string | null;
   currency: string | null; universe_count: number; market_watch_count?: number; excluded_count?: number; assessed_count: number; eligible_count: number;
   ranked: Assessment[]; errors: {symbol: string; error: string}[]; last_scan: string | null;
@@ -230,7 +230,7 @@ type PredictiveWalkForwardBatchReport = {
   interpretation: string;
 };
 const empty: Status = {
-  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", trading_enabled: false, execution_armed: false, selected_lot_size: null, execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {signal_count:0,entry_blocked_count:0,entry_count:0,order_accepted_count:0,confirmed_fill_count:0,position_close_event_count:0,scan_error_count:0,completed_baskets:0,completed_positions:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
+  connection: "CONNECTING", account_mode: "DEMO REQUIRED", execution_mode: "READ_ONLY", trading_enabled: false, execution_armed: false, selected_lot_size: null, execution_report: null, basket_report: {target_usd:2,global_portfolio:{target_usd:5,realised_pnl_since_last_harvest:0,floating_net_pnl:0,combined_net_pnl:0,harvest_status:"IDLE",completed_global_harvests:0},symbols:[]}, journal_summary: {engine_performance:{A:{completed_trades:0,completed_baskets:0,wins:0,losses:0,win_rate:null,realised_net_pnl:0,profit_factor:null,expectancy_per_trade:null},B:{completed_trades:0,completed_baskets:0,wins:0,losses:0,win_rate:null,realised_net_pnl:0,profit_factor:null,expectancy_per_trade:null},C:{completed_trades:0,completed_baskets:0,wins:0,losses:0,win_rate:null,realised_net_pnl:0,profit_factor:null,expectancy_per_trade:null}},signal_count:0,entry_blocked_count:0,entry_count:0,order_accepted_count:0,confirmed_fill_count:0,position_close_event_count:0,scan_error_count:0,completed_baskets:0,completed_positions:0,completion_target:500,remaining_to_target:500,win_rate:null,average_profit:null,average_loss:null,expectancy:null,profit_factor:null,realised_net_pnl:0,max_realised_drawdown:0,average_spread_cost_usd:null,average_slippage_cost_usd:null,average_time_to_target_seconds:null,harvest_frequency_per_hour:null},
   entry_timeframe: "M1", virtual_capital_usd: 100, broker_balance: null, server: null,
   currency: null, universe_count: 0, assessed_count: 0, eligible_count: 0, ranked: [],
   errors: [], last_scan: null, last_error: null, scan_interval_seconds: 3
@@ -818,6 +818,28 @@ export default function App() {
           Harvests/hour: {data.journal_summary?.harvest_frequency_per_hour == null ? "—" : fmt(data.journal_summary.harvest_frequency_per_hour,2)}</span>
         <button onClick={() => void downloadExecutionJournal()}>Download Execution Journal</button>
       </div>
+      <div className="research-heading">
+        <div><h3>Entry Engine Research</h3><p className="muted">A · EMA rejection | B · First pullback continuation | C · Liquidity sweep/reclaim. Performance is measured from broker-reconciled exits, not signal counts.</p></div>
+        <span className="research-tag">A / B / C · DEMO</span>
+      </div>
+      <div className="table-wrap"><table>
+        <thead><tr><th>Engine</th><th>Completed trades</th><th>Wins / losses</th><th>Win rate</th><th>Realised net P&amp;L</th><th>Profit factor</th><th>Expectancy / trade</th></tr></thead>
+        <tbody>
+          {(["A","B","C"] as const).map(engine => {
+            const metric = data.journal_summary?.engine_performance?.[engine];
+            return <tr key={engine}>
+              <td><b>Engine {engine}</b></td>
+              <td>{metric?.completed_trades ?? 0}</td>
+              <td>{metric?.wins ?? 0} / {metric?.losses ?? 0}</td>
+              <td>{metric?.win_rate == null ? "—" : formatPercent(metric.win_rate)}</td>
+              <td className={(metric?.realised_net_pnl ?? 0) >= 0 ? "positive" : "negative"}>{fmt(metric?.realised_net_pnl ?? 0,2)}</td>
+              <td>{metric?.profit_factor == null ? "—" : fmt(metric.profit_factor,2)}</td>
+              <td>{metric?.expectancy_per_trade == null ? "—" : fmt(metric.expectancy_per_trade,2)}</td>
+            </tr>;
+          })}
+        </tbody>
+      </table></div>
+      <p className="muted">No engine is automatically retired or declared a winner from a small sample. Collect the 500-trade DEMO dataset, then compare net expectancy, profit factor, win rate and drawdown before changing the engine mix.</p>
       <div className="research-heading">
         <div><h3>Global Portfolio Harvest</h3><p className="muted">Combined realised symbol harvests since the last global reset + all currently floating net P&amp;L</p></div>
         <span className="research-tag">ACCOUNT-WIDE · $5.00</span>
