@@ -172,7 +172,9 @@ class ExecutionJournal:
                 ),
                 "max_realised_drawdown": round(engine_max_drawdown, 2),
                 "minimum_ranking_sample": 30,
-                "sample_status": "PROVISIONAL" if len(engine_trades) >= 30 else "INSUFFICIENT_SAMPLE",
+                "sample_status": (
+                    "PROVISIONAL" if len(engine_trades) >= 30 else "INSUFFICIENT_SAMPLE"
+                ),
             }
         return {
             "engine_performance": engine_results,
