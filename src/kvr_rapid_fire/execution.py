@@ -88,11 +88,18 @@ class DemoExecutionEngine:
             ):
                 closure_states: list[bool] = []
                 for deal_ticket in deal_tickets:
-                    position_id = self.adapter.position_id_for_deal(deal_ticket)
-                    if position_id is None:
+                    try:
+                        position_id = self.adapter.position_id_for_deal(deal_ticket)
+                        if position_id is None:
+                            closure_states = []
+                            break
+                        closed = self.adapter.position_is_fully_closed(position_id)
+                    except Exception:
+                        # History can lag a just-filled/just-closed deal. Keep
+                        # the reservation and let the next scan retry; do not
+                        # fail the entire multi-symbol execution cycle.
                         closure_states = []
                         break
-                    closed = self.adapter.position_is_fully_closed(position_id)
                     if closed is None:
                         closure_states = []
                         break
