@@ -215,6 +215,47 @@ class FakeJournal:
         return list(self.events)
 
 
+def test_broker_closed_positions_are_pruned_before_the_next_basket():
+    class HistoryAdapter(FakeBasketAdapter):
+        def __init__(self, positions):
+            super().__init__(positions)
+            self.closed_ids = set()
+
+        def position_is_fully_closed(self, position_id):
+            return position_id in self.closed_ids
+
+        def position_deals(self, position_id):
+            if position_id in {1, 2}:
+                return [{"profit": -5.0, "commission": 0.0, "swap": 0.0}]
+            return [{"profit": 2.1, "commission": -0.05, "swap": -0.05}]
+
+    adapter = HistoryAdapter([
+        pos(1, "XAUUSD", 0.20), pos(2, "XAUUSD", 0.20),
+    ])
+    journal = FakeJournal()
+    engine = IndependentBasketHarvester(adapter, journal=journal)
+
+    first = engine.manage()["symbols"][0]
+    assert first["position_ids"] == [1, 2]
+    assert first["harvest_status"] == "ACTIVE"
+
+    # Broker SL/TP closes the first pair; a new pair is already open when
+    # the next harvester poll runs. Historical losses must be pruned.
+    adapter.closed_ids.update({1, 2})
+    adapter.open_positions = [
+        pos(3, "XAUUSD", 1.20), pos(4, "XAUUSD", 1.10),
+    ]
+    second = engine.manage()["symbols"][0]
+    assert second["position_ids"] == [3, 4]
+    assert second["harvest_status"] == "HARVESTED"
+
+    harvest = [row for row in journal.events if row["event"] == "BASKET_HARVEST"][-1]
+    exits = [row for row in journal.events if row["event"] == "POSITION_EXIT_RECONCILED"]
+    assert {row["position_id"] for row in exits} == {1, 2}
+    assert harvest["position_count"] == 2
+    assert harvest["realised_pnl"] == 4.0
+
+
 def test_harvest_journal_records_excursion_and_time_to_target():
     adapter = FakeBasketAdapter([pos(1, "XAUUSD", 2.1)])
     journal = FakeJournal()
