@@ -4,8 +4,14 @@ on:
   push:
     branches:
       - feature/kvr-live-demo-controls-lot-selector
+      - research/early-pullback-reclaim-v1
     paths:
       - ".github/workflows/package-demo.yml"
+      - "src/**"
+      - "tests/**"
+      - "dashboard/**"
+      - "pyproject.toml"
+      - ".env.example"
   workflow_dispatch:
 
 permissions:
@@ -42,9 +48,11 @@ jobs:
           mkdir -p release/KVR-RAPID-FIRE-DEMO
           cp -a src tests docs dashboard pyproject.toml README.md .env.example release/KVR-RAPID-FIRE-DEMO/ 2>/dev/null || true
           cp -a dist release/KVR-RAPID-FIRE-DEMO/python-dist
-          cat > release/KVR-RAPID-FIRE-DEMO/RELEASE-STATUS.txt <<'EOF'
+          cat > release/KVR-RAPID-FIRE-DEMO/RELEASE-STATUS.txt <<EOF
           KVR RAPID FIRE - DEMO BUILD
-          Source branch: feature/kvr-live-demo-controls-lot-selector
+          Source branch: ${GITHUB_REF_NAME}
+          Active DEMO entry engine: EARLY_RECLAIM_V1
+          Execution mode: DEMO ONLY
           Source commit: ${GITHUB_SHA}
           Automated CI: required to pass before artifact upload.
           

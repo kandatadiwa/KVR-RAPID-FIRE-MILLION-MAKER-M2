@@ -147,7 +147,7 @@ class DemoExecutionEngine:
                     "symbol": symbol, "reason": "INVALID_ENGINE_ID"
                 })
                 continue
-            if engine_id != "EMA_TREND_PULLBACK_V1":
+            if engine_id not in {"EMA_TREND_PULLBACK_V1", "EARLY_RECLAIM_V1"}:
                 report["blocked"].append({
                     "symbol": symbol,
                     "reason": "ENGINE_NOT_APPROVED_FOR_DEMO_EXECUTION",
