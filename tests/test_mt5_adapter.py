@@ -70,6 +70,7 @@ def test_market_order_returns_broker_order_and_confirmed_deal_metadata():
     assert result["retcode"] == 10009
     assert result["fill_confirmed"] is True
     assert result["broker_comment"] == "broker response"
+    assert mt5.request["comment"] == "KVR:EMA_TREND_PULLBACK_V1"
 
 
 def test_accepted_but_unfilled_order_is_not_reported_as_confirmed_fill():
