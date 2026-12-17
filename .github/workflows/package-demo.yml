@@ -46,7 +46,9 @@ jobs:
       - name: Assemble release ZIP
         run: |
           mkdir -p release/KVR-RAPID-FIRE-DEMO
-          cp -a src tests docs dashboard pyproject.toml README.md .env.example release/KVR-RAPID-FIRE-DEMO/ 2>/dev/null || true
+          cp -a src tests docs pyproject.toml README.md .env.example release/KVR-RAPID-FIRE-DEMO/ 2>/dev/null || true
+          mkdir -p release/KVR-RAPID-FIRE-DEMO/dashboard
+          rsync -a --exclude=node_modules dashboard/ release/KVR-RAPID-FIRE-DEMO/dashboard/
           cp -a dist release/KVR-RAPID-FIRE-DEMO/python-dist
           cat > release/KVR-RAPID-FIRE-DEMO/RELEASE-STATUS.txt <<EOF
           KVR RAPID FIRE - DEMO BUILD
