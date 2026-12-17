@@ -133,11 +133,15 @@ class DemoExecutionEngine:
 
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
-            engine_id = str(candidate.get("engine_id") or "EMA_TREND_PULLBACK_V1").strip()
+            engine_id = str(
+                candidate.get("engine_id") or "EMA_TREND_PULLBACK_V1"
+            ).strip()
             if (
                 not engine_id
                 or len(engine_id) > 24
-                or not all(character.isalnum() or character in "_-" for character in engine_id)
+                or not all(
+                    character.isalnum() or character in "_-" for character in engine_id
+                )
             ):
                 report["blocked"].append({
                     "symbol": symbol, "reason": "INVALID_ENGINE_ID"
