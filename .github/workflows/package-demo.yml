@@ -1,0 +1,67 @@
+name: Package KVR RAPID FIRE DEMO
+
+on:
+  push:
+    branches:
+      - feature/kvr-live-demo-controls-lot-selector
+    paths:
+      - ".github/workflows/package-demo.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out validated DEMO branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build Python package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install build
+          python -m build
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Build dashboard
+        working-directory: dashboard
+        run: |
+          npm ci
+          npm run build
+      - name: Assemble release ZIP
+        run: |
+          mkdir -p release/KVR-RAPID-FIRE-DEMO
+          cp -a src tests docs dashboard pyproject.toml README.md .env.example release/KVR-RAPID-FIRE-DEMO/ 2>/dev/null || true
+          cp -a dist release/KVR-RAPID-FIRE-DEMO/python-dist
+          cat > release/KVR-RAPID-FIRE-DEMO/RELEASE-STATUS.txt <<'EOF'
+          KVR RAPID FIRE - DEMO BUILD
+          Source branch: feature/kvr-live-demo-controls-lot-selector
+          Source commit: ${GITHUB_SHA}
+          Automated CI: required to pass before artifact upload.
+          
+          SAFETY:
+          - DEMO accounts only. Never use a REAL/LIVE account.
+          - This package does not prove broker-side MT5 execution.
+          - Supervised local DEMO verification is required before unattended use.
+          - Engine attribution depends on MT5 preserving KVR order comments.
+          - LSRC Engine C remains research-only and is blocked from execution.
+          - Review .env.example and README before setup. Do not copy secrets or a local .env into this package.
+          EOF
+          cd release
+          zip -qr ../KVR-RAPID-FIRE-DEMO.zip KVR-RAPID-FIRE-DEMO
+      - name: Upload release ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: KVR-RAPID-FIRE-DEMO
+          path: KVR-RAPID-FIRE-DEMO.zip
+          if-no-files-found: error
+          retention-days: 30
