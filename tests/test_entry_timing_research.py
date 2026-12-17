@@ -47,7 +47,7 @@ def test_research_candidate_rejects_large_extension(monkeypatch: pytest.MonkeyPa
     bars[-1]["open"] = float(bars[-1]["close"]) - 0.08
     bars[-1]["high"] = float(bars[-1]["close"]) + 0.03
     bars[-1]["low"] = float(bars[-1]["open"]) - 0.03
-    monkeypatch.setattr(research, "atr", lambda _bars, _period: 0.05)
+    monkeypatch.setattr(research, "_atr_value", lambda _bars, _period: 0.05)
 
     result = research.assess_early_pullback_reclaim(
         bars, max_entry_extension_atr=0.05, max_signal_range_atr=10.0
