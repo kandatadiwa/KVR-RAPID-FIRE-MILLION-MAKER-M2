@@ -393,6 +393,20 @@ def test_research_only_engine_is_blocked_from_demo_execution():
     assert adapter.sent == []
 
 
+def test_research_only_engine_is_blocked_from_demo_execution():
+    adapter = FakeExecutionAdapter()
+    setup = candidate("EURUSD")
+    setup["engine_id"] = "LSRC_C1_RESEARCH"
+
+    report = DemoExecutionEngine(adapter).process([setup])
+
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == (
+        "ENGINE_NOT_APPROVED_FOR_DEMO_EXECUTION"
+    )
+    assert adapter.sent == []
+
+
 def test_engine_blocks_symbols_outside_approved_universe():
     adapter = FakeExecutionAdapter()
     engine = DemoExecutionEngine(adapter)
