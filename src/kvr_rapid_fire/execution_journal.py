@@ -125,7 +125,9 @@ class ExecutionJournal:
                 row for row in baskets
                 if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
             ]
-            engine_profits = [float(row.get("realised_pnl") or 0.0) for row in engine_baskets]
+            engine_profits = [
+                float(row.get("realised_pnl") or 0.0) for row in engine_baskets
+            ]
             engine_wins = [value for value in engine_profits if value > 0]
             engine_losses = [value for value in engine_profits if value < 0]
             engine_equity = 0.0
@@ -143,10 +145,15 @@ class ExecutionJournal:
                 "completed_positions": sum(
                     int(row.get("position_count") or 0) for row in engine_baskets
                 ),
-                "win_rate": len(engine_wins) / len(engine_profits) if engine_profits else None,
-                "expectancy": sum(engine_profits) / len(engine_profits) if engine_profits else None,
+                "win_rate": (
+                    len(engine_wins) / len(engine_profits) if engine_profits else None
+                ),
+                "expectancy": (
+                    sum(engine_profits) / len(engine_profits) if engine_profits else None
+                ),
                 "profit_factor": (
-                    engine_gross_wins / engine_gross_losses if engine_gross_losses else None
+                    engine_gross_wins / engine_gross_losses
+                    if engine_gross_losses else None
                 ),
                 "realised_net_pnl": round(sum(engine_profits), 2),
                 "max_realised_drawdown": round(engine_drawdown, 2),
