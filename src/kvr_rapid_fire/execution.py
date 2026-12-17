@@ -143,6 +143,12 @@ class DemoExecutionEngine:
                     "symbol": symbol, "reason": "INVALID_ENGINE_ID"
                 })
                 continue
+            if engine_id != "EMA_TREND_PULLBACK_V1":
+                report["blocked"].append({
+                    "symbol": symbol,
+                    "reason": "ENGINE_NOT_APPROVED_FOR_DEMO_EXECUTION",
+                })
+                continue
             if not candidate.get("setup"):
                 continue
             if symbol in blocked_symbols:
