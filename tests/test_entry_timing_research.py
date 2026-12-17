@@ -28,7 +28,7 @@ def test_reclaim_candidate_does_not_require_previous_high_break(monkeypatch: pyt
     bars[-1]["open"] = float(bars[-1]["close"]) - 0.08
     bars[-1]["high"] = float(bars[-1]["close"]) + 0.03
     bars[-1]["low"] = float(bars[-1]["open"]) - 0.03
-    monkeypatch.setattr(research, "atr", lambda _bars, _period: 1.0)
+    monkeypatch.setattr(research, "_atr_value", lambda _bars, _period: 1.0)
 
     result = research.assess_early_pullback_reclaim(
         bars, max_entry_extension_atr=1.0, max_signal_range_atr=1.0
