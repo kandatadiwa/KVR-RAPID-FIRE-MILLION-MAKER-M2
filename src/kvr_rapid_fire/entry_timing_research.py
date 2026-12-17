@@ -69,7 +69,6 @@ def assess_early_pullback_reclaim(
 
     def rejected(reason: str, atr_value: float = 0.0) -> EntryTimingCandidate:
         last = bars[-1] if bars else {}
-        close = float(last.get("close", 0.0) or 0.0)
         return EntryTimingCandidate(
             False, "NEUTRAL", reason, int(last.get("time", 0) or 0),
             0.0, 0.0, 0.0, atr_value, 0.0, 0.0, 0.0,
