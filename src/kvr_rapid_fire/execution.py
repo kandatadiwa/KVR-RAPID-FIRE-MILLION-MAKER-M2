@@ -133,6 +133,7 @@ class DemoExecutionEngine:
 
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
+            engine_id = str(candidate.get("engine_id") or "EMA_TREND_PULLBACK_V1")
             if not candidate.get("setup"):
                 continue
             if symbol in blocked_symbols:
@@ -316,6 +317,7 @@ class DemoExecutionEngine:
                                 self.journal.record(
                                     "ORDER_ACCEPTED",
                                     symbol=symbol,
+                                    engine_id=engine_id,
                                     direction=direction,
                                     ticket=result.get("ticket"),
                                     order_ticket=result.get("order_ticket"),
@@ -450,6 +452,7 @@ class DemoExecutionEngine:
                             self.journal.record(
                                 "ENTRY",
                                 symbol=symbol,
+                                engine_id=engine_id,
                                 direction=direction,
                                 ticket=result.get("ticket"),
                                 order_ticket=result.get("order_ticket"),
