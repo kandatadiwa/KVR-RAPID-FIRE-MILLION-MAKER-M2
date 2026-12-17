@@ -113,7 +113,7 @@ class ExecutionJournal:
                 harvest_frequency = count / elapsed_hours
         engine_ids = sorted({
             str(row.get("engine_id") or "UNATTRIBUTED_LEGACY")
-            for row in [*entries, *baskets]
+            for row in [*entries, *baskets, *signals, *blocked_entries, *accepted_orders]
         })
         engine_performance: dict[str, dict[str, Any]] = {}
         for engine_id in engine_ids:
@@ -123,6 +123,18 @@ class ExecutionJournal:
             ]
             engine_baskets = [
                 row for row in baskets
+                if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
+            ]
+            engine_signals = [
+                row for row in signals
+                if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
+            ]
+            engine_blocked = [
+                row for row in blocked_entries
+                if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
+            ]
+            engine_orders = [
+                row for row in accepted_orders
                 if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
             ]
             engine_profits = [
@@ -140,6 +152,12 @@ class ExecutionJournal:
             engine_gross_wins = sum(engine_wins)
             engine_gross_losses = abs(sum(engine_losses))
             engine_performance[engine_id] = {
+                "signal_count": len(engine_signals),
+                "entry_blocked_count": len(engine_blocked),
+                "order_accepted_count": len(engine_orders),
+                "confirmed_fill_count": sum(
+                    1 for row in engine_orders if row.get("fill_confirmed") is True
+                ),
                 "entry_count": len(engine_entries),
                 "completed_baskets": len(engine_baskets),
                 "completed_positions": sum(
