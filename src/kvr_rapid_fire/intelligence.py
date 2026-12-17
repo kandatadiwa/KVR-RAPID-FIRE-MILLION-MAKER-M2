@@ -29,6 +29,7 @@ class MarketAssessment:
     stop_loss: float = 0.0
     take_profit: float = 0.0
     trigger_price: float = 0.0
+    engine_id: str = "EMA_TREND_PULLBACK_V1"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
