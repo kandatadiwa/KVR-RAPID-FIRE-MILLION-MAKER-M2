@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/kvr-live-demo-controls-lot-selector
+      - research/early-pullback-reclaim-v1
     paths:
       - ".github/workflows/package-demo.yml"
       - "src/**"
@@ -49,7 +50,7 @@ jobs:
           cp -a dist release/KVR-RAPID-FIRE-DEMO/python-dist
           cat > release/KVR-RAPID-FIRE-DEMO/RELEASE-STATUS.txt <<'EOF'
           KVR RAPID FIRE - DEMO BUILD
-          Source branch: feature/kvr-live-demo-controls-lot-selector
+          Source branch: ${GITHUB_REF_NAME}
           Active DEMO entry engine: EARLY_RECLAIM_V1
           Execution mode: DEMO ONLY
           Source commit: ${GITHUB_SHA}
