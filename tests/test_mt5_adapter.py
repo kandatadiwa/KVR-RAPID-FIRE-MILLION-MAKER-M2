@@ -95,7 +95,9 @@ def test_positions_restore_engine_id_from_broker_position_comment():
             ]
 
         def history_deals_get(self, *, position):
-            return [SimpleNamespace(entry=0, commission=-0.01)]
+            return [SimpleNamespace(
+                ticket=100, entry=0, profit=0.0, commission=-0.01, swap=0.0
+            )]
 
     mt5 = PositionMT5()
     adapter = MT5Adapter()
