@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from kvr_rapid_fire.intelligence import atr, ema
+from kvr_rapid_fire.intelligence import atr
 
 
 @dataclass(frozen=True)
