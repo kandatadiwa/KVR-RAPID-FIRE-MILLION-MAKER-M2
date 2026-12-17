@@ -133,7 +133,16 @@ class DemoExecutionEngine:
 
         for candidate in candidates:
             symbol = str(candidate.get("symbol", ""))
-            engine_id = str(candidate.get("engine_id") or "EMA_TREND_PULLBACK_V1")
+            engine_id = str(candidate.get("engine_id") or "EMA_TREND_PULLBACK_V1").strip()
+            if (
+                not engine_id
+                or len(engine_id) > 24
+                or not all(character.isalnum() or character in "_-" for character in engine_id)
+            ):
+                report["blocked"].append({
+                    "symbol": symbol, "reason": "INVALID_ENGINE_ID"
+                })
+                continue
             if not candidate.get("setup"):
                 continue
             if symbol in blocked_symbols:
@@ -304,6 +313,7 @@ class DemoExecutionEngine:
                         result = self.adapter.submit_market_order(
                             symbol=symbol, direction=direction, volume=chosen,
                             stop_loss=stop, take_profit=target, magic=self.magic,
+                            engine_id=engine_id,
                             max_risk=min(
                                 self.risk_per_trade,
                                 self.max_total_open_risk - total_open_risk,
