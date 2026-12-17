@@ -3,9 +3,6 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from kvr_rapid_fire.intelligence import atr
-
-
 @dataclass(frozen=True)
 class EntryTimingCandidate:
     """Research-only early pullback-reclaim candidate; never an execution instruction."""
@@ -28,6 +25,26 @@ class EntryTimingCandidate:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _atr_value(bars: list[dict[str, Any]], period: int = 14) -> float:
+    if len(bars) < period + 1:
+        return 0.0
+    ranges = []
+    for previous, current in zip(
+        bars[-period - 1:-1], bars[-period:], strict=True
+    ):
+        high = float(current["high"])
+        low = float(current["low"])
+        previous_close = float(previous["close"])
+        ranges.append(
+            max(
+                high - low,
+                abs(high - previous_close),
+                abs(low - previous_close),
+            )
+        )
+    return sum(ranges) / len(ranges)
 
 
 def _ema_series(values: list[float], period: int) -> list[float]:
@@ -77,7 +94,7 @@ def assess_early_pullback_reclaim(
 
     if len(bars) < 60:
         return rejected("INSUFFICIENT_M1_HISTORY")
-    atr_value = atr(bars, 14)
+    atr_value = _atr_value(bars, 14)
     if atr_value <= 0:
         return rejected("INVALID_ATR", atr_value)
 
