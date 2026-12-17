@@ -130,13 +130,20 @@ def assess_early_pullback_reclaim(
             and close > float(previous["close"])
             and close > e9
         )
-        stop_anchor = min(float(bar["low"]) for bar in bars[touch_index:]) if touch_index is not None else 0.0
+        stop_anchor = (
+            min(float(bar["low"]) for bar in bars[touch_index:])
+            if touch_index is not None
+            else 0.0
+        )
         stop = stop_anchor - stop_buffer_atr * atr_value if touch_index is not None else 0.0
         risk = close - stop
     elif bearish_trend:
         direction = "SELL"
         for index in range(len(bars) - 2, first_touch - 1, -1):
-            if float(bars[index]["high"]) >= e9s[index] or float(bars[index]["high"]) >= e21s[index]:
+            if (
+                float(bars[index]["high"]) >= e9s[index]
+                or float(bars[index]["high"]) >= e21s[index]
+            ):
                 touch_index = index
                 break
         reclaim = (
@@ -144,7 +151,11 @@ def assess_early_pullback_reclaim(
             and close < float(previous["close"])
             and close < e9
         )
-        stop_anchor = max(float(bar["high"]) for bar in bars[touch_index:]) if touch_index is not None else 0.0
+        stop_anchor = (
+            max(float(bar["high"]) for bar in bars[touch_index:])
+            if touch_index is not None
+            else 0.0
+        )
         stop = stop_anchor + stop_buffer_atr * atr_value if touch_index is not None else 0.0
         risk = stop - close
     else:
