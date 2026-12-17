@@ -372,6 +372,7 @@ def test_successful_entry_records_ema_spread_and_slippage_diagnostics():
     entry_events = [event for event in journal.events if event["event"] == "ENTRY"]
     assert len(entry_events) == 2
     for event in entry_events:
+        assert event["engine_id"] == "EMA_TREND_PULLBACK_V1"
         assert event["symbol"] == "EURUSD"
         assert event["ema9_touch_distance_atr"] is not None
         assert event["spread_cost_usd"] is not None
