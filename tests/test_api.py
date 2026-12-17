@@ -658,6 +658,7 @@ def test_scan_journal_records_one_signal_and_one_block_per_m1_bar(monkeypatch, t
         "generated_at": "2026-12-14T10:00:03+00:00",
         "ranked": [{
             "symbol": "XAUUSD",
+            "engine_id": "EMA_TREND_PULLBACK_V1",
             "signal_bar_time": 1797242400,
             "direction": "BUY",
             "regime": "TRENDING",
@@ -684,4 +685,6 @@ def test_scan_journal_records_one_signal_and_one_block_per_m1_bar(monkeypatch, t
     rows = journal.rows()
     assert [row["event"] for row in rows] == ["SIGNAL", "ENTRY_BLOCKED"]
     assert rows[0]["signal_bar_time"] == 1797242400
+    assert rows[0]["engine_id"] == "EMA_TREND_PULLBACK_V1"
+    assert rows[1]["engine_id"] == "EMA_TREND_PULLBACK_V1"
     assert rows[1]["reason"] == "LIVE_SPREAD_TOO_HIGH_RELATIVE_TO_ATR"
