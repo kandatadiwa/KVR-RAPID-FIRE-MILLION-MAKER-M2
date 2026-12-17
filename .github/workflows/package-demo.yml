@@ -6,6 +6,11 @@ on:
       - feature/kvr-live-demo-controls-lot-selector
     paths:
       - ".github/workflows/package-demo.yml"
+      - "src/**"
+      - "tests/**"
+      - "dashboard/**"
+      - "pyproject.toml"
+      - ".env.example"
   workflow_dispatch:
 
 permissions:
@@ -45,6 +50,8 @@ jobs:
           cat > release/KVR-RAPID-FIRE-DEMO/RELEASE-STATUS.txt <<'EOF'
           KVR RAPID FIRE - DEMO BUILD
           Source branch: feature/kvr-live-demo-controls-lot-selector
+Active DEMO entry engine: EARLY_RECLAIM_V1
+Execution mode: DEMO ONLY
           Source commit: ${GITHUB_SHA}
           Automated CI: required to pass before artifact upload.
           
