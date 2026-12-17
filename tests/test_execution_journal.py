@@ -47,8 +47,13 @@ def test_journal_summary_calculates_basket_statistics(tmp_path):
 
 def test_journal_summary_reports_independent_engine_performance(tmp_path):
     journal = ExecutionJournal(str(tmp_path / "journal.jsonl"))
+    journal.record("SIGNAL", engine_id="EMA_TREND_PULLBACK_V1", symbol="XAUUSD")
+    journal.record("ENTRY_BLOCKED", engine_id="EMA_TREND_PULLBACK_V1", symbol="XAUUSD")
+    journal.record("ORDER_ACCEPTED", engine_id="EMA_TREND_PULLBACK_V1", fill_confirmed=True)
     journal.record("ENTRY", engine_id="EMA_TREND_PULLBACK_V1", symbol="XAUUSD")
     journal.record("ENTRY", engine_id="EMA_TREND_PULLBACK_V1", symbol="EURUSD")
+    journal.record("SIGNAL", engine_id="LSRC_C1_RESEARCH", symbol="XAUUSD")
+    journal.record("ENTRY_BLOCKED", engine_id="LSRC_C1_RESEARCH", symbol="XAUUSD")
     journal.record("ENTRY", engine_id="LSRC_C1_RESEARCH", symbol="XAUUSD")
     journal.record(
         "BASKET_HARVEST", engine_id="EMA_TREND_PULLBACK_V1",
@@ -66,6 +71,10 @@ def test_journal_summary_reports_independent_engine_performance(tmp_path):
     report = journal.summary()
     ema = report["engine_performance"]["EMA_TREND_PULLBACK_V1"]
     lsrc = report["engine_performance"]["LSRC_C1_RESEARCH"]
+    assert ema["signal_count"] == 1
+    assert ema["entry_blocked_count"] == 1
+    assert ema["order_accepted_count"] == 1
+    assert ema["confirmed_fill_count"] == 1
     assert ema["entry_count"] == 2
     assert ema["completed_baskets"] == 2
     assert ema["completed_positions"] == 4
@@ -74,6 +83,9 @@ def test_journal_summary_reports_independent_engine_performance(tmp_path):
     assert ema["expectancy"] == 0.5
     assert ema["profit_factor"] == 2.0
     assert ema["max_realised_drawdown"] == 1.0
+    assert lsrc["signal_count"] == 1
+    assert lsrc["entry_blocked_count"] == 1
+    assert lsrc["order_accepted_count"] == 0
     assert lsrc["entry_count"] == 1
     assert lsrc["completed_positions"] == 1
     assert lsrc["realised_net_pnl"] == 3.0
