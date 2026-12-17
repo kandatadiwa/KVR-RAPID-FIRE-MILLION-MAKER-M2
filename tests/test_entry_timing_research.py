@@ -24,6 +24,7 @@ def test_reclaim_candidate_does_not_require_previous_high_break(monkeypatch: pyt
     # The prior candle reaches the EMA pullback zone. The current candle
     # reclaims above the previous close but remains below the previous high.
     bars[-2]["low"] = float(bars[-2]["close"]) - 0.55
+    bars[-2]["high"] = float(bars[-2]["close"]) + 0.15
     bars[-1]["open"] = float(bars[-1]["close"]) - 0.08
     bars[-1]["high"] = float(bars[-1]["close"]) + 0.03
     bars[-1]["low"] = float(bars[-1]["open"]) - 0.03
