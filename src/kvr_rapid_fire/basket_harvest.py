@@ -65,7 +65,8 @@ class IndependentBasketHarvester:
         return self._baskets.setdefault(
             symbol,
             {
-                "symbol": symbol, "direction": "FLAT", "open_positions": 0,
+                "symbol": symbol, "engine_id": "EMA_TREND_PULLBACK_V1",
+                "direction": "FLAT", "open_positions": 0,
                 "floating_net_pnl": 0.0, "target_usd": self.target_usd,
                 "harvest_status": "IDLE", "realised_pnl": 0.0,
                 "completed_baskets": 0, "position_ids": [],
@@ -103,6 +104,7 @@ class IndependentBasketHarvester:
                 self.journal.record(
                     "BASKET_HARVEST",
                     symbol=symbol,
+                    engine_id=state.get("engine_id", "EMA_TREND_PULLBACK_V1"),
                     direction=state["direction"],
                     position_count=len(state["position_ids"]),
                     target_usd=self.target_usd,
