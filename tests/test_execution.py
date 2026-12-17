@@ -372,10 +372,25 @@ def test_successful_entry_records_ema_spread_and_slippage_diagnostics():
     entry_events = [event for event in journal.events if event["event"] == "ENTRY"]
     assert len(entry_events) == 2
     for event in entry_events:
+        assert event["engine_id"] == "EMA_TREND_PULLBACK_V1"
         assert event["symbol"] == "EURUSD"
         assert event["ema9_touch_distance_atr"] is not None
         assert event["spread_cost_usd"] is not None
 
+
+
+def test_research_only_engine_is_blocked_from_demo_execution():
+    adapter = FakeExecutionAdapter()
+    setup = candidate("EURUSD")
+    setup["engine_id"] = "LSRC_C1_RESEARCH"
+
+    report = DemoExecutionEngine(adapter).process([setup])
+
+    assert report["submitted"] == 0
+    assert report["blocked"][0]["reason"] == (
+        "ENGINE_NOT_APPROVED_FOR_DEMO_EXECUTION"
+    )
+    assert adapter.sent == []
 
 
 def test_engine_blocks_symbols_outside_approved_universe():

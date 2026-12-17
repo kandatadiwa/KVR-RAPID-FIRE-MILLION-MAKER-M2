@@ -41,6 +41,7 @@ def pos(ticket, symbol, profit, *, commission=-0.02, swap=0.0, side="BUY"):
     return {
         "ticket": ticket, "identifier": ticket, "symbol": symbol, "type": side,
         "profit": profit, "commission": commission, "swap": swap,
+        "engine_id": "EMA_TREND_PULLBACK_V1",
         "magic": 26112901,
     }
 
@@ -225,6 +226,7 @@ def test_harvest_journal_records_excursion_and_time_to_target():
     assert event["event"] == "BASKET_HARVEST"
     assert any(row["event"] == "POSITION_CLOSE_ACCEPTED" for row in journal.events)
     assert event["realised_pnl"] == 2.0
+    assert event["engine_id"] == "EMA_TREND_PULLBACK_V1"
     assert event["max_favorable_excursion"] >= 2.0
     assert event["time_to_target_seconds"] is not None
 

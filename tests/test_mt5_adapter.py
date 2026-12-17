@@ -70,6 +70,44 @@ def test_market_order_returns_broker_order_and_confirmed_deal_metadata():
     assert result["retcode"] == 10009
     assert result["fill_confirmed"] is True
     assert result["broker_comment"] == "broker response"
+    assert mt5.request["comment"] == "KVR:EMA_TREND_PULLBACK_V1"
+
+
+def test_positions_restore_engine_id_from_broker_position_comment():
+    class PositionMT5(FakeMT5):
+        DEAL_ENTRY_IN = 0
+        POSITION_TYPE_BUY = 0
+
+        def positions_get(self):
+            return [
+                SimpleNamespace(
+                    ticket=10, identifier=10, symbol="EURUSD", type=0,
+                    volume=0.01, time=1, price_open=100.0, sl=99.5, tp=101.0,
+                    magic=26112901, profit=1.0, swap=0.0,
+                    comment="KVR:EMA_TREND_PULLBACK_V1",
+                ),
+                SimpleNamespace(
+                    ticket=11, identifier=11, symbol="XAUUSD", type=0,
+                    volume=0.01, time=1, price_open=100.0, sl=99.5, tp=101.0,
+                    magic=26112901, profit=1.0, swap=0.0,
+                    comment="KVR-M2-DEMO",
+                ),
+            ]
+
+        def history_deals_get(self, *, position):
+            return [SimpleNamespace(
+                ticket=100, entry=0, profit=0.0, commission=-0.01, swap=0.0
+            )]
+
+    mt5 = PositionMT5()
+    adapter = MT5Adapter()
+    adapter._mt5 = mt5
+    adapter._connected = True
+
+    positions = adapter.positions()
+
+    assert positions[0]["engine_id"] == "EMA_TREND_PULLBACK_V1"
+    assert positions[1]["engine_id"] == "UNATTRIBUTED_LEGACY"
 
 
 def test_accepted_but_unfilled_order_is_not_reported_as_confirmed_fill():

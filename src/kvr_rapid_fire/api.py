@@ -104,11 +104,12 @@ def update_state(**values: Any) -> None:
         state.update(values)
 
 
-journaled_outcomes: set[tuple[str, str, str]] = {
+journaled_outcomes: set[tuple[str, str, str, str]] = {
     (
         str(row.get("event")),
         str(row.get("symbol", "")),
         str(row.get("signal_bar_time") or row.get("scan_time") or ""),
+        str(row.get("engine_id") or "UNATTRIBUTED_LEGACY"),
     )
     for row in journal.rows()
     if row.get("event") in {"SIGNAL", "ENTRY_BLOCKED"}
@@ -122,11 +123,13 @@ def _journal_scan_outcomes(report: dict[str, Any]) -> None:
     for candidate in report.get("ranked", []):
         symbol = str(candidate.get("symbol", ""))
         bar_time = str(candidate.get("signal_bar_time") or scan_time)
-        key = ("SIGNAL", symbol, bar_time)
+        engine_id = str(candidate.get("engine_id") or "UNATTRIBUTED_LEGACY")
+        key = ("SIGNAL", symbol, bar_time, engine_id)
         if key not in journaled_outcomes:
             journal.record(
                 "SIGNAL",
                 symbol=symbol,
+                engine_id=engine_id,
                 timeframe="M1",
                 signal_bar_time=candidate.get("signal_bar_time"),
                 direction=candidate.get("direction"),
@@ -152,11 +155,12 @@ def _journal_scan_outcomes(report: dict[str, Any]) -> None:
             and bool(candidate.get("setup"))
             and candidate.get("execution_status") != "SUBMITTED"
         ):
-            blocked_key = ("ENTRY_BLOCKED", symbol, bar_time)
+            blocked_key = ("ENTRY_BLOCKED", symbol, bar_time, engine_id)
             if blocked_key not in journaled_outcomes:
                 journal.record(
                     "ENTRY_BLOCKED",
                     symbol=symbol,
+                    engine_id=engine_id,
                     timeframe="M1",
                     signal_bar_time=candidate.get("signal_bar_time"),
                     direction=candidate.get("direction"),

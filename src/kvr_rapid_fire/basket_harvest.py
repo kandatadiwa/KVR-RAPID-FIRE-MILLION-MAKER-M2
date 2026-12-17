@@ -65,7 +65,8 @@ class IndependentBasketHarvester:
         return self._baskets.setdefault(
             symbol,
             {
-                "symbol": symbol, "direction": "FLAT", "open_positions": 0,
+                "symbol": symbol, "engine_id": "UNATTRIBUTED_LEGACY",
+                "direction": "FLAT", "open_positions": 0,
                 "floating_net_pnl": 0.0, "target_usd": self.target_usd,
                 "harvest_status": "IDLE", "realised_pnl": 0.0,
                 "completed_baskets": 0, "position_ids": [],
@@ -103,6 +104,7 @@ class IndependentBasketHarvester:
                 self.journal.record(
                     "BASKET_HARVEST",
                     symbol=symbol,
+                    engine_id=state.get("engine_id", "EMA_TREND_PULLBACK_V1"),
                     direction=state["direction"],
                     position_count=len(state["position_ids"]),
                     target_usd=self.target_usd,
@@ -163,6 +165,13 @@ class IndependentBasketHarvester:
                 str(item.get("type", "UNKNOWN")) for item in symbol_positions
             }
             state["direction"] = next(iter(directions)) if len(directions) == 1 else "MIXED"
+            engine_ids = {
+                str(item.get("engine_id") or "UNATTRIBUTED_LEGACY")
+                for item in symbol_positions
+            }
+            state["engine_id"] = (
+                next(iter(engine_ids)) if len(engine_ids) == 1 else "MIXED_ENGINE"
+            )
             state["open_positions"] = len(symbol_positions)
             state["floating_net_pnl"] = round(
                 sum(self._net(item) for item in symbol_positions), 2
@@ -314,6 +323,13 @@ class IndependentBasketHarvester:
                 state["floating_net_at_trigger"] = None
             directions = {str(item.get("type", "UNKNOWN")) for item in basket_positions}
             state["direction"] = next(iter(directions)) if len(directions) == 1 else "MIXED"
+            engine_ids = {
+                str(item.get("engine_id") or "UNATTRIBUTED_LEGACY")
+                for item in basket_positions
+            }
+            state["engine_id"] = (
+                next(iter(engine_ids)) if len(engine_ids) == 1 else "MIXED_ENGINE"
+            )
             state["open_positions"] = len(basket_positions)
             state["floating_net_pnl"] = round(sum(self._net(p) for p in basket_positions), 2)
             now = time.time()
