@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import kvr_rapid_fire.entry_timing_research as research
 import pytest
+
+import kvr_rapid_fire.entry_timing_research as research
 
 
 def rising_bars(count: int = 100) -> list[dict[str, float | int]]:
