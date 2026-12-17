@@ -59,7 +59,20 @@ class ExecutionJournal:
     def summary(self, *, completion_target: int = 500) -> dict[str, Any]:
         rows = self.rows()
         entries = [row for row in rows if row.get("event") == "ENTRY"]
+        accepted_orders = [row for row in rows if row.get("event") == "ORDER_ACCEPTED"]
         baskets = [row for row in rows if row.get("event") == "BASKET_HARVEST"]
+        signals = [row for row in rows if row.get("event") == "SIGNAL"]
+        blocked_entries = [row for row in rows if row.get("event") == "ENTRY_BLOCKED"]
+        close_events = [
+            row for row in rows
+            if row.get("event") in {
+                "POSITION_CLOSE_ACCEPTED", "MANUAL_CLOSE", "ROLLBACK_CLOSE_ACCEPTED"
+            }
+        ]
+        scan_errors = [row for row in rows if row.get("event") == "SCAN_ERROR"]
+        completed_positions = sum(
+            int(row.get("position_count") or 0) for row in baskets
+        )
         profits = [float(row.get("realised_pnl") or 0.0) for row in baskets]
         wins = [value for value in profits if value > 0]
         losses = [value for value in profits if value < 0]
@@ -98,11 +111,87 @@ class ExecutionJournal:
             ).total_seconds() / 3600.0
             if elapsed_hours > 0:
                 harvest_frequency = count / elapsed_hours
+        engine_ids = sorted({
+            str(row.get("engine_id") or "UNATTRIBUTED_LEGACY")
+            for row in [*entries, *baskets, *signals, *blocked_entries, *accepted_orders]
+        })
+        engine_performance: dict[str, dict[str, Any]] = {}
+        for engine_id in engine_ids:
+            engine_entries = [
+                row for row in entries
+                if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
+            ]
+            engine_baskets = [
+                row for row in baskets
+                if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
+            ]
+            engine_signals = [
+                row for row in signals
+                if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
+            ]
+            engine_blocked = [
+                row for row in blocked_entries
+                if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
+            ]
+            engine_orders = [
+                row for row in accepted_orders
+                if str(row.get("engine_id") or "UNATTRIBUTED_LEGACY") == engine_id
+            ]
+            engine_profits = [
+                float(row.get("realised_pnl") or 0.0) for row in engine_baskets
+            ]
+            engine_wins = [value for value in engine_profits if value > 0]
+            engine_losses = [value for value in engine_profits if value < 0]
+            engine_equity = 0.0
+            engine_peak = 0.0
+            engine_drawdown = 0.0
+            for value in engine_profits:
+                engine_equity += value
+                engine_peak = max(engine_peak, engine_equity)
+                engine_drawdown = max(engine_drawdown, engine_peak - engine_equity)
+            engine_gross_wins = sum(engine_wins)
+            engine_gross_losses = abs(sum(engine_losses))
+            engine_performance[engine_id] = {
+                "signal_count": len(engine_signals),
+                "entry_blocked_count": len(engine_blocked),
+                "order_accepted_count": len(engine_orders),
+                "confirmed_fill_count": sum(
+                    1 for row in engine_orders if row.get("fill_confirmed") is True
+                ),
+                "entry_count": len(engine_entries),
+                "completed_baskets": len(engine_baskets),
+                "completed_positions": sum(
+                    int(row.get("position_count") or 0) for row in engine_baskets
+                ),
+                "win_rate": (
+                    len(engine_wins) / len(engine_profits) if engine_profits else None
+                ),
+                "expectancy": (
+                    sum(engine_profits) / len(engine_profits) if engine_profits else None
+                ),
+                "profit_factor": (
+                    engine_gross_wins / engine_gross_losses
+                    if engine_gross_losses else None
+                ),
+                "realised_net_pnl": round(sum(engine_profits), 2),
+                "max_realised_drawdown": round(engine_drawdown, 2),
+            }
+
         return {
+            "engine_performance": engine_performance,
+            "signal_count": len(signals),
+            "entry_blocked_count": len(blocked_entries),
             "entry_count": len(entries),
+            "order_accepted_count": len(accepted_orders),
+            "confirmed_fill_count": sum(
+                1 for row in accepted_orders if row.get("fill_confirmed") is True
+            ),
+            "position_close_event_count": len(close_events),
+            "scan_error_count": len(scan_errors),
             "completed_baskets": count,
+            "completed_positions": completed_positions,
             "completion_target": completion_target,
-            "remaining_to_target": max(0, completion_target - count),
+            "remaining_to_target": max(0, completion_target - completed_positions),
             "win_rate": len(wins) / count if count else None,
             "average_profit": sum(wins) / len(wins) if wins else None,
             "average_loss": sum(losses) / len(losses) if losses else None,

@@ -5,8 +5,19 @@ Python 3.13 + MetaTrader 5 full Market Watch intelligence and opt-in DEMO execut
 ## M1 safety boundary (retained)
 - DEMO account required; REAL, CONTEST, and unknown account modes are rejected.
 - Execution is disabled by default; automatic orders require both `TRADING_ENABLED=true` and `EXECUTION_ARMED=true`.
-- Orders are DEMO-only and risk-capped. Automated position modification and closure are not implemented.
+- Orders and basket closures are DEMO-only and risk-capped. KVR basket harvesting and the Close KVR Positions control act only on positions carrying KVR's magic identifier; manual and other-EA positions are excluded.
 - The $100 virtual allocation is independent of the broker's actual account balance.
+
+## DEMO execution workflow
+- The dashboard's **Start DEMO** action enables new entries after rechecking the connected account mode, local execution arming, selected lot size, and visible tradable Market Watch symbols.
+- The background M1 scan loop evaluates completed-candle setups and submits broker market orders only when the execution engine accepts the setup and all risk, spread, volume, position-count, and direction checks pass.
+- The independent basket manager continues managing existing KVR-tagged positions after **Stop New Entries** is pressed. **Close KVR Positions** stops entries and closes only KVR-tagged positions.
+- Every broker submission is checked against MT5 order-check and order-send responses. A successful API response is not a substitute for verifying actual fills, SL/TP placement, and closures on the user's own DEMO terminal.
+- Initial SL/TP are attached to each broker order. This build does not yet run a trailing-stop or post-entry SL/TP modification engine.
+- The append-only journal records M1 signal assessments, blocked entries, broker order/deal IDs and fill confirmation, accepted position closes, scan errors, and realised basket reconciliation.
+- The append-only journal records each symbol's M1 signal assessment once per bar, blocked entry reasons, broker order/deal identifiers and fill confirmation, accepted position closes, scan errors, and realised basket reconciliation.
+- The dashboard's 500-trade counter counts broker-reconciled closed positions (not merely setup baskets); it also exposes signal, rejection, fill, close, and scan-error counts.
+- DEMO broker verification and the 500-completed-trade journal study remain required before any decision to consider LIVE. No LIVE execution is enabled by this project.
 
 ## M2 scope
 - Dynamically discovers every visible Market Watch symbol.
@@ -76,14 +87,14 @@ Additional research utilities provide chronological out-of-sample evaluation, ex
 
 ## M2 limitations / next hardening
 - The first scoring model is deliberately transparent and rule-based; it is not statistically validated.
-- Broker-specific session calendars, tick-value currency conversion, margin estimates, and volume-aware hypothetical risk sizing require further work before virtual trade sizing is enabled.
-- The dashboard is connected to the local scanner and read-only historical research API.
-- The application is read-only and must remain so throughout M2.
-
+- Broker-specific session calendars, tick-value currency conversion, and margin estimates require further hardening.
+- The historical research endpoints remain read-only. The separate DEMO execution coordinator can submit and close KVR-tagged DEMO positions after the dashboard's Start DEMO action.
+- Initial SL/TP are attached at entry. Automated trailing-stop or post-entry SL/TP modification is not implemented.
+- REAL, CONTEST, and unknown account modes are rejected. No LIVE execution path is enabled.
 
 ## M2 Browser Control Center
 
-See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. The service remains read-only.
+See `README_M2_BROWSER.md`. Run `KVR_INSTALL.bat` once, then open MetaTrader 5 on a DEMO account and double-click `KVR_START.bat` to launch the browser dashboard. Confirm the dashboard shows a connected DEMO account, choose the lot size, and use **Start DEMO** to enable new entries.
 
 
 ## Multi-asset historical research
@@ -216,13 +227,15 @@ data, alter production p-values, qualify a strategy, or authorize execution.
 
 ## DEMO-only automatic execution (opt-in)
 
-The scanner evaluates every visible Market Watch instrument on each scan cycle. A trade candidate requires EMA 9/21/50 trend alignment, a prior closed-candle pullback to EMA9/EMA21, and a subsequent completed M1 candle breaking the prior candle extreme in the trend direction. Entry uses the current ask/bid; the structural stop is beyond the recent five-bar swing with an ATR buffer; the initial target is 2R. This is a heuristic setup definition and is not yet proven profitable by the historical research suite.
+The scanner evaluates the approved visible Market Watch universe on M1. A trade candidate requires EMA 9/21/50 trend alignment, a prior closed-candle pullback to EMA9/EMA21, and a subsequent completed M1 candle breaking the prior candle extreme in the trend direction. Entry uses the current ask/bid; the structural stop is beyond the recent five-bar swing with an ATR buffer; the initial target is 2R. This is a heuristic setup definition and is not yet proven profitable by the historical research suite.
 
-Execution is disabled by default. To enable the DEMO-only order path locally, set ACCOUNT_MODE=DEMO, TRADING_ENABLED=true, and EXECUTION_ARMED=true in .env, then restart the application.
+The dashboard starts in READ_ONLY mode. With `ACCOUNT_MODE=DEMO` and `EXECUTION_ARMED=true`, choose the lot size and press **Start DEMO**. The API rechecks the connected broker account and enables the M1 execution loop in memory; `TRADING_ENABLED=false` remains the safe default in `.env`. Do not enable execution by changing the account mode or by supplying LIVE credentials.
 
-Initial fixed-dollar guardrails (in the MT5 account currency) are RISK_PER_TRADE=4.00 maximum stop risk per position, MAX_TOTAL_OPEN_RISK=15.00 maximum combined open stop risk across the account, and MAX_POSITIONS_PER_ASSET=3. These are stop-loss exposure ceilings, not early-close thresholds: normal adverse price movement does not itself close a position. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. It allows up to three open positions per symbol, checks the broker order_check result, and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
+Initial fixed-dollar guardrails (in the MT5 account currency) are `RISK_PER_TRADE=4.00` maximum stop risk per position, `MAX_TOTAL_OPEN_RISK=15.00` maximum effective combined open stop risk across the account, `MAX_POSITIONS_PER_ASSET=2`, and `MAX_TOTAL_OPEN_POSITIONS=6`. User-entered values above these KVR safety ceilings are capped for execution; lower values are respected. A setup is rejected if its structurally justified stop cannot fit the per-position budget or remaining aggregate budget. The engine sizes from broker minimum volume in volume-step increments and rejects a setup if minimum lot exceeds the per-trade risk cap. It counts all open account positions toward aggregate stop risk; any open position without a verifiable stop blocks new entries. Each qualified setup submits exactly two positions, with a hard maximum of two open positions per symbol and six account-wide. It checks the broker `order_check` result and submits market orders with server-side SL/TP. A signal is processed once per completed M1 bar per symbol.
 
-This is experimental DEMO execution, not a validated profitable strategy. It does not modify or close positions, and it never executes on REAL, CONTEST, or unknown account modes. Verify broker symbol specifications, contract sizing, and DEMO behaviour before arming.
+The independent basket manager harvests KVR-tagged positions at the configured +$2 per-symbol and +$5 global floating-net targets. **Stop New Entries** prevents new setups while basket management continues. **Close KVR Positions** stops new entries and closes only KVR-tagged positions; manual and other-EA positions are excluded. Initial SL/TP are not trailed or modified after entry in this build.
+
+This is experimental DEMO execution, not a validated profitable strategy. Verify broker symbol specifications, contract sizing, order fills, SL/TP placement, and journal reconciliation on the connected DEMO terminal before beginning the 500-position study.
 
 ## Causal M1 feature dataset export
 

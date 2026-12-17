@@ -41,6 +41,8 @@ def pos(ticket, symbol, profit, *, commission=-0.02, swap=0.0, side="BUY"):
     return {
         "ticket": ticket, "identifier": ticket, "symbol": symbol, "type": side,
         "profit": profit, "commission": commission, "swap": swap,
+        "engine_id": "EMA_TREND_PULLBACK_V1",
+        "magic": 26112901,
     }
 
 
@@ -106,7 +108,7 @@ def test_global_five_dollar_target_closes_all_symbols_without_cross_symbol_leaka
     assert all(row["open_positions"] == 0 for row in report["symbols"])
 
 
-def test_global_target_includes_previously_realised_symbol_harvests():
+def test_global_target_ignores_previously_realised_symbol_harvests():
     adapter = FakeBasketAdapter([
         pos(2, "EURUSD", 1.60), pos(3, "GBPUSD", 1.45),
     ])
@@ -116,9 +118,24 @@ def test_global_target_includes_previously_realised_symbol_harvests():
     })
     engine = IndependentBasketHarvester(adapter, journal=journal)
     report = engine.manage()
+    assert adapter.closed == []
+    assert report["global_portfolio"]["harvest_status"] == "ACTIVE"
+    assert report["global_portfolio"]["floating_net_pnl"] == 3.01
+    assert report["global_portfolio"]["combined_net_pnl"] == 3.01
+    assert report["global_portfolio"]["completed_global_harvests"] == 0
+
+
+def test_global_five_dollar_target_uses_only_current_open_position_net_pnl():
+    adapter = FakeBasketAdapter([
+        pos(2, "EURUSD", 3.00), pos(3, "GBPUSD", 2.30),
+    ])
+    journal = FakeJournal()
+    journal.events.append({
+        "event": "BASKET_HARVEST", "symbol": "XAUUSD", "realised_pnl": 20.00,
+    })
+    report = IndependentBasketHarvester(adapter, journal=journal).manage()
     assert sorted(adapter.closed) == [2, 3]
-    assert report["global_portfolio"]["harvest_status"] == "HARVESTED"
-    assert report["global_portfolio"]["triggered_at_net_pnl"] == 5.11
+    assert report["global_portfolio"]["triggered_at_net_pnl"] == 5.26
     assert report["global_portfolio"]["completed_global_harvests"] == 1
 
 
@@ -205,9 +222,11 @@ def test_harvest_journal_records_excursion_and_time_to_target():
     report = IndependentBasketHarvester(adapter, journal=journal).manage()
     row = report["symbols"][0]
     assert row["harvest_status"] == "HARVESTED"
-    event = journal.events[0]
+    event = next(row for row in journal.events if row["event"] == "BASKET_HARVEST")
     assert event["event"] == "BASKET_HARVEST"
+    assert any(row["event"] == "POSITION_CLOSE_ACCEPTED" for row in journal.events)
     assert event["realised_pnl"] == 2.0
+    assert event["engine_id"] == "EMA_TREND_PULLBACK_V1"
     assert event["max_favorable_excursion"] >= 2.0
     assert event["time_to_target_seconds"] is not None
 
@@ -225,3 +244,20 @@ def test_per_symbol_realised_totals_restore_from_persistent_journal(tmp_path):
     assert row["completed_baskets"] == 2
     assert row["realised_pnl"] == 4.1
     assert row["harvest_status"] == "HARVESTED"
+
+
+
+def test_harvester_never_closes_manual_or_other_ea_positions():
+    kvr = pos(1, "XAUUSD", 2.2)
+    manual = {**pos(2, "XAUUSD", 8.0), "magic": 0}
+    other_ea = {**pos(3, "EURUSD", 8.0), "magic": 123456}
+    unknown = pos(4, "GBPUSD", 8.0)
+    unknown.pop("magic")
+    adapter = FakeBasketAdapter([kvr, manual, other_ea, unknown])
+
+    report = IndependentBasketHarvester(adapter).manage()
+
+    assert adapter.closed == [1]
+    assert {p["ticket"] for p in adapter.open_positions} == {2, 3, 4}
+    assert report["symbols"][0]["symbol"] == "XAUUSD"
+    assert report["symbols"][0]["harvest_status"] == "HARVESTED"

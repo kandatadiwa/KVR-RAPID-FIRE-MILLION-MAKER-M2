@@ -65,7 +65,8 @@ class IndependentBasketHarvester:
         return self._baskets.setdefault(
             symbol,
             {
-                "symbol": symbol, "direction": "FLAT", "open_positions": 0,
+                "symbol": symbol, "engine_id": "UNATTRIBUTED_LEGACY",
+                "direction": "FLAT", "open_positions": 0,
                 "floating_net_pnl": 0.0, "target_usd": self.target_usd,
                 "harvest_status": "IDLE", "realised_pnl": 0.0,
                 "completed_baskets": 0, "position_ids": [],
@@ -103,6 +104,7 @@ class IndependentBasketHarvester:
                 self.journal.record(
                     "BASKET_HARVEST",
                     symbol=symbol,
+                    engine_id=state.get("engine_id", "EMA_TREND_PULLBACK_V1"),
                     direction=state["direction"],
                     position_count=len(state["position_ids"]),
                     target_usd=self.target_usd,
@@ -132,9 +134,9 @@ class IndependentBasketHarvester:
             global_state["triggered_at_net_pnl"] = None
 
         floating = round(sum(self._net(position) for position in positions), 2)
-        combined = round(
-            float(global_state["realised_pnl_since_last_harvest"]) + floating, 2
-        )
+        # Portfolio harvest uses only currently open KVR positions.
+        # Previously realised symbol harvests never contribute to this trigger.
+        combined = floating
         global_state["floating_net_pnl"] = floating
         global_state["combined_net_pnl"] = combined
         must_retry = global_state["harvest_status"] in {
@@ -163,6 +165,13 @@ class IndependentBasketHarvester:
                 str(item.get("type", "UNKNOWN")) for item in symbol_positions
             }
             state["direction"] = next(iter(directions)) if len(directions) == 1 else "MIXED"
+            engine_ids = {
+                str(item.get("engine_id") or "UNATTRIBUTED_LEGACY")
+                for item in symbol_positions
+            }
+            state["engine_id"] = (
+                next(iter(engine_ids)) if len(engine_ids) == 1 else "MIXED_ENGINE"
+            )
             state["open_positions"] = len(symbol_positions)
             state["floating_net_pnl"] = round(
                 sum(self._net(item) for item in symbol_positions), 2
@@ -190,6 +199,14 @@ class IndependentBasketHarvester:
                         "ticket": int(position["ticket"]),
                         "error": (result or {}).get("error", "CLOSE_FAILED"),
                     })
+                elif self.journal is not None:
+                    self.journal.record(
+                        "POSITION_CLOSE_ACCEPTED",
+                        symbol=position.get("symbol"),
+                        ticket=int(position["ticket"]),
+                        close_deal_ticket=result.get("deal"),
+                        reason="GLOBAL_PORTFOLIO_HARVEST",
+                    )
             except Exception as exc:
                 close_errors.append({
                     "symbol": str(position["symbol"]),
@@ -197,7 +214,10 @@ class IndependentBasketHarvester:
                     "error": str(exc),
                 })
         try:
-            remaining = self.adapter.positions()
+            remaining = [
+                position for position in self.adapter.positions()
+                if int(position.get("magic") or 0) == 26112901
+            ]
         except Exception as exc:
             global_state["harvest_status"] = "CLOSE_PARTIAL_FAILURE"
             global_state["close_errors"] = [
@@ -231,9 +251,7 @@ class IndependentBasketHarvester:
             state["close_errors"] = []
 
         global_realised = round(sum(realised_by_symbol.values()), 2)
-        cycle_total = round(
-            float(global_state["realised_pnl_since_last_harvest"]), 2
-        )
+        cycle_total = round(float(global_state["triggered_at_net_pnl"] or 0.0), 2)
         global_state["completed_global_harvests"] += 1
         global_state["harvest_status"] = "HARVESTED"
         global_state["last_realised_pnl"] = global_realised
@@ -266,7 +284,12 @@ class IndependentBasketHarvester:
         for symbol in symbols or []:
             self._state(str(symbol))
 
-        positions = self.adapter.positions()
+        # Basket harvesting must never touch manual or other-EA positions.
+        # Unknown/missing magic values are excluded rather than assumed to be KVR.
+        positions = [
+            position for position in self.adapter.positions()
+            if int(position.get("magic") or 0) == 26112901
+        ]
         grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)
         for position in positions:
             grouped[str(position["symbol"])].append(position)
@@ -300,6 +323,13 @@ class IndependentBasketHarvester:
                 state["floating_net_at_trigger"] = None
             directions = {str(item.get("type", "UNKNOWN")) for item in basket_positions}
             state["direction"] = next(iter(directions)) if len(directions) == 1 else "MIXED"
+            engine_ids = {
+                str(item.get("engine_id") or "UNATTRIBUTED_LEGACY")
+                for item in basket_positions
+            }
+            state["engine_id"] = (
+                next(iter(engine_ids)) if len(engine_ids) == 1 else "MIXED_ENGINE"
+            )
             state["open_positions"] = len(basket_positions)
             state["floating_net_pnl"] = round(sum(self._net(p) for p in basket_positions), 2)
             now = time.time()
@@ -358,6 +388,14 @@ class IndependentBasketHarvester:
                             "ticket": int(position["ticket"]),
                             "error": (result or {}).get("error", "CLOSE_FAILED"),
                         })
+                    elif self.journal is not None:
+                        self.journal.record(
+                            "POSITION_CLOSE_ACCEPTED",
+                            symbol=symbol,
+                            ticket=int(position["ticket"]),
+                            close_deal_ticket=result.get("deal"),
+                            reason="SYMBOL_BASKET_HARVEST",
+                        )
                 except Exception as exc:
                     close_errors.append({
                         "ticket": int(position["ticket"]),
@@ -366,7 +404,9 @@ class IndependentBasketHarvester:
 
             try:
                 remaining = [
-                    p for p in self.adapter.positions() if str(p["symbol"]) == symbol
+                    p for p in self.adapter.positions()
+                    if int(p.get("magic") or 0) == 26112901
+                    and str(p["symbol"]) == symbol
                 ]
             except Exception as exc:
                 state["harvest_status"] = "CLOSE_PARTIAL_FAILURE"

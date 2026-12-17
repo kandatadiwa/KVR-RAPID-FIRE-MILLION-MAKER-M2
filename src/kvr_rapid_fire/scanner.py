@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from typing import Any
 
+from kvr_rapid_fire.instruments import classify_approved_symbol
 from kvr_rapid_fire.intelligence import MarketAssessment, assess_symbol, rank_assessments
 from kvr_rapid_fire.mt5.adapter import MT5Adapter
 from kvr_rapid_fire.research import audit_ohlc_history
@@ -30,9 +31,18 @@ class MarketScanner:
         assessments: list[MarketAssessment] = []
         errors: list[dict[str, str]] = []
         history_quality: dict[str, dict[str, Any]] = {}
+        excluded: list[dict[str, str]] = []
+        approved_symbols: list[str] = []
         for symbol in symbols:
             try:
                 info = self.adapter.symbol_info(symbol)
+                if classify_approved_symbol(symbol, info) is None:
+                    excluded.append({
+                        "symbol": symbol,
+                        "reason": "NOT_IN_APPROVED_TRADING_UNIVERSE",
+                    })
+                    continue
+                approved_symbols.append(symbol)
                 tick = self.adapter.tick(symbol)
                 history = self.adapter.m1_rates(symbol, self.bars)
                 history_quality[symbol] = audit_ohlc_history(history)
@@ -49,7 +59,11 @@ class MarketScanner:
             "account_mode": "DEMO",
             "execution_mode": "READ_ONLY",
             "entry_timeframe": "M1",
-            "universe_count": len(symbols),
+            "market_watch_count": len(symbols),
+            "universe_count": len(approved_symbols),
+            "approved_symbols": approved_symbols,
+            "excluded_count": len(excluded),
+            "excluded_symbols": excluded,
             "assessed_count": len(assessments),
             "eligible_count": sum(item.eligible for item in assessments),
             "errors": errors,

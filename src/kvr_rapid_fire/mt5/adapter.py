@@ -156,6 +156,12 @@ class MT5Adapter:
                 "sl": float(row.sl),
                 "tp": float(row.tp),
                 "magic": int(row.magic),
+                "engine_id": (
+                    str(getattr(row, "comment", "") or "")[4:]
+                    if str(getattr(row, "comment", "") or "").startswith("KVR:")
+                    else "UNATTRIBUTED_LEGACY"
+                ),
+                "comment": str(getattr(row, "comment", "") or ""),
                 "profit": float(getattr(row, "profit", 0.0)),
                 "swap": float(getattr(row, "swap", 0.0)),
                 "commission": opening_commission,
@@ -262,7 +268,8 @@ class MT5Adapter:
 
     def submit_market_order(
         self, *, symbol: str, direction: str, volume: float,
-        stop_loss: float, take_profit: float, magic: int, max_risk: float
+        stop_loss: float, take_profit: float, magic: int, max_risk: float,
+        engine_id: str = "EMA_TREND_PULLBACK_V1",
     ) -> dict[str, Any]:
         self._require_connection()
         account = self.account_snapshot()
@@ -303,7 +310,7 @@ class MT5Adapter:
             "tp": take_profit,
             "deviation": 20,
             "magic": magic,
-            "comment": "KVR-M2-DEMO",
+            "comment": f"KVR:{engine_id}",
             "type_time": self._mt5.ORDER_TIME_GTC,
             "type_filling": filling,
         }
@@ -325,10 +332,17 @@ class MT5Adapter:
                 "success": False,
                 "error": f"ORDER_REJECTED: {result.retcode} {result.comment}",
             }
-        ticket = int(getattr(result, "order", 0) or getattr(result, "deal", 0))
+        order_ticket = int(getattr(result, "order", 0) or 0)
+        deal_ticket = int(getattr(result, "deal", 0) or 0)
+        ticket = int(order_ticket or deal_ticket)
         return {
             "success": True,
             "ticket": ticket,
+            "order_ticket": order_ticket,
+            "deal_ticket": deal_ticket,
+            "retcode": int(result.retcode),
+            "broker_comment": str(getattr(result, "comment", "")),
+            "fill_confirmed": int(result.retcode) == done and deal_ticket > 0,
             "requested_price": price,
             "fill_price": float(getattr(result, "price", 0.0) or price),
         }

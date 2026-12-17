@@ -6,6 +6,8 @@ from math import isfinite
 from statistics import fmean
 from typing import Any
 
+from kvr_rapid_fire.entry_timing_research import assess_early_pullback_reclaim
+
 
 @dataclass(frozen=True)
 class MarketAssessment:
@@ -29,6 +31,7 @@ class MarketAssessment:
     stop_loss: float = 0.0
     take_profit: float = 0.0
     trigger_price: float = 0.0
+    engine_id: str = "EMA_TREND_PULLBACK_V1"
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -157,49 +160,43 @@ def assess_symbol(
     )
     eligible = direction != "NEUTRAL" and regime == "TRENDING" and direction_allowed
 
-    # Entry trigger: trend alignment + prior-candle EMA9 pullback + completed-candle
-    # break of the prior candle extreme. Only closed M1 bars are supplied by the adapter.
+    # Active DEMO entry engine: early pullback reclaim.
+    # Only completed M1 bars are supplied by the MT5 adapter.
     setup = False
     signal_time = int(bars[-1].get("time", 0))
     entry_price = ask if direction == "BUY" else bid
     stop_loss = 0.0
     take_profit = 0.0
     trigger_price = 0.0
-    if eligible and len(bars) >= 60 and signal_time > 0:
-        previous = bars[-2]
-        current = bars[-1]
-        prior_closes = closes[:-1]
-        prior_e9 = ema(prior_closes, 9)
-        prior_e21 = ema(prior_closes, 21)
-        recent = bars[-5:]
-        if direction == "BUY":
-            pullback = float(previous["low"]) <= prior_e9 or float(previous["low"]) <= prior_e21
-            breakout = (
-                float(current["close"]) > float(previous["high"])
-                and float(current["close"]) > float(current["open"])
+    engine_id = "EARLY_RECLAIM_V1"
+    if eligible and signal_time > 0:
+        candidate = assess_early_pullback_reclaim(bars)
+        if candidate.setup and candidate.direction == direction:
+            stop_loss = candidate.stop_loss
+            risk_distance = (
+                entry_price - stop_loss
+                if direction == "BUY"
+                else stop_loss - entry_price
             )
-            structural_stop = min(float(row["low"]) for row in recent) - 0.1 * atr_value
-            if pullback and breakout and 0 < structural_stop < entry_price:
-                stop_loss = structural_stop
-                trigger_price = float(previous['high'])
-                take_profit = entry_price + 2.0 * (entry_price - stop_loss)
-                setup = True
-        elif direction == "SELL":
-            pullback = float(previous["high"]) >= prior_e9 or float(previous["high"]) >= prior_e21
-            breakout = (
-                float(current["close"]) < float(previous["low"])
-                and float(current["close"]) < float(current["open"])
-            )
-            structural_stop = max(float(row["high"]) for row in recent) + 0.1 * atr_value
-            if pullback and breakout and entry_price < structural_stop:
-                stop_loss = structural_stop
-                trigger_price = float(previous['low'])
-                take_profit = entry_price - 2.0 * (stop_loss - entry_price)
-                setup = take_profit > 0
+            if risk_distance > 0:
+                take_profit = (
+                    entry_price + 2.0 * risk_distance
+                    if direction == "BUY"
+                    else entry_price - 2.0 * risk_distance
+                )
+                setup = (
+                    take_profit > 0
+                    and (
+                        0 < stop_loss < entry_price < take_profit
+                        if direction == "BUY"
+                        else 0 < take_profit < entry_price < stop_loss
+                    )
+                )
+                trigger_price = candidate.reference_entry
     if setup:
-        reason = "CONFIRMED_PULLBACK_BREAKOUT_SETUP"
+        reason = "CONFIRMED_EARLY_PULLBACK_RECLAIM_SETUP"
     elif eligible:
-        reason = "TREND_ALIGNED_WAITING_FOR_PULLBACK_BREAKOUT"
+        reason = "TREND_ALIGNED_WAITING_FOR_EARLY_PULLBACK_RECLAIM"
     elif not direction_allowed:
         reason = "DIRECTION_NOT_PERMITTED_BY_BROKER"
     else:
@@ -208,7 +205,7 @@ def assess_symbol(
         symbol, eligible, reason, direction, regime, score, close,
         atr_value, e9, e21, e50, spread, spread_fraction, len(bars),
         setup, signal_time, entry_price if setup else 0.0,
-        stop_loss, take_profit, trigger_price,
+        stop_loss, take_profit, trigger_price, engine_id,
     )
 
 

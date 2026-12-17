@@ -7,12 +7,14 @@ on:
       - "automation/**"
       - "feature/**"
       - "fix/**"
+      - "research/**"
     paths-ignore:
       - "**/*.md"
       - "docs/**"
   pull_request:
     branches:
       - main
+      - "feature/**"
   workflow_dispatch:
 
 permissions:
